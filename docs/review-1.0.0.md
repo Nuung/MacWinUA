@@ -53,9 +53,9 @@
 | 번호 | 심각도 | 위치 | 설명 | 근거 | 처리 | 발견 회차 | 상태 |
 |---|---|---|---|---|---|---|---|
 | R-001 | 높음 | `macwinua/constants.py:15-16` | API가 실패할 때 쓰는 대체 버전이 139, 138, 137로 낡았다. | 설치된 Chrome은 158이다(로컬 확인). | 예정: `test_r001_r032_generator_default_major_follows_schedule` | 초기 | 열림 |
-| R-002 | 높음 | `macwinua/constants.py:22` | mac 플랫폼 토큰에 `Mac OS X 14_0` 변형이 있다. 실제 Chrome은 `10_15_7`로 고정해 보낸다. | <https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/components/embedder_support/user_agent_utils.cc>의 `GetUnifiedPlatform` | 예정: `test_r002_generator_user_agent_matches_chromium_source`, `test_r002_platform_token_matches_chromium_unified_platform` | 초기 | 열림 |
-| R-003 | 치명 | `macwinua/core.py:204` | `sec-ch-ua`의 GREASE 브랜드와 순서가 `"Not/A)Brand";v="99"`로 고정이다. 실제 값은 메이저마다 바뀐다. | 같은 파일의 `GetGreasedUserAgentBrandVersion`, `GetRandomOrder`, `GenerateBrandVersionList` | 예정: `test_r003_generator_sec_ch_ua_matches_captured_chrome`, `test_r003_sec_ch_ua_order_depends_on_major` | 초기 | 열림 |
-| R-004 | 높음 | `macwinua/constants.py:30-38`, `macwinua/ua.py:118-124` | 탐색 요청의 `Sec-Fetch-*`, `Accept-Encoding`, `Priority`가 없고 헤더 순서가 실제 Chrome과 다르다. | 실제 Chrome 캡처(이 문서의 캡처 절에 적음) | 예정: `test_r004_r033_generator_headers_match_chrome_capture` | 초기 | 열림 |
+| R-002 | 높음 | `macwinua/constants.py:22` | mac 플랫폼 토큰에 `Mac OS X 14_0` 변형이 있다. 실제 Chrome은 `10_15_7`로 고정해 보낸다. | <https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/components/embedder_support/user_agent_utils.cc>의 `GetUnifiedPlatform`, 캡처(아래 「Windows 근거」) | 예정: `test_r002_generator_user_agent_matches_chromium_source`, `test_r002_platform_token_matches_chromium_unified_platform` | 초기 | 열림 |
+| R-003 | 치명 | `macwinua/core.py:204` | `sec-ch-ua`의 GREASE 브랜드와 순서가 `"Not/A)Brand";v="99"`로 고정이다. 실제 값은 메이저마다 바뀐다. | 같은 파일의 `GetGreasedUserAgentBrandVersion`, `GetRandomOrder`, `GenerateBrandVersionList`, 캡처(아래 「Windows 근거」) | 예정: `test_r003_generator_sec_ch_ua_matches_captured_chrome`, `test_r003_sec_ch_ua_order_depends_on_major` | 초기 | 열림 |
+| R-004 | 높음 | `macwinua/constants.py:30-38`, `macwinua/ua.py:118-124` | 탐색 요청의 `Sec-Fetch-*`, `Accept-Encoding`, `Priority`가 없고 헤더 순서가 실제 Chrome과 다르다. | 실제 Chrome 캡처(아래 「헤더 캡처」 절) | 예정: `test_r004_r033_generator_headers_match_chrome_capture` | 초기 | 열림 |
 | R-005 | 낮음 | `macwinua/macwinua_cache.json` | 쓰이지 않는 캐시 파일이 저장소와 배포물에 들어 있다. | 코드 읽기, 배포된 0.5.250826 wheel의 파일 목록(<https://pypi.org/pypi/macwinua/0.5.250826/json>) | 예정: `test_r005_package_has_no_legacy_modules_or_data` | 초기 | 열림 |
 | R-006 | 중간 | `macwinua/core.py:140-171`, `README.md:252-253`, `README.md:293-301` | `APIFetchError`와 `CacheError`는 안에서 잡혀 사용자에게 올라오지 않는데 README는 잡으라고 안내한다. | 코드 읽기 | 예정: `test_public_surface_matches_1_0_minimum`, README 대응표 | 초기 | 열림 |
 | R-007 | 낮음 | `macwinua/__init__.py:19` | `get_chrome_headers(*args, **kwargs)`가 매개변수와 반환 타입 정보를 잃는다. | 코드 읽기 | 예정: `test_r007_public_method_signatures_match_1_0_contract` | 초기 | 열림 |
@@ -64,7 +64,7 @@
 | R-010 | 중간 | `macwinua/core.py:77-91` | 캐시 쓰기가 원자적이지 않다. 여러 프로세스가 함께 쓰고 읽으면 깨진 JSON을 볼 수 있다. | 코드 읽기 | 예정: `test_r010_generator_keeps_previous_cache_file_when_replace_fails` | 초기 | 열림 |
 | R-011 | 중간 | `macwinua/core.py:215` | `DataManager._lock`이 클래스 변수라 모든 인스턴스가 락 하나를 나눠 쓴다. | 코드 읽기 | 예정: `test_r011_r027_instances_do_not_block_each_other` | 초기 | 열림 |
 | R-012 | 중간 | `macwinua/constants.py:11`, `macwinua/core.py:115` | 첫 호출이 사용자 코드 경로에서 네트워크를 최대 10초 기다린다. | 코드 읽기 | 예정: `test_r012_generator_first_call_does_not_wait_for_slow_api` | 초기 | 열림 |
-| R-013 | 중간 | `macwinua/constants.py:9`, `macwinua/core.py:109` | 버전을 `win` 플랫폼의 `/versions`에서만 가져와 mac에도 쓴다. 배포 비율과 쪽 넘김을 보지 않는다. | <https://developer.chrome.com/docs/web-platform/versionhistory/reference> | 예정: `test_r013_generator_queries_win64_stable_serving_releases` | 초기 | 열림 |
+| R-013 | 중간 | `macwinua/constants.py:9`, `macwinua/core.py:109` | 버전을 `win` 플랫폼의 `/versions`에서만 가져와 mac에도 쓴다. 배포 비율과 쪽 넘김을 보지 않는다. | <https://developer.chrome.com/docs/web-platform/versionhistory/reference>, 아래 「Version History API」 절 | 예정: `test_r013_generator_queries_win64_stable_serving_releases` | 초기 | 열림 |
 | R-014 | 낮음 | `macwinua/core.py:113` | API 요청의 User-Agent가 `MacWinUA/1.0.0`으로 고정이라 패키지 버전과 다르다. | 코드 읽기 | 예정: `test_r014_api_request_user_agent_has_package_version` | 초기 | 열림 |
 | R-015 | 낮음 | `macwinua/core.py:36` | 캐시 위치가 홈 디렉터리의 `.macwinua`로 고정이고 공개 API로 바꿀 수 없다. | 코드 읽기 | 예정: `test_r015_generator_reuses_cache_across_instances`, `test_r015_generator_default_cache_dir_per_platform` | 초기 | 열림 |
 | R-016 | 낮음 | `pyproject.toml:3`, `macwinua/__init__.py:39` | 버전 번호가 두 곳에 있어 어긋날 수 있다. | 코드 읽기 | 예정: `test_r016_version_matches_pyproject`, `test_r016_package_has_no_version_literal`, `test_r016_package_version_falls_back_when_not_installed` | 초기 | 열림 |
@@ -73,7 +73,7 @@
 | R-019 | 중간 | `examples/basic_usage.py:106`, `examples/basic_usage.py:136`, `examples/basic_usage.py:226` | 예시가 없어질 API와 requests, httpx를 쓰고 함수 안에서 import한다. | 코드 읽기, `AGENTS.md`의 import 규칙 | 예정: `test_documented_code_runs_offline_without_io`의 예시 파일 행 | 초기 | 열림 |
 | R-020 | 낮음 | `macwinua/constants.py:6`, `macwinua/core.py:12`, `macwinua/ua.py:7` | `typing.List`, `Dict`, `Optional`, `Tuple`을 쓴다. | `SYSTEM_DESIGN.md` 1절 | 예정: `ruff UP006`, `ruff UP035`, `ruff UP045`, `ruff TID251` | 초기 | 열림 |
 | R-021 | 낮음 | `macwinua/`, `tests/`, `examples/` | 주석과 docstring이 영어다. | `AGENTS.md`의 출력 언어 규칙 | 예정: `test_r021_comments_and_docstrings_are_korean` | 초기 | 열림 |
-| R-022 | 높음 | `macwinua/core.py:121-132` | `/versions` 맨 위 메이저를 최신으로 잡아, 극소수에게만 나가는 조기 stable 메이저를 낸다. | Version History API 응답(이 문서의 API 절에 적음) | 예정: `test_r022_generator_ignores_early_stable_major`, `test_r022_dominant_major_ignores_early_stable` | 초기 | 열림 |
+| R-022 | 높음 | `macwinua/core.py:121-132` | `/versions` 맨 위 메이저를 최신으로 잡아, 극소수에게만 나가는 조기 stable 메이저를 낸다. | Version History API 응답(아래 「Version History API」 절) | 예정: `test_r022_generator_ignores_early_stable_major`, `test_r022_dominant_major_ignores_early_stable` | 초기 | 열림 |
 | R-023 | 높음 | `macwinua/core.py:115-137`, `macwinua/core.py:161-171` | `URLError`, `HTTPError`, `TimeoutError`, `JSONDecodeError`만 잡는다. 읽는 중의 `ConnectionResetError`, `http.client.IncompleteRead`, `UnicodeDecodeError`, JSON이 객체가 아닐 때의 `AttributeError`는 `get_headers`까지 샌다. | 코드 읽기 | 예정: `test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api` | 초기 | 열림 |
 | R-024 | 중간 | `macwinua/core.py:56-61` | 캐시의 `timestamp`가 숫자가 아니면 `TypeError`가 샌다. | 코드 읽기 | 예정: `test_r024_r025_r026_generator_ignores_bad_cache_file` | 초기 | 열림 |
 | R-025 | 낮음 | `macwinua/core.py:56-58` | 시각이 미래인 캐시가 영원히 유효하다. | 코드 읽기 | 예정: `test_r024_r025_r026_generator_ignores_bad_cache_file` | 초기 | 열림 |
@@ -88,6 +88,162 @@
 | R-034 | 낮음 | `macwinua/ua.py:113-114` | 맞는 `sec-ch-ua`가 없으면 빈 문자열 헤더를 낸다. | 코드 읽기 | 예정: `test_r034_generator_never_emits_empty_header` | 초기 | 열림 |
 | R-035 | 중간 | `.github/workflows/publish.yaml:3-5`, `.github/workflows/publish.yaml:13-16`, `.github/workflows/publish.yaml:25`, `.github/workflows/publish.yaml:29-31` | 장기 토큰으로 배포하고, `setup-python@v4`와 없어진 `--no-dev`를 쓰며, 빌드와 배포 작업이 나뉘어 있지 않다. | 코드 읽기, <https://docs.astral.sh/uv/guides/package/> | 고침: `da3444b`, `77c4749`, `3ad5e0e`. 증거: `test_r035_publish_jobs_are_hardened` | 초기 | 닫힘 |
 | R-036 | 낮음 | `README.md:28-36`, `README.md:307-375` | README가 Poetry 설치와 개발 절차, Python 3.10 요구, pre-commit을 안내한다. | 코드 읽기 | 예정: `test_docs_state_required_facts`의 개발 명령 행 | 초기 | 열림 |
+
+## 헤더 캡처
+
+이 맥(macOS, arm64)에 설치된 Google Chrome 158.0.8127.89를 임시 프로필로 띄워 받았다. 받은 시각은 2026-11-28T18:46Z에서 18:47Z 사이(한국 시각 2026-11-29 03:46 무렵)다.
+
+| 자료 | 받은 방법 |
+|---|---|
+| `tests/data/chrome-158.0.8127.89-mac-headed-http.json` | `uv run python tools/capture_chrome_headers.py --out tests/data/ --mode headed`. 창이 있는 Chrome이 `http://127.0.0.1:<포트>/`를 연다. |
+| `tests/data/chrome-158.0.8127.89-mac-headless-http.json` | 같은 도구의 `--mode headless` |
+| `tests/data/chrome-158.0.8127.89-mac-headed-h2.json` | 창이 있는 Chrome이 NetLog를 켜고 `https://versionhistory.googleapis.com/`을 한 번 연다(아래 「HTTP/2 캡처 명령」). |
+
+Chrome은 127.0.0.1을 신뢰하는 출처로 본다. 그래서 평문 HTTP인데도 `br`, `zstd`, Client Hints, `Sec-Fetch-*`가 나왔고, HTTPS 캡처는 따로 하지 않았다. `Accept-Language`는 시스템 언어(한국어)를 따르므로 `--accept-lang=en-US,en`으로 맞췄다. `--lang`은 이 헤더를 바꾸지 않는다.
+
+### HTTP/1.1, 창이 있는 Chrome (기준)
+
+서버가 받은 순서와 대소문자 그대로다.
+
+| 순서 | 이름 | 값 |
+|---|---|---|
+| 1 | `Host` | `127.0.0.1:<포트>` |
+| 2 | `Connection` | `keep-alive` |
+| 3 | `sec-ch-ua` | `"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"` |
+| 4 | `sec-ch-ua-mobile` | `?0` |
+| 5 | `sec-ch-ua-platform` | `"macOS"` |
+| 6 | `Upgrade-Insecure-Requests` | `1` |
+| 7 | `User-Agent` | `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36` |
+| 8 | `Accept` | `text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7` |
+| 9 | `Sec-Fetch-Site` | `none` |
+| 10 | `Sec-Fetch-Mode` | `navigate` |
+| 11 | `Sec-Fetch-User` | `?1` |
+| 12 | `Sec-Fetch-Dest` | `document` |
+| 13 | `Accept-Encoding` | `gzip, deflate, br, zstd` |
+| 14 | `Accept-Language` | `en-US,en;q=0.9` |
+
+라이브러리가 낼 헤더는 3번부터 14번까지 12개에, HTTP/2 캡처의 `Priority: u=0, i`를 맨 뒤에 더한 13개다. `Host`와 `Connection`은 HTTP 클라이언트가 붙이므로 내지 않는다. 이름의 대소문자는 이 표를 따른다.
+
+### headless 때문인 차이
+
+headless 캡처는 헤더 이름과 순서가 기준과 같다. 값은 `User-Agent` 하나만 다르고, 제품 토큰이 `HeadlessChrome/158.0.0.0`이다. `sec-ch-ua`의 브랜드와 `Sec-Fetch-User: ?1`은 기준과 같았다. 그래서 기대값은 창이 있는 Chrome의 캡처에서만 얻는다.
+
+### HTTP/1.1과 HTTP/2의 차이
+
+HTTP/2 캡처는 NetLog의 `HTTP_TRANSACTION_HTTP2_SEND_REQUEST_HEADERS` 이벤트에서 `:authority`가 `versionhistory.googleapis.com`이고 `:path`가 `/`인 요청을 뽑았다. 쿠키와 인증 헤더는 없었다(`removed_headers`가 빈 목록).
+
+- 두 캡처에 모두 있는 12개 헤더는 순서와 값이 같다. HTTP/2에서는 이름이 모두 소문자다.
+- `priority: u=0, i`는 HTTP/2 캡처에만 있고 맨 뒤에 온다. Chrome은 이 헤더를 HTTP/2와 HTTP/3에서만 보낸다(Chromium `net/spdy/spdy_http_utils.cc`).
+- HTTP/2에서는 요청 줄과 `Host` 대신 유사 헤더 `:method`, `:authority`, `:scheme`, `:path`가 맨 앞에 오고 `Connection`이 없다.
+- HTTP/2 캡처에는 `accept`와 `sec-fetch-site` 사이에 헤더 11개가 더 있다: `sec-ch-ua-arch`, `sec-ch-ua-platform-version`, `sec-ch-ua-model`, `sec-ch-ua-bitness`, `sec-ch-ua-wow64`, `sec-ch-ua-full-version-list`, `x-browser-channel`, `x-browser-year`, `x-browser-validation`, `x-browser-copyright`, `x-sec-ch-ua-not-a-border`. 두 캡처는 프로토콜과 접속한 호스트가 함께 다르므로, 이 11개가 어느 쪽 때문인지는 이 자료만으로 가를 수 없다. Google이 가진 호스트에 가는 요청에만 붙는 것으로 보고 라이브러리는 내지 않는다(추정).
+
+### HTTP/2 캡처 명령
+
+Chrome을 띄운 뒤 8초 기다렸다가 그 프로세스에만 SIGINT를 보내고, 4초 뒤에 NetLog를 읽었다. 원본 NetLog와 임시 프로필은 헤더를 뽑은 뒤 지웠고 저장소에 넣지 않았다. 첫 명령이 Chrome을 띄우고, 그 아래 스크립트가 NetLog 파일, 호스트 이름, 받은 시각, Chrome 인자를 차례로 받아 기록을 표준 출력에 쓴다.
+
+```bash
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+  --no-first-run --no-default-browser-check --disable-extensions \
+  --user-data-dir="<임시 프로필>" --accept-lang=en-US,en \
+  --log-net-log="<임시 파일>" --net-log-capture-mode=Default \
+  --new-window "https://versionhistory.googleapis.com/"
+```
+
+```python
+"""NetLog에서 한 호스트로 간 첫 HTTP/2 탐색 요청의 헤더를 뽑아 JSON으로 찍는다."""
+
+import json
+import sys
+
+EVENT = "HTTP_TRANSACTION_HTTP2_SEND_REQUEST_HEADERS"
+SECRET_NAMES = {"cookie", "authorization", "proxy-authorization"}
+
+
+def main(net_log_path: str, authority: str, captured_at: str, *arguments: str) -> None:
+    with open(net_log_path, encoding="utf-8") as file:
+        log = json.load(file)
+    event_type = log["constants"]["logEventTypes"][EVENT]
+    for event in log["events"]:
+        if event["type"] != event_type:
+            continue
+        pairs = [header.split(": ", 1) for header in event["params"]["headers"]]
+        names = dict(pairs)
+        if names.get(":authority") == authority and names.get(":path") == "/":
+            break
+    else:
+        raise SystemExit(f"{authority}로 간 HTTP/2 탐색 요청을 찾지 못함")
+    record = {
+        "chrome_version": log["constants"]["clientInfo"]["version"],
+        "mode": "headed",
+        "captured_at": captured_at,
+        "arguments": list(arguments),
+        "net_log_event": EVENT,
+        "removed_headers": [name for name, _ in pairs if name in SECRET_NAMES],
+        "headers": [[name, value] for name, value in pairs if name not in SECRET_NAMES],
+    }
+    sys.stdout.write(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
+```
+
+스위치 이름의 근거는 Chromium 158.0.8127.89의 <https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/net/base/switches.h>(`log-net-log`)와 <https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/services/network/public/cpp/network_switches.cc>(`net-log-capture-mode`)다. 이벤트의 `params.headers`는 「이름: 값」 문자열 목록이다(<https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/net/spdy/spdy_log_util.cc>).
+
+### 허용 메이저의 탐색 Accept
+
+허용하는 세 메이저(156, 157, 158)의 Chromium 태그 `156.0.8078.126`, `157.0.8103.81`, `158.0.8127.89`를 견줬다. 156과 157은 그 마일스톤의 뒤쪽 태그를 대표로 골랐다.
+
+- `content/common/content_constants_internal.h`의 `kFrameAcceptHeaderValue`와 `kFrameAcceptHeaderValueWithJxl` 정의는 세 태그에서 같다(<https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/content/common/content_constants_internal.h>).
+- `third_party/blink/common/features.cc`의 `kJXLImageFormat`은 세 태그 모두 `FEATURE_ENABLED_BY_DEFAULT`다.
+- 그래서 세 메이저의 탐색 `Accept`는 위 표 8번 값 하나이고, 메이저별 값 표는 두지 않는다. 158은 캡처와도 같다.
+- 남은 단서: 실행 중 기능 설정으로 JXL이 꺼진 사용자는 `image/jxl`이 없는 값을 보낼 수 있다. 확인하지 못했다.
+
+### Windows 근거
+
+Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소스에서 얻는다.
+
+- R-002: `GetUnifiedPlatform`이 Windows에서 `Windows NT 10.0; Win64; x64`를, macOS에서 `Macintosh; Intel Mac OS X 10_15_7`을 돌려준다(<https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/components/embedder_support/user_agent_utils.cc>). mac 값은 캡처와 같다.
+- R-003: GREASE 브랜드와 순서의 씨앗은 메이저 번호뿐이고 플랫폼을 보지 않는다(같은 파일의 `GenerateBrandVersionList`, `GetGreasedUserAgentBrandVersion`, `GetRandomOrder`). 시험 벡터는 <https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/components/embedder_support/user_agent_utils_unittest.cc>에 있다. 158의 계산값 `"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"`은 캡처와 같다. 156과 157은 계산값이고 실제 Chrome으로 확인하지 못했다.
+- R-004: `sec-ch-ua-platform`은 Windows에서 `"Windows"`다(`GetPlatformForUAMetadata`와 <https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/base/version_info/version_info.h>의 `GetOSType`). 헤더 이름과 순서는 mac 캡처를 그대로 쓰고 `User-Agent`와 `sec-ch-ua-platform`만 바꾼다. Windows에서 순서가 같다는 것은 캡처로 확인하지 못한 가정이다.
+
+## Version History API
+
+### 배포 중인 release
+
+- 요청: `https://versionhistory.googleapis.com/v1/chrome/platforms/win64/channels/stable/versions/all/releases?filter=endtime=none&pageSize=100`
+- 시각: 2026-11-28T18:46Z(한국 시각 2026-11-29 03:46)
+- 자료: `tests/data/versionhistory-win64-serving-2026-11-29.json`. release 8개이고 `nextPageToken`은 비어 있다.
+
+| 버전 | `fraction` | `fractionGroup` | `pinnable` |
+|---|---|---|---|
+| 158.0.8127.37 | 0.495 | 156 | false |
+| 158.0.8127.38 | 0.2475 | 156 | false |
+| 158.0.8127.88 | 0.2475 | 156 | false |
+| 158.0.8127.90 | 0.005 | 156 | false |
+| 159.0.8154.33 | 0.005 | 156 | false |
+| 159.0.8154.34 | 0 | 156 | false |
+| 157.0.8103.81 | 0 | 156 | false |
+| 158.0.8127.89 | 1 | 155 | true |
+
+판정 순서와 손계산:
+
+1. `pinnable`이 true인 release를 뺀다. 그룹 155의 `158.0.8127.89`(비율 1)가 빠진다. 비율은 같은 `fractionGroup` 안에서만 견줄 수 있어서, 이 행을 그룹 156과 더하면 같은 사용자를 두 번 세게 된다.
+2. 남은 release가 여러 그룹이면 가장 큰 그룹 번호만 쓴다. 이 응답에서는 모두 그룹 156이다.
+3. 메이저별로 비율을 더한다. 158은 0.495 + 0.2475 + 0.2475 + 0.005 = 0.995, 159는 0.005 + 0 = 0.005, 157은 0이다.
+4. 합이 가장 큰 158이 현재 메이저다.
+
+「`pinnable`이 false인 그룹이 일반 사용자에게 가는 배포」라는 해석은 API 문서에 적혀 있지 않다. 이 응답의 구조에 기댄 가정이다.
+
+### R-022 시험에 쓰는 스냅샷
+
+받은 스냅샷에 조기 stable이 들어 있다. 그룹 156에서 더 높은 메이저 159의 비율 합이 0.005이고, 응답에서 가장 높은 버전은 `159.0.8154.34`다. 맨 위 버전만 보면 159를, 비율로 보면 158을 고르게 되므로 이 스냅샷이 두 판정을 가른다. R-022 시험은 `tests/data/versionhistory-win64-serving-2026-11-29.json`을 그대로 쓰고, 손으로 옮긴 조기 stable 자료는 만들지 않았다.
+
+### Chromium Dash 일정
+
+- 요청: `https://chromiumdash.appspot.com/fetch_milestone_schedule?offset=-10&n=50`, 시각은 위와 같다.
+- 자료: `tests/data/chromiumdash-schedule-2026-11-29.json`. 마일스톤 149부터 198까지 50개이고 `mstone`, `early_stable`, `stable_date`만 남겼다.
+- stable 날짜: 157은 2026-11-03, 158은 2026-11-17, 159는 2026-12-08, 160은 2027-01-05, 161은 2027-01-19다.
 
 ## 규칙 해석
 
