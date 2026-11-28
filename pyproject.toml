@@ -79,7 +79,7 @@ line-ending = "auto"
 exclude = ["README.md"]
 
 [tool.mypy]
-files = ["macwinua", "tests"]
+files = ["macwinua", "tests", "tools"]
 python_version = "3.11"
 strict = true
 
