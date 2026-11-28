@@ -38,11 +38,13 @@ def top_level_permission_violations() -> list[str]:
     ]
 
 
-def job_blocks(text: str) -> dict[str, str]:
-    """jobs 아래 작업 이름별 본문을 돌려준다."""
+def child_blocks(text: str, key: str) -> dict[str, str]:
+    """최상위 키 아래에서 두 칸 들여 쓴 이름별 본문을 돌려준다."""
     blocks: dict[str, str] = {}
     current = ""
-    for line in text.partition("\njobs:\n")[2].splitlines():
+    for line in text.partition(f"\n{key}:\n")[2].splitlines():
+        if line and not line.startswith(" "):
+            break
         heading = re.fullmatch(r"  ([A-Za-z0-9_-]+):", line)
         if heading:
             current = heading[1]
@@ -50,6 +52,17 @@ def job_blocks(text: str) -> dict[str, str]:
         elif current:
             blocks[current] += line + "\n"
     return blocks
+
+
+def job_blocks(text: str) -> dict[str, str]:
+    """jobs 아래 작업 이름별 본문을 돌려준다."""
+    return child_blocks(text, "jobs")
+
+
+def job_condition(job: str) -> str:
+    """작업의 if 조건을 공백 하나로 이어 한 줄로 돌려준다. 없으면 빈 문자열이다."""
+    found = re.search(r"(?m)^    if:(.*\n(?:      .*\n)*)", job)
+    return " ".join(found[1].removeprefix(" >-").split()) if found else ""
 
 
 def job_permissions(job: str) -> list[str]:
@@ -255,6 +268,57 @@ def test_workflow_permissions_are_least_privilege(check: Callable[[], list[str]]
 def test_r035_publish_jobs_are_hardened(check: Callable[[], list[str]]) -> None:
     """R-035: 배포 작업은 토큰 없이 Trusted Publishing으로만 올린다."""
     violations = check()
+
+    assert not violations, "배포 워크플로 위반:\n" + "\n".join(violations)
+
+
+def test_publish_workflow_triggers_only_on_dispatch_label_and_version_tags() -> None:
+    """배포 워크플로는 손 실행, PR 라벨 붙이기, v 태그 push로만 열린다."""
+    text = workflow_text("publish.yaml")
+    triggers = {
+        name: [line.strip() for line in body.splitlines() if line.strip()] for name, body in child_blocks(text, "on").items()
+    }
+
+    assert set(triggers) == {"workflow_dispatch", "pull_request", "push"}, f"트리거가 세 가지가 아님: {sorted(triggers)}"
+    assert triggers["pull_request"] == ["types: [labeled]"], f"PR이 라벨 붙이기에만 열리지 않음: {triggers['pull_request']}"
+    assert not any(line.startswith("branches") for line in triggers["push"]), f"push가 브랜치에도 열림: {triggers['push']}"
+    assert triggers["push"] == ['tags: ["v*"]'], f"push가 v 태그에만 열리지 않음: {triggers['push']}"
+    assert "pull_request_target" not in text, "pull_request_target을 씀"
+
+
+def test_build_job_runs_pull_request_only_for_testpypi_label_from_same_repository() -> None:
+    """build 작업은 PR 이벤트에서 같은 저장소 PR에 testpypi-publish 라벨을 붙였을 때만 돈다."""
+    condition = job_condition(job_blocks(workflow_text("publish.yaml")).get("build", ""))
+    pull_request_clause = (
+        "(github.event_name == 'pull_request'"
+        " && github.event.label.name == 'testpypi-publish'"
+        " && github.event.pull_request.head.repo.full_name == github.repository)"
+    )
+
+    assert pull_request_clause in condition, f"PR 조건에 라벨이나 같은 저장소 확인이 없음: {condition}"
+    assert condition.count("'pull_request'") == 1, f"PR 이벤트를 받는 조건이 하나가 아님: {condition}"
+
+
+def test_tag_push_build_compares_tag_with_project_version() -> None:
+    """태그 push 때만 도는 build 단계가 태그와 프로젝트 버전을 비교한다."""
+    steps = [
+        step
+        for step in step_blocks(job_blocks(workflow_text("publish.yaml")).get("build", ""))
+        if re.search(r"(?m)^        if: github\.event_name == 'push'$", step)
+    ]
+
+    assert len(steps) == 1, f"태그 push 때만 도는 build 단계가 하나가 아님: {len(steps)}개"
+    assert "uv version --short" in steps[0], "태그 확인 단계가 프로젝트 버전을 읽지 않음"
+    assert "GITHUB_REF_NAME" in steps[0], "태그 확인 단계가 태그 이름을 보지 않음"
+
+
+def test_publish_jobs_verify_checksums_before_uploading() -> None:
+    """배포 작업은 올리기 전에 되살린 배포물의 SHA-256을 확인한다."""
+    violations = [
+        f"{name}: uv publish 앞에 sha256sum -c가 없음"
+        for name, job in publish_jobs().items()
+        if not 0 <= job.find("sha256sum -c") < job.find("uv publish")
+    ]
 
     assert not violations, "배포 워크플로 위반:\n" + "\n".join(violations)
 
