@@ -32,6 +32,8 @@ pytest-cov = "^6.1.1"
 # Enable Pyflakes ('F'), pycodestyle ('E'), isort ('I'), and Black-compatible auto-formatting
 line-length = 130
 target-version = "py310"
+
+[tool.ruff.lint]
 select = ["E", "F", "W", "B"]
 ignore = []
 
