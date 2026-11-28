@@ -55,3 +55,18 @@ def test_dependency_declarations_are_minimal() -> None:
     assert set(groups) == {"dev"}, f"의존 그룹이 dev 하나가 아님: {sorted(groups)}"
     names = {re.split(r"[^A-Za-z0-9._-]", requirement, maxsplit=1)[0] for requirement in groups["dev"]}
     assert names == {"coverage", "mypy", "pytest", "ruff"}, f"개발 의존이 도구 네 개가 아님: {sorted(names)}"
+
+
+def test_r008_python_support_declarations_agree() -> None:
+    """R-008: Python 지원 범위를 적은 곳이 모두 같은 값을 말한다."""
+    pyproject = load_pyproject()
+    project = pyproject["project"]
+    prefix = "Programming Language :: Python :: "
+    minors = {name.removeprefix(prefix) for name in project["classifiers"] if name.startswith(prefix + "3.")}
+
+    assert project["requires-python"] == ">=3.11", f"requires-python이 하한 3.11이 아님: {project['requires-python']}"
+    assert minors == {"3.11", "3.12", "3.13", "3.14", "3.15"}, f"Python 분류자가 3.11부터 3.15가 아님: {sorted(minors)}"
+    assert pyproject["tool"]["ruff"]["target-version"] == "py311", "ruff target-version이 py311이 아님"
+    assert pyproject["tool"]["mypy"]["python_version"] == "3.11", "mypy python_version이 3.11이 아님"
+    pinned = (ROOT / ".python-version").read_text(encoding="utf-8").strip()
+    assert pinned == "3.11", f".python-version이 3.11이 아님: {pinned}"
