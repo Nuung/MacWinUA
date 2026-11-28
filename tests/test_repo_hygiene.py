@@ -3,7 +3,8 @@
 import pathlib
 import subprocess
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+from tests.conftest import ROOT
+
 MAX_BYTES = 500 * 1024
 
 

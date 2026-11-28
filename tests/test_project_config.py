@@ -1,18 +1,10 @@
 """프로젝트 설정 파일의 선언을 확인한다."""
 
-import pathlib
 import re
-import tomllib
-from typing import Any
 
 import pytest
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-
-
-def load_pyproject() -> dict[str, Any]:
-    """저장소 루트의 pyproject.toml을 읽어 돌려준다."""
-    return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+from tests.conftest import ROOT, load_pyproject, python_classifier_minors
 
 
 def test_pyproject_uses_only_pep621_and_pep735_tables() -> None:
@@ -61,8 +53,7 @@ def test_r008_python_support_declarations_agree() -> None:
     """R-008: Python 지원 범위를 적은 곳이 모두 같은 값을 말한다."""
     pyproject = load_pyproject()
     project = pyproject["project"]
-    prefix = "Programming Language :: Python :: "
-    minors = {name.removeprefix(prefix) for name in project["classifiers"] if name.startswith(prefix + "3.")}
+    minors = python_classifier_minors(pyproject)
 
     assert project["requires-python"] == ">=3.11", f"requires-python이 하한 3.11이 아님: {project['requires-python']}"
     assert minors == {"3.11", "3.12", "3.13", "3.14", "3.15"}, f"Python 분류자가 3.11부터 3.15가 아님: {sorted(minors)}"

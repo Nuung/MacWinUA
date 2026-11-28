@@ -1,13 +1,12 @@
 """GitHub Actions 워크플로가 지켜야 할 줄을 확인한다."""
 
-import pathlib
 import re
-import tomllib
 from collections.abc import Callable
 
 import pytest
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+from tests.conftest import ROOT, load_pyproject, python_classifier_minors
+
 WORKFLOWS = ROOT / ".github" / "workflows"
 ALLOWED_ACTIONS = {"actions/checkout", "astral-sh/setup-uv"}
 PUBLISH_JOBS = {"publish-testpypi", "publish-pypi"}
@@ -18,7 +17,7 @@ def workflow_texts() -> dict[str, str]:
     return {path.name: path.read_text(encoding="utf-8") for path in sorted(WORKFLOWS.glob("*.yaml"))}
 
 
-def top_level_permissions_are_empty() -> list[str]:
+def top_level_permission_violations() -> list[str]:
     """최상위 permissions가 빈 값이 아닌 워크플로를 돌려준다."""
     return [
         f"{name}: 최상위 permissions가 빈 값이 아님"
@@ -47,7 +46,7 @@ def job_permissions(job: str) -> list[str]:
     return [line.strip() for line in found[1].splitlines()] if found else []
 
 
-def id_token_is_for_publish_jobs_only() -> list[str]:
+def job_permission_violations() -> list[str]:
     """배포 작업만 id-token을 받고 나머지는 읽기 권한만 받는지 본다."""
     violations: list[str] = []
     found_publish_jobs: set[str] = set()
@@ -80,7 +79,7 @@ def steps_using(action: str, text: str) -> list[tuple[str, str]]:
     ]
 
 
-def checkout_does_not_persist_credentials() -> list[str]:
+def checkout_credential_violations() -> list[str]:
     """자격 증명을 남기는 checkout 단계를 돌려준다."""
     violations: list[str] = []
     for name, text in workflow_texts().items():
@@ -101,7 +100,7 @@ def publish_jobs() -> dict[str, str]:
     return {name: jobs.get(name, "") for name in sorted(PUBLISH_JOBS)}
 
 
-def environment_matches_index() -> list[str]:
+def environment_violations() -> list[str]:
     """색인과 다른 environment를 쓰는 배포 작업을 돌려준다."""
     expected = {"publish-testpypi": "testpypi", "publish-pypi": "pypi"}
     return [
@@ -111,7 +110,7 @@ def environment_matches_index() -> list[str]:
     ]
 
 
-def workflows_use_no_stored_token() -> list[str]:
+def stored_token_violations() -> list[str]:
     """저장해 둔 비밀값이나 색인 토큰을 쓰는 워크플로를 돌려준다."""
     pattern = r"secrets\.\w+|PYPI_TOKEN|UV_PUBLISH_(?:TOKEN|USERNAME|PASSWORD)"
     return [
@@ -121,7 +120,7 @@ def workflows_use_no_stored_token() -> list[str]:
     ]
 
 
-def publish_commands_lacking(required: dict[str, str]) -> list[str]:
+def publish_argument_violations(required: dict[str, str]) -> list[str]:
     """배포 작업의 uv publish 명령에서 빠진 인자를 돌려준다."""
     violations: list[str] = []
     jobs = publish_jobs()
@@ -133,22 +132,22 @@ def publish_commands_lacking(required: dict[str, str]) -> list[str]:
     return violations
 
 
-def publish_always_uses_trusted_publishing() -> list[str]:
+def trusted_publishing_violations() -> list[str]:
     """Trusted Publishing을 강제하지 않는 배포 명령을 돌려준다."""
-    return publish_commands_lacking(dict.fromkeys(PUBLISH_JOBS, "--trusted-publishing always"))
+    return publish_argument_violations(dict.fromkeys(PUBLISH_JOBS, "--trusted-publishing always"))
 
 
-def only_testpypi_job_overrides_publish_url() -> list[str]:
+def publish_url_violations() -> list[str]:
     """TestPyPI 작업만 올릴 주소를 바꾸는지 본다."""
-    violations = publish_commands_lacking({"publish-testpypi": "--publish-url https://test.pypi.org/legacy/"})
+    violations = publish_argument_violations({"publish-testpypi": "--publish-url https://test.pypi.org/legacy/"})
     if "--publish-url" in publish_jobs()["publish-pypi"]:
         violations.append("publish-pypi: 기본 색인이 아닌 주소로 올림")
     return violations
 
 
-def publish_checks_uploaded_files_per_index() -> list[str]:
+def check_url_violations() -> list[str]:
     """이미 올라간 파일을 색인별 주소로 확인하지 않는 배포 명령을 돌려준다."""
-    return publish_commands_lacking(
+    return publish_argument_violations(
         {
             "publish-testpypi": "--check-url https://test.pypi.org/simple/",
             "publish-pypi": "--check-url https://pypi.org/simple/",
@@ -164,7 +163,7 @@ def setup_uv_steps(name: str) -> list[tuple[str, str]]:
     return steps
 
 
-def publish_workflow_disables_uv_cache() -> list[str]:
+def uv_cache_violations() -> list[str]:
     """배포 워크플로에서 캐시를 끄지 않은 setup-uv 단계를 돌려준다."""
     return [
         f"{job_name}: setup-uv에 enable-cache: false가 없음"
@@ -182,7 +181,7 @@ def uv_versions(name: str) -> list[str]:
     return versions
 
 
-def publish_workflow_pins_same_uv_version_as_ci() -> list[str]:
+def uv_version_violations() -> list[str]:
     """배포 워크플로의 uv 버전이 CI와 같은 한 값으로 고정됐는지 본다."""
     ci_versions = set(uv_versions("ci.yaml"))
     if len(ci_versions) != 1 or "" in ci_versions:
@@ -214,9 +213,9 @@ def test_workflows_use_only_checkout_and_setup_uv_pinned_by_sha() -> None:
 @pytest.mark.parametrize(
     "check",
     [
-        pytest.param(top_level_permissions_are_empty, id="top-level-empty"),
-        pytest.param(id_token_is_for_publish_jobs_only, id="id-token-publish-jobs-only"),
-        pytest.param(checkout_does_not_persist_credentials, id="checkout-no-persist-credentials"),
+        pytest.param(top_level_permission_violations, id="top-level-empty"),
+        pytest.param(job_permission_violations, id="id-token-publish-jobs-only"),
+        pytest.param(checkout_credential_violations, id="checkout-no-persist-credentials"),
     ],
 )
 def test_workflow_permissions_are_least_privilege(check: Callable[[], list[str]]) -> None:
@@ -229,13 +228,13 @@ def test_workflow_permissions_are_least_privilege(check: Callable[[], list[str]]
 @pytest.mark.parametrize(
     "check",
     [
-        pytest.param(environment_matches_index, id="environment-per-index"),
-        pytest.param(workflows_use_no_stored_token, id="no-pypi-token"),
-        pytest.param(publish_always_uses_trusted_publishing, id="trusted-publishing-always"),
-        pytest.param(only_testpypi_job_overrides_publish_url, id="testpypi-publish-url"),
-        pytest.param(publish_checks_uploaded_files_per_index, id="check-url"),
-        pytest.param(publish_workflow_disables_uv_cache, id="cache-disabled"),
-        pytest.param(publish_workflow_pins_same_uv_version_as_ci, id="uv-version-pinned-same-as-ci"),
+        pytest.param(environment_violations, id="environment-per-index"),
+        pytest.param(stored_token_violations, id="no-pypi-token"),
+        pytest.param(trusted_publishing_violations, id="trusted-publishing-always"),
+        pytest.param(publish_url_violations, id="testpypi-publish-url"),
+        pytest.param(check_url_violations, id="check-url"),
+        pytest.param(uv_cache_violations, id="cache-disabled"),
+        pytest.param(uv_version_violations, id="uv-version-pinned-same-as-ci"),
     ],
 )
 def test_r035_publish_jobs_are_hardened(check: Callable[[], list[str]]) -> None:
@@ -247,9 +246,9 @@ def test_r035_publish_jobs_are_hardened(check: Callable[[], list[str]]) -> None:
 
 def test_r008_ci_matrix_matches_python_classifiers() -> None:
     """R-008: CI 매트릭스는 분류자의 Python 버전과 같고 가장 낮은 값이 지원 하한이다."""
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    prefix = "Programming Language :: Python :: "
-    classified = {name.removeprefix(prefix) for name in project["classifiers"] if name.startswith(prefix + "3.")}
+    pyproject = load_pyproject()
+    project = pyproject["project"]
+    classified = python_classifier_minors(pyproject)
     found = re.search(r"(?m)^        python-version: \[(.+)\]$", workflow_texts()["ci.yaml"])
     assert found is not None, "ci.yaml에 python-version 매트릭스가 없음"
     matrix = re.findall(r'"(\d+\.\d+)"', found[1])
