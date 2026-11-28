@@ -1,4 +1,4 @@
-name: Publish
+name: 배포
 
 # 브랜치 push와 PR 열기는 이 워크플로를 열지 않는다.
 # TestPyPI에는 손으로 실행하거나 같은 저장소 PR에 testpypi-publish 라벨을 붙여 올리고,

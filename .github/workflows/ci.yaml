@@ -1,4 +1,4 @@
-name: Code Quality
+name: 코드 품질
 
 on:
   push:
