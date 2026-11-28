@@ -24,7 +24,7 @@ def test_pyproject_uses_only_pep621_and_pep735_tables() -> None:
     assert "dependency-groups" in pyproject, "PEP 735 [dependency-groups] 표가 없음"
 
 
-@pytest.mark.parametrize("name", ["poetry.lock"])
+@pytest.mark.parametrize("name", ["poetry.lock", ".pre-commit-config.yaml"])
 def test_retired_tooling_files_are_absent(name: str) -> None:
     """퇴역한 도구의 파일이 저장소에 남아 있지 않다."""
     assert not (ROOT / name).exists(), f"퇴역한 도구 파일이 남아 있음: {name}"
