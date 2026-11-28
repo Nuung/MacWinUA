@@ -1,0 +1,112 @@
+# MacWinUA 1.0.0 결함 대장
+
+0.5.250826을 1.0.0으로 올리면서 찾은 결함과 그 처리를 한곳에 적는다. 결함은 고치거나 고치지 않는 이유를 적은 뒤에 닫고, 1.0.0을 내기 전에 열린 행이 없어야 한다.
+
+## 기준
+
+- 기준 커밋: `3762618`(0.5.250826). 「위치」 칸의 파일과 줄 번호는 이 커밋의 것이다.
+- 확인일을 따로 적지 않은 근거는 2026-11-29에 확인했다.
+
+### 심각도
+
+| 심각도 | 뜻 |
+|---|---|
+| 치명 | 대량 차단을 부르는 틀린 헤더, 데이터 손상, 보안 문제 |
+| 높음 | 기능이 틀리거나 사용자 코드로 예외가 새어 나감 |
+| 중간 | 드문 조건에서 생기는 오동작, 문서와 동작이 다름 |
+| 낮음 | 표현, 일관성, 유지보수 문제 |
+
+처음 적은 심각도는 잠정값이고 검토 회차에서 바뀔 수 있다.
+
+### 열의 뜻
+
+| 열 | 뜻 |
+|---|---|
+| 번호 | `R-`과 숫자 세 자리. 한번 붙인 번호는 다시 쓰지 않는다. |
+| 심각도 | 위 네 단계 가운데 하나 |
+| 위치 | 기준 커밋의 `파일:줄`. 파일이 없어서 생긴 결함은 있어야 할 자리를 적는다. |
+| 설명 | 무엇이 틀렸는지 |
+| 근거 | 틀렸다고 본 이유. 외부 사실은 URL을 적는다. |
+| 처리 | 닫힌 행은 「고침: 커밋. 증거: 회귀 증거」 또는 「안 고침: 이유」. 열린 행은 「예정: 붙일 회귀 증거」. |
+| 발견 회차 | 「초기」는 검토를 시작하기 전에 모은 후보다. 그 뒤는 검토 회차 번호를 적는다. |
+| 상태 | 「열림」 또는 「닫힘」 |
+
+회귀 증거는 세 가지다. 「증거:」 뒤에 백틱으로 감싸 적는다.
+
+1. 시험 이름: `tests/`에 있는 시험 함수
+2. 문서 위치: 저장소 안의 파일 경로(줄 번호를 붙여도 됨)
+3. 도구 규칙 코드: `ruff`와 규칙 코드. `pyproject.toml`에서 켜져 있어야 한다.
+
+### 사용자가 확인한 결정 (2026-11-29)
+
+- 작업 중에 만든 규칙 문서(`AGENTS.md`, `CLAUDE.md`, `SYSTEM_DESIGN.md`)와 `.gitignore` 변경을 작업 브랜치에 그대로 커밋한다.
+- 오프라인 날짜 추정은 Chromium Dash 일정표를 쓴다. 일정표 끝 너머는 14일 주기로 외삽하고, stable 날짜 뒤 6일을 지연으로 둔다.
+- `Accept-Encoding`은 실제 Chrome 값인 `gzip, deflate, br, zstd`를 낸다.
+- 배포 워크플로는 빌드 산출물을 작업 출력으로 넘긴다. 수동 실행을 쓸 수 없을 때는 PR 라벨 트리거를 대안으로 둔다.
+- TestPyPI 확인 뒤 버전을 `1.0.0`으로 정하고 `Development Status :: 5 - Production/Stable`로 올리는 커밋을 마지막에 둔다.
+- 허용 버전은 현재 메이저와 그 앞 둘, 모두 세 개로 유지한다.
+- 헤더 기준은 HTTPS와 HTTP/2의 최상위 탐색 요청이다. `Priority`를 포함해 13개를 낸다.
+- 출시 일정 자료와 날짜 추정을 `ReleaseSchedule` 클래스 하나로 묶는다.
+
+## 결함 표
+
+| 번호 | 심각도 | 위치 | 설명 | 근거 | 처리 | 발견 회차 | 상태 |
+|---|---|---|---|---|---|---|---|
+| R-001 | 높음 | `macwinua/constants.py:15-16` | API가 실패할 때 쓰는 대체 버전이 139, 138, 137로 낡았다. | 설치된 Chrome은 158이다(로컬 확인). | 예정: `test_r001_r032_generator_default_major_follows_schedule` | 초기 | 열림 |
+| R-002 | 높음 | `macwinua/constants.py:22` | mac 플랫폼 토큰에 `Mac OS X 14_0` 변형이 있다. 실제 Chrome은 `10_15_7`로 고정해 보낸다. | <https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/components/embedder_support/user_agent_utils.cc>의 `GetUnifiedPlatform` | 예정: `test_r002_generator_user_agent_matches_chromium_source`, `test_r002_platform_token_matches_chromium_unified_platform` | 초기 | 열림 |
+| R-003 | 치명 | `macwinua/core.py:204` | `sec-ch-ua`의 GREASE 브랜드와 순서가 `"Not/A)Brand";v="99"`로 고정이다. 실제 값은 메이저마다 바뀐다. | 같은 파일의 `GetGreasedUserAgentBrandVersion`, `GetRandomOrder`, `GenerateBrandVersionList` | 예정: `test_r003_generator_sec_ch_ua_matches_captured_chrome`, `test_r003_sec_ch_ua_order_depends_on_major` | 초기 | 열림 |
+| R-004 | 높음 | `macwinua/constants.py:30-38`, `macwinua/ua.py:118-124` | 탐색 요청의 `Sec-Fetch-*`, `Accept-Encoding`, `Priority`가 없고 헤더 순서가 실제 Chrome과 다르다. | 실제 Chrome 캡처(이 문서의 캡처 절에 적음) | 예정: `test_r004_r033_generator_headers_match_chrome_capture` | 초기 | 열림 |
+| R-005 | 낮음 | `macwinua/macwinua_cache.json` | 쓰이지 않는 캐시 파일이 저장소와 배포물에 들어 있다. | 코드 읽기, 배포된 0.5.250826 wheel의 파일 목록(<https://pypi.org/pypi/macwinua/0.5.250826/json>) | 예정: `test_r005_package_has_no_legacy_modules_or_data` | 초기 | 열림 |
+| R-006 | 중간 | `macwinua/core.py:140-171`, `README.md:252-253`, `README.md:293-301` | `APIFetchError`와 `CacheError`는 안에서 잡혀 사용자에게 올라오지 않는데 README는 잡으라고 안내한다. | 코드 읽기 | 예정: `test_public_surface_matches_1_0_minimum`, README 대응표 | 초기 | 열림 |
+| R-007 | 낮음 | `macwinua/__init__.py:19` | `get_chrome_headers(*args, **kwargs)`가 매개변수와 반환 타입 정보를 잃는다. | 코드 읽기 | 예정: `test_r007_public_method_signatures_match_1_0_contract` | 초기 | 열림 |
+| R-008 | 중간 | `pyproject.toml:22`, `.github/workflows/ci.yaml:14` | Python `^3.10`을 선언했지만 CI는 3.11부터 3.13만 돌려 3.10은 검증된 적이 없다. | 코드 읽기. 3.10은 2026-10에 지원이 끝났다(<https://devguide.python.org/versions/>). | 고침: `90a6337`, `da3444b`. 증거: `test_r008_python_support_declarations_agree`, `test_r008_ci_matrix_matches_python_classifiers` | 초기 | 닫힘 |
+| R-009 | 낮음 | `macwinua/core.py:49-75` | `CacheManager.is_valid()`와 `load()`가 캐시 파일을 두 번 읽는다. 그 사이에 파일이 바뀔 수 있다. | 코드 읽기 | 예정: `test_r009_reads_cache_once` | 초기 | 열림 |
+| R-010 | 중간 | `macwinua/core.py:77-91` | 캐시 쓰기가 원자적이지 않다. 여러 프로세스가 함께 쓰고 읽으면 깨진 JSON을 볼 수 있다. | 코드 읽기 | 예정: `test_r010_generator_keeps_previous_cache_file_when_replace_fails` | 초기 | 열림 |
+| R-011 | 중간 | `macwinua/core.py:215` | `DataManager._lock`이 클래스 변수라 모든 인스턴스가 락 하나를 나눠 쓴다. | 코드 읽기 | 예정: `test_r011_r027_instances_do_not_block_each_other` | 초기 | 열림 |
+| R-012 | 중간 | `macwinua/constants.py:11`, `macwinua/core.py:115` | 첫 호출이 사용자 코드 경로에서 네트워크를 최대 10초 기다린다. | 코드 읽기 | 예정: `test_r012_generator_first_call_does_not_wait_for_slow_api` | 초기 | 열림 |
+| R-013 | 중간 | `macwinua/constants.py:9`, `macwinua/core.py:109` | 버전을 `win` 플랫폼의 `/versions`에서만 가져와 mac에도 쓴다. 배포 비율과 쪽 넘김을 보지 않는다. | <https://developer.chrome.com/docs/web-platform/versionhistory/reference> | 예정: `test_r013_generator_queries_win64_stable_serving_releases` | 초기 | 열림 |
+| R-014 | 낮음 | `macwinua/core.py:113` | API 요청의 User-Agent가 `MacWinUA/1.0.0`으로 고정이라 패키지 버전과 다르다. | 코드 읽기 | 예정: `test_r014_api_request_user_agent_has_package_version` | 초기 | 열림 |
+| R-015 | 낮음 | `macwinua/core.py:36` | 캐시 위치가 홈 디렉터리의 `.macwinua`로 고정이고 공개 API로 바꿀 수 없다. | 코드 읽기 | 예정: `test_r015_generator_reuses_cache_across_instances`, `test_r015_generator_default_cache_dir_per_platform` | 초기 | 열림 |
+| R-016 | 낮음 | `pyproject.toml:3`, `macwinua/__init__.py:39` | 버전 번호가 두 곳에 있어 어긋날 수 있다. | 코드 읽기 | 예정: `test_r016_version_matches_pyproject`, `test_r016_package_has_no_version_literal`, `test_r016_package_version_falls_back_when_not_installed` | 초기 | 열림 |
+| R-017 | 낮음 | `pyproject.toml:26`, `pyproject.toml:31-35` | ruff 설정이 낡은 형식이다. 최상위 `select`를 쓰고 ruff를 `^0.1.6`으로 묶었다. | 코드 읽기 | 고침: `e99a0da`, `8b9f720`. 증거: `pyproject.toml`(tool.ruff.lint 절) | 초기 | 닫힘 |
+| R-018 | 중간 | `SECURITY.md:3-13` | `SECURITY.md`가 템플릿 그대로이고 버전 표(5.1.x 등)가 실제와 다르다. | 코드 읽기 | 예정: `test_docs_state_required_facts`의 SECURITY 행 | 초기 | 열림 |
+| R-019 | 중간 | `examples/basic_usage.py:106`, `examples/basic_usage.py:136`, `examples/basic_usage.py:226` | 예시가 없어질 API와 requests, httpx를 쓰고 함수 안에서 import한다. | 코드 읽기, `AGENTS.md`의 import 규칙 | 예정: `test_documented_code_runs_offline_without_io`의 예시 파일 행 | 초기 | 열림 |
+| R-020 | 낮음 | `macwinua/constants.py:6`, `macwinua/core.py:12`, `macwinua/ua.py:7` | `typing.List`, `Dict`, `Optional`, `Tuple`을 쓴다. | `SYSTEM_DESIGN.md` 1절 | 예정: `ruff UP006`, `ruff UP035`, `ruff UP045`, `ruff TID251` | 초기 | 열림 |
+| R-021 | 낮음 | `macwinua/`, `tests/`, `examples/` | 주석과 docstring이 영어다. | `AGENTS.md`의 출력 언어 규칙 | 예정: `test_r021_comments_and_docstrings_are_korean` | 초기 | 열림 |
+| R-022 | 높음 | `macwinua/core.py:121-132` | `/versions` 맨 위 메이저를 최신으로 잡아, 극소수에게만 나가는 조기 stable 메이저를 낸다. | Version History API 응답(이 문서의 API 절에 적음) | 예정: `test_r022_generator_ignores_early_stable_major`, `test_r022_dominant_major_ignores_early_stable` | 초기 | 열림 |
+| R-023 | 높음 | `macwinua/core.py:115-137`, `macwinua/core.py:161-171` | `URLError`, `HTTPError`, `TimeoutError`, `JSONDecodeError`만 잡는다. 읽는 중의 `ConnectionResetError`, `http.client.IncompleteRead`, `UnicodeDecodeError`, JSON이 객체가 아닐 때의 `AttributeError`는 `get_headers`까지 샌다. | 코드 읽기 | 예정: `test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api` | 초기 | 열림 |
+| R-024 | 중간 | `macwinua/core.py:56-61` | 캐시의 `timestamp`가 숫자가 아니면 `TypeError`가 샌다. | 코드 읽기 | 예정: `test_r024_r025_r026_generator_ignores_bad_cache_file` | 초기 | 열림 |
+| R-025 | 낮음 | `macwinua/core.py:56-58` | 시각이 미래인 캐시가 영원히 유효하다. | 코드 읽기 | 예정: `test_r024_r025_r026_generator_ignores_bad_cache_file` | 초기 | 열림 |
+| R-026 | 낮음 | `macwinua/core.py:70-73`, `macwinua/ua.py:43-47` | 캐시 원소의 타입을 검사하지 않아 정수가 들어오면 버전 비교가 어긋난다. | 코드 읽기 | 예정: `test_r024_r025_r026_generator_ignores_bad_cache_file` | 초기 | 열림 |
+| R-027 | 중간 | `macwinua/core.py:215`, `macwinua/core.py:238-246` | 네트워크를 기다리는 동안 클래스 공유 락을 잡아 모든 인스턴스가 막힌다. | 코드 읽기 | 예정: `test_r011_r027_instances_do_not_block_each_other` | 초기 | 열림 |
+| R-028 | 낮음 | `macwinua/core.py:60`, `macwinua/core.py:159`, `macwinua/core.py:167`, `macwinua/core.py:170` | WARNING과 ERROR 로그가 처리기 없는 환경에서 stderr로 나간다. | 코드 읽기 | 예정: `test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api` | 초기 | 열림 |
+| R-029 | 중간 | `macwinua/ua.py:124-126` | `extra_headers` 병합이 대소문자를 가려 같은 헤더가 두 번 들어간다. | 코드 읽기 | 예정: `test_r029_generator_extra_headers_replace_case_insensitively` | 초기 | 열림 |
+| R-030 | 낮음 | `README.md:106`, `README.md:381`, `README.md:400` | README가 「singleton DataManager」를 쓴다고 하지만 인스턴스마다 새로 만든다(`macwinua/ua.py:25`). 벤치마크 수치도 근거가 없다. | 코드 읽기 | 예정: README 해당 위치 | 초기 | 열림 |
+| R-031 | 낮음 | `macwinua/py.typed`(없음) | `py.typed`가 없어 사용자의 타입 검사기가 타입을 쓰지 못한다. | <https://peps.python.org/pep-0561/> | 예정: `test_r031_package_has_py_typed_marker` | 초기 | 열림 |
+| R-032 | 중간 | 설계 가정(대체값 계산) | 메이저가 4주마다 오른다고 가정했다. 2026-09의 Chrome 153부터 2주 주기이고 연말에는 간격이 늘어난다. | <https://developer.chrome.com/blog/chrome-two-week-release>, <https://chromiumdash.appspot.com/schedule> | 예정: `test_r001_r032_generator_default_major_follows_schedule` | 초기 | 열림 |
+| R-033 | 중간 | `tests/test_ua.py:17-31` | 시험의 가짜 자료가 실제 출력과 모양이 달라 헤더 값 회귀를 잡지 못한다. | 코드 읽기 | 예정: `test_r004_r033_generator_headers_match_chrome_capture` | 초기 | 열림 |
+| R-034 | 낮음 | `macwinua/ua.py:113-114` | 맞는 `sec-ch-ua`가 없으면 빈 문자열 헤더를 낸다. | 코드 읽기 | 예정: `test_r034_generator_never_emits_empty_header` | 초기 | 열림 |
+| R-035 | 중간 | `.github/workflows/publish.yaml:3-5`, `.github/workflows/publish.yaml:13-16`, `.github/workflows/publish.yaml:25`, `.github/workflows/publish.yaml:29-31` | 장기 토큰으로 배포하고, `setup-python@v4`와 없어진 `--no-dev`를 쓰며, 빌드와 배포 작업이 나뉘어 있지 않다. | 코드 읽기, <https://docs.astral.sh/uv/guides/package/> | 고침: `da3444b`, `77c4749`, `3ad5e0e`. 증거: `test_r035_publish_jobs_are_hardened` | 초기 | 닫힘 |
+| R-036 | 낮음 | `README.md:28-36`, `README.md:307-375` | README가 Poetry 설치와 개발 절차, Python 3.10 요구, pre-commit을 안내한다. | 코드 읽기 | 예정: `test_docs_state_required_facts`의 개발 명령 행 | 초기 | 열림 |
+
+## 규칙 해석
+
+저장소 규칙을 글자 그대로 따를 수 없었던 곳과 그 이유를 적는다. 개발 도구 내부 경고를 무시하는 설정과, 결함 수정에서 API 수준 시험을 먼저 쓰지 못한 순서 예외가 여기에 온다.
+
+## 검토 회차
+
+독립 검토를 한 차례 돌 때마다 한 행을 더한다.
+
+| 회차 | 날짜 | 리뷰어 | 기준 커밋 | 지적 수 | 새 결함 수 | 중복 수 | 결함 아님 수 | 중단 |
+|---|---|---|---|---|---|---|---|---|
+
+## 변경분 확인
+
+마지막 검토 뒤에 바뀐 범위만 다시 확인한 기록이다. 검토 회차와 따로 센다.
+
+| 차례 | 날짜 | 리뷰어 | 비교 범위 | 지적 수 | 새 결함 수 |
+|---|---|---|---|---|---|
+
+## 검증
+
+로컬과 CI에서 돌린 검증의 결과를 적는다.
