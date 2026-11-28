@@ -221,6 +221,48 @@ def uv_version_violations() -> list[str]:
     ]
 
 
+def uv_checksum_violations() -> list[str]:
+    """배포 워크플로에서 uv 체크섬을 적지 않았거나 강제하지 않는 setup-uv 단계를 돌려준다."""
+    violations: list[str] = []
+    for job_name, step in setup_uv_steps("publish.yaml"):
+        if not re.search(r'(?m)^          checksum: "[0-9a-f]{64}"$', step):
+            violations.append(f"{job_name}: setup-uv에 SHA-256 checksum이 없음")
+        if not re.search(r'(?m)^          require-checksums: "true"$', step):
+            violations.append(f'{job_name}: setup-uv에 require-checksums: "true"가 없음')
+    return violations
+
+
+def artifact_name_violations() -> list[str]:
+    """배포물 이름과 SHA-256 목록을 env로 받지 않거나 이름을 다시 검사하지 않는 배포 작업을 돌려준다."""
+    build_patterns = re.findall(r"(?m)^ +name_pattern='(.+)'$", job_blocks(workflow_text("publish.yaml")).get("build", ""))
+    if len(build_patterns) != 1:
+        return [f"build: 배포물 이름 무늬가 하나가 아님: {build_patterns}"]
+    violations: list[str] = []
+    for name, job in publish_jobs().items():
+        for output in ("wheel_name", "sdist_name", "sha256sums"):
+            expression = rf"needs\.build\.outputs\.{output}\b"
+            uses = re.findall(rf"(?m)^.*{expression}.*$", job)
+            if not uses or not all(re.fullmatch(rf" +[A-Z0-9_]+: \$\{{\{{ {expression} \}}\}}", line) for line in uses):
+                violations.append(f"{name}: {output} 출력을 env로만 넘기지 않음")
+        if re.findall(r"(?m)^ +name_pattern='(.+)'$", job) != build_patterns:
+            violations.append(f"{name}: 배포물 이름 무늬가 build 작업과 다름")
+        if not 0 <= job.find("=~ ${name_pattern}") < job.find("base64 -d"):
+            violations.append(f"{name}: 파일을 쓰기 전에 배포물 이름을 다시 검사하지 않음")
+    return violations
+
+
+def concurrency_violations() -> list[str]:
+    """배포 워크플로가 실행을 묶어 줄 세우되 도는 실행은 끊지 않는지 본다."""
+    found = re.search(r"(?m)^concurrency:\n((?:  \S.*\n)+)", workflow_text("publish.yaml"))
+    settings = [line.strip() for line in found[1].splitlines()] if found else []
+    violations: list[str] = []
+    if not any(re.fullmatch(r"group: \S.*", line) for line in settings):
+        violations.append("publish.yaml: 최상위 concurrency에 group이 없음")
+    if "cancel-in-progress: false" not in settings:
+        violations.append("publish.yaml: 최상위 concurrency에 cancel-in-progress: false가 없음")
+    return violations
+
+
 def test_workflows_use_only_checkout_and_setup_uv_pinned_by_sha() -> None:
     """액션은 checkout과 setup-uv뿐이고 둘 다 커밋 SHA로 고정한다."""
     violations: list[str] = []
@@ -263,6 +305,9 @@ def test_workflow_permissions_are_least_privilege(check: Callable[[], list[str]]
         pytest.param(check_url_violations, id="check-url"),
         pytest.param(uv_cache_violations, id="cache-disabled"),
         pytest.param(uv_version_violations, id="uv-version-pinned-same-as-ci"),
+        pytest.param(uv_checksum_violations, id="uv-checksum-required"),
+        pytest.param(artifact_name_violations, id="artifact-names-revalidated"),
+        pytest.param(concurrency_violations, id="concurrency-group"),
     ],
 )
 def test_r035_publish_jobs_are_hardened(check: Callable[[], list[str]]) -> None:

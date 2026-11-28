@@ -20,6 +20,11 @@ on:
 
 permissions: {}
 
+# 같은 ref에서 연 실행은 한 줄로 세우고, 올리는 중인 실행은 끊지 않는다.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     if: >-
@@ -47,6 +52,10 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.10"
+          # uv 0.13.10의 uv-x86_64-unknown-linux-gnu.tar.gz SHA-256이다.
+          # 이 파일의 setup-uv 단계 셋에 같은 값을 적고, uv 버전을 올릴 때 함께 바꾼다.
+          checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+          require-checksums: "true"
           enable-cache: false
 
       - name: 태그가 프로젝트 버전과 같은지 확인
@@ -110,18 +119,34 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.10"
+          checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+          require-checksums: "true"
           enable-cache: false
           ignore-empty-workdir: true
 
-      # base64와 SHA-256 목록은 글자 집합이 정해져 있어 작은따옴표 안에 그대로 넣는다.
+      # 배포물 이름과 SHA-256 목록은 env로 받아 스크립트 본문에 섞이지 않게 하고,
+      # 이름은 build 작업과 같은 무늬로 다시 검사한 뒤에 파일을 쓴다.
+      # base64 본문은 환경 변수 하나의 한도(128 KiB)를 넘을 수 있고 글자 집합이 정해져 있어
+      # 작은따옴표 안에 그대로 넣는다.
       # SHA-256 비교는 옮기다 생긴 오류를 잡는 용도이고 보안 장치가 아니다.
       - name: 배포물 되살리기
+        env:
+          WHEEL_NAME: ${{ needs.build.outputs.wheel_name }}
+          SDIST_NAME: ${{ needs.build.outputs.sdist_name }}
+          SHA256SUMS: ${{ needs.build.outputs.sha256sums }}
         run: |
           set -euo pipefail
+          name_pattern='^macwinua-[0-9A-Za-z.+_]+(-py3-none-any\.whl|\.tar\.gz)$'
+          for file in "${WHEEL_NAME}" "${SDIST_NAME}"; do
+            if [[ ! "${file}" =~ ${name_pattern} ]]; then
+              echo "배포물 이름이 예상한 꼴이 아님"
+              exit 1
+            fi
+          done
           mkdir dist
-          printf '%s' '${{ needs.build.outputs.wheel_b64 }}' | base64 -d > "dist/${{ needs.build.outputs.wheel_name }}"
-          printf '%s' '${{ needs.build.outputs.sdist_b64 }}' | base64 -d > "dist/${{ needs.build.outputs.sdist_name }}"
-          printf '%s\n' '${{ needs.build.outputs.sha256sums }}' > SHA256SUMS
+          printf '%s' '${{ needs.build.outputs.wheel_b64 }}' | base64 -d > "dist/${WHEEL_NAME}"
+          printf '%s' '${{ needs.build.outputs.sdist_b64 }}' | base64 -d > "dist/${SDIST_NAME}"
+          printf '%s\n' "${SHA256SUMS}" > SHA256SUMS
           cd dist
           sha256sum -c ../SHA256SUMS
 
@@ -139,16 +164,29 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.10"
+          checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+          require-checksums: "true"
           enable-cache: false
           ignore-empty-workdir: true
 
       - name: 배포물 되살리기
+        env:
+          WHEEL_NAME: ${{ needs.build.outputs.wheel_name }}
+          SDIST_NAME: ${{ needs.build.outputs.sdist_name }}
+          SHA256SUMS: ${{ needs.build.outputs.sha256sums }}
         run: |
           set -euo pipefail
+          name_pattern='^macwinua-[0-9A-Za-z.+_]+(-py3-none-any\.whl|\.tar\.gz)$'
+          for file in "${WHEEL_NAME}" "${SDIST_NAME}"; do
+            if [[ ! "${file}" =~ ${name_pattern} ]]; then
+              echo "배포물 이름이 예상한 꼴이 아님"
+              exit 1
+            fi
+          done
           mkdir dist
-          printf '%s' '${{ needs.build.outputs.wheel_b64 }}' | base64 -d > "dist/${{ needs.build.outputs.wheel_name }}"
-          printf '%s' '${{ needs.build.outputs.sdist_b64 }}' | base64 -d > "dist/${{ needs.build.outputs.sdist_name }}"
-          printf '%s\n' '${{ needs.build.outputs.sha256sums }}' > SHA256SUMS
+          printf '%s' '${{ needs.build.outputs.wheel_b64 }}' | base64 -d > "dist/${WHEEL_NAME}"
+          printf '%s' '${{ needs.build.outputs.sdist_b64 }}' | base64 -d > "dist/${SDIST_NAME}"
+          printf '%s\n' "${SHA256SUMS}" > SHA256SUMS
           cd dist
           sha256sum -c ../SHA256SUMS
 
