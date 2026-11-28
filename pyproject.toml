@@ -38,7 +38,7 @@ module-root = ""
 
 [tool.ruff]
 line-length = 130
-target-version = "py310"
+target-version = "py311"
 # 1.0에서 다시 쓰거나 지울 옛 파일이다. 파일을 직접 넘겨도 빠지도록 force-exclude를 켠다.
 extend-exclude = [
     "macwinua/__init__.py",
@@ -55,8 +55,20 @@ extend-exclude = [
 force-exclude = true
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "B"]
+select = ["E", "F", "W", "B", "I", "UP", "TID", "PLC0415", "S102"]
 ignore = []
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.List".msg = "내장 list를 쓴다"
+"typing.Dict".msg = "내장 dict를 쓴다"
+"typing.Tuple".msg = "내장 tuple을 쓴다"
+"typing.Optional".msg = "X | None으로 쓴다"
+"typing.Union".msg = "X | Y로 쓴다"
+"importlib.import_module".msg = "동적 적재 대신 파일 맨 위 import를 쓴다"
+"importlib.util.module_from_spec".msg = "동적 적재 대신 파일 맨 위 import를 쓴다"
+"importlib.util.spec_from_file_location".msg = "동적 적재 대신 파일 맨 위 import를 쓴다"
+"importlib.machinery".msg = "로더로 모듈을 직접 싣지 않는다"
+"runpy".msg = "동적 실행 대신 파일 맨 위 import를 쓴다"
 
 [tool.ruff.format]
 quote-style = "double"
@@ -66,8 +78,24 @@ line-ending = "auto"
 exclude = ["README.md"]
 
 [tool.mypy]
-files = ["macwinua"]
-python_version = "3.10"
+files = ["macwinua", "tests"]
+python_version = "3.11"
+strict = true
+
+# ruff extend-exclude와 같은 옛 파일이다. 예시는 mypy 대상이 아니라서 여기에는 없다.
+[[tool.mypy.overrides]]
+module = [
+    "macwinua",
+    "macwinua.core",
+    "macwinua.ua",
+    "macwinua.constants",
+    "macwinua.exceptions",
+    "tests.test_core",
+    "tests.test_ua",
+    "tests.test_integration",
+    "tests.test_init",
+]
+ignore_errors = true
 
 [tool.pytest]
 strict = true
