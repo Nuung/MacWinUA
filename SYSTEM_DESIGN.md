@@ -6,20 +6,22 @@ settings) > this document > Google Python Style Guide > PEP 8.
 
 ## 1. Python Version & Typing
 
-- Target **Python 3.13+**.
-- Use modern native typing syntax:
-  - Built-in generics (PEP 585): `list[int]`, `dict[str, float]`
-    — never `typing.List`, `typing.Dict`, etc.
-  - Union syntax (PEP 604): `int | None`, `str | bytes`
-    — never `typing.Optional`, `typing.Union`.
-  - Native generics and type aliases (PEP 695):
-    `def first[T](items: list[T]) -> T: ...`, `type UserId = int`
-    — never `TypeVar`, `Generic`, `TypeAlias`.
-- Importing from `typing` is allowed ONLY for names with no built-in
-  equivalent: `Any`, `Protocol`, `Literal`, `TypedDict`, `cast`,
-  `TYPE_CHECKING`, and similar. (This keeps the `TYPE_CHECKING` rule in
-  AGENTS.md valid.)
-- Annotate parameters and return types of all public functions and methods.
+- 대상은 **Python 3.11+**이다(`pyproject.toml`의 `requires-python`과 같다).
+  하한은 CPython 지원 종료를 따라 올린다. 3.11 지원이 끝나는 2027-10 뒤
+  첫 릴리스에서 3.12로 올린다.
+- 현대 타입 문법을 쓴다:
+  - 내장 제네릭(PEP 585): `list[int]`, `dict[str, float]`.
+    `typing.List`, `typing.Dict` 등은 쓰지 않는다.
+  - 합집합(PEP 604): `int | None`, `str | bytes`.
+    `typing.Optional`, `typing.Union`은 쓰지 않는다.
+  - PEP 695(`type X = ...`, `def first[T](...)`)는 3.12부터 동작하므로
+    하한이 3.12 이상이 될 때까지 쓰지 않는다. 그동안 타입 별칭은 모듈 수준
+    대입(`Platform = Literal["mac", "win"]`)으로 쓰고, 제네릭이 꼭 필요할 때만
+    `TypeVar`를 쓴다. 하한을 3.12로 올리는 릴리스에서 PEP 695로 바꾼다.
+- `typing`에서는 내장 대체가 없는 이름만 가져온다: `Any`, `Protocol`,
+  `Literal`, `TypedDict`, `Self`, `TypeVar`, `cast`, `TYPE_CHECKING` 등.
+  (AGENTS.md의 `TYPE_CHECKING` 규칙은 그대로 유효하다.)
+- 모든 공개 함수와 메서드의 매개변수와 반환 타입에 주석을 단다.
 
 ## 2. Code Style
 
