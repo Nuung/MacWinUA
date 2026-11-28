@@ -5,16 +5,28 @@ from collections.abc import Callable
 
 import pytest
 
-from tests.conftest import ROOT, load_pyproject, python_classifier_minors
+from tests.conftest import ROOT, load_pyproject, pyproject_value, python_classifier_minors
 
 WORKFLOWS = ROOT / ".github" / "workflows"
 ALLOWED_ACTIONS = {"actions/checkout", "astral-sh/setup-uv"}
 PUBLISH_JOBS = {"publish-testpypi", "publish-pypi"}
 
 
+def without_comments(text: str) -> str:
+    """줄 전체 주석과 줄 끝 주석을 지운다. 공백 뒤의 #은 따옴표 안에 있어도 주석으로 본다."""
+    return re.sub(r"(?m)(?:^|[ \t]+)#.*$", "", text)
+
+
 def workflow_texts() -> dict[str, str]:
-    """워크플로 파일 이름별 본문을 돌려준다."""
-    return {path.name: path.read_text(encoding="utf-8") for path in sorted(WORKFLOWS.glob("*.yaml"))}
+    """워크플로 파일 이름별 본문을 주석을 지운 채 돌려준다."""
+    return {path.name: without_comments(path.read_text(encoding="utf-8")) for path in sorted(WORKFLOWS.glob("*.yaml"))}
+
+
+def workflow_text(name: str) -> str:
+    """워크플로 파일 하나의 본문을 주석을 지운 채 돌려준다."""
+    texts = workflow_texts()
+    assert name in texts, f"워크플로 파일이 없음: {name}"
+    return texts[name]
 
 
 def top_level_permission_violations() -> list[str]:
@@ -96,7 +108,7 @@ def checkout_credential_violations() -> list[str]:
 
 def publish_jobs() -> dict[str, str]:
     """배포 워크플로에서 색인에 올리는 작업의 본문을 돌려준다."""
-    jobs = job_blocks(workflow_texts()["publish.yaml"])
+    jobs = job_blocks(workflow_text("publish.yaml"))
     return {name: jobs.get(name, "") for name in sorted(PUBLISH_JOBS)}
 
 
@@ -112,7 +124,7 @@ def environment_violations() -> list[str]:
 
 def stored_token_violations() -> list[str]:
     """저장해 둔 비밀값이나 색인 토큰을 쓰는 워크플로를 돌려준다."""
-    pattern = r"secrets\.\w+|PYPI_TOKEN|UV_PUBLISH_(?:TOKEN|USERNAME|PASSWORD)"
+    pattern = r"\bsecrets\b\S*|PYPI_TOKEN|UV_PUBLISH_(?:TOKEN|USERNAME|PASSWORD)"
     return [
         f"{name}: 비밀값이나 색인 토큰을 씀: {sorted(set(found))}"
         for name, text in workflow_texts().items()
@@ -138,10 +150,13 @@ def trusted_publishing_violations() -> list[str]:
 
 
 def publish_url_violations() -> list[str]:
-    """TestPyPI 작업만 올릴 주소를 바꾸는지 본다."""
+    """TestPyPI 작업만, 그것도 명령 인자로만 올릴 주소를 바꾸는지 본다."""
     violations = publish_argument_violations({"publish-testpypi": "--publish-url https://test.pypi.org/legacy/"})
     if "--publish-url" in publish_jobs()["publish-pypi"]:
         violations.append("publish-pypi: 기본 색인이 아닌 주소로 올림")
+    # 환경 변수는 최상위 env에 두어도 publish-pypi 작업에 닿으므로 파일 전체에서 막는다.
+    if "UV_PUBLISH_URL" in workflow_text("publish.yaml"):
+        violations.append("publish.yaml: UV_PUBLISH_URL로 올릴 주소를 바꿈")
     return violations
 
 
@@ -157,7 +172,7 @@ def check_url_violations() -> list[str]:
 
 def setup_uv_steps(name: str) -> list[tuple[str, str]]:
     """워크플로의 setup-uv 단계를 (작업 이름, 단계 본문)으로 돌려준다."""
-    text = workflow_texts()[name]
+    text = workflow_text(name)
     steps = steps_using("astral-sh/setup-uv", text)
     assert len(steps) == text.count("astral-sh/setup-uv@"), f"{name}: setup-uv 단계를 모두 찾지 못함"
     return steps
@@ -207,7 +222,7 @@ def test_workflows_use_only_checkout_and_setup_uv_pinned_by_sha() -> None:
                 violations.append(f"{name}: 커밋 SHA로 고정하지 않은 액션 {reference}")
 
     assert not violations, "워크플로 액션 위반:\n" + "\n".join(violations)
-    assert seen == ALLOWED_ACTIONS, f"쓰는 액션이 checkout과 setup-uv가 아님: {sorted(seen)}"
+    assert seen <= ALLOWED_ACTIONS, f"checkout과 setup-uv가 아닌 액션을 씀: {sorted(seen - ALLOWED_ACTIONS)}"
 
 
 @pytest.mark.parametrize(
@@ -247,12 +262,12 @@ def test_r035_publish_jobs_are_hardened(check: Callable[[], list[str]]) -> None:
 def test_r008_ci_matrix_matches_python_classifiers() -> None:
     """R-008: CI 매트릭스는 분류자의 Python 버전과 같고 가장 낮은 값이 지원 하한이다."""
     pyproject = load_pyproject()
-    project = pyproject["project"]
+    requires_python = pyproject_value(pyproject, "project", "requires-python")
     classified = python_classifier_minors(pyproject)
-    found = re.search(r"(?m)^        python-version: \[(.+)\]$", workflow_texts()["ci.yaml"])
+    found = re.search(r"(?m)^        python-version: \[(.+)\]$", workflow_text("ci.yaml"))
     assert found is not None, "ci.yaml에 python-version 매트릭스가 없음"
     matrix = re.findall(r'"(\d+\.\d+)"', found[1])
 
     assert set(matrix) == classified, f"CI 매트릭스 {sorted(matrix)}가 분류자 {sorted(classified)}와 다름"
     lowest = min(matrix, key=lambda version: [int(part) for part in version.split(".")])
-    assert project["requires-python"] == f">={lowest}", f"매트릭스 최솟값({lowest})이 지원 하한과 다름"
+    assert requires_python == f">={lowest}", f"매트릭스 최솟값({lowest})이 지원 하한과 다름: {requires_python}"
