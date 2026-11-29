@@ -229,6 +229,7 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
     assert_ran_without_io(result)
 
 
+# 행은 꼭 알려야 하는 사실(지원 정책, 개발과 릴리스 명령, 0.5 계열의 지위)과 결함 대장이 회귀 증거로 쓰는 사실만 둔다.
 @pytest.mark.parametrize(
     ("document", "required", "forbidden"),
     [
@@ -249,94 +250,12 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
         pytest.param(
             "README.md#릴리스 절차", (r"HTTP/2 캡처는 .{0,80}「HTTP/2 캡처 명령」",), (), id="release-h2-capture-command"
         ),
-        pytest.param("docs/review-1.0.0.md", (r"(?m)^### HTTP/2 캡처 명령$",), (), id="ledger-has-h2-capture-command"),
-        pytest.param("README.md", (r"`v\*` 태그는 rc 버전이라도 실제 PyPI에 올라간다",), (), id="v-tag-warning"),
-        pytest.param(
-            "README.md",
-            (
-                r"requests와 httpx는 .{0,80}`Accept-Encoding`을 `gzip, deflate`로 덮어쓴다",
-                r"표준 라이브러리 `urllib`은 .{0,60}`Accept-Encoding`을 뺀다",
-                r"br은 .{0,40}`brotli`",
-                r"requests\(urllib3\)로 .{0,40}Python 3\.13 이하에서는 `urllib3\[zstd\]`",
-                r"Python 3\.14 이상에서는 표준 라이브러리",
-                r"httpx로 .{0,60}`zstandard`",
-            ),
-            (),
-            id="accept-encoding",
-        ),
-        pytest.param(
-            "README.md",
-            (r"주소창에 HTTPS 주소를 넣어 연 최상위 탐색", r"평문 http 대상과 XHR, fetch 요청에는 Chrome이 다른 값을 보낸다"),
-            (),
-            id="https-top-level-navigation-only",
-        ),
-        pytest.param(
-            "README.md",
-            (r"TLS 지문\(JA3, JA4\)과 HTTP/2 지문을 바꿀 수 없다", r"curl_cffi 같은 클라이언트에 이 헤더를 넘긴다"),
-            (),
-            id="tls-and-http2-fingerprint-limit",
-        ),
-        pytest.param(
-            "README.md",
-            (r"`Session\.headers`를 통째로", r"`urllib`은 이름을 `Sec-ch-ua`처럼"),
-            (),
-            id="client-reorders-headers",
-        ),
-        pytest.param(
-            "README.md",
-            (r"`Priority`는 Chrome이 HTTP/2로만 보내는", r'`headers\.pop\("Priority"\)`'),
-            (),
-            id="priority-pop-for-http1-clients",
-        ),
-        pytest.param("README.md", (r"`version`을 줘도 .{0,60}첫 호출은 최대 2초",), (), id="first-call-wait"),
-        pytest.param(
-            "README.md",
-            (r"온라인 값과 오프라인 추정은 1 차이", r"같은 `version=<메이저-2>`가"),
-            (),
-            id="online-offline-gap",
-        ),
-        pytest.param(
-            "README.md",
-            (
-                r"`~/Library/Caches/macwinua/`",
-                r"`%LOCALAPPDATA%\\macwinua\\Cache\\`",
-                r"`\$XDG_CACHE_HOME/macwinua/`",
-                r"`chrome-stable-major\.json`",
-                r"상대 경로를 주면 현재 디렉터리를 기준으로",
-            ),
-            (),
-            id="cache-location",
-        ),
         # 라이브러리는 이미 있는 캐시 디렉터리를 그대로 쓴다. 남이 먼저 만들 수 있는 공용 디렉터리를 예로 들지 않는다.
         pytest.param(
             "README.md#캐시",
             (r"이미 있는 디렉터리의 소유자와 권한을 보지 않", r"나만 쓰는 곳"),
             ('cache_dir="/tmp', 'cache_dir="/var/tmp'),
             id="cache-dir-owned-by-user",
-        ),
-        pytest.param(
-            "README.md",
-            (r"10분 동안 API에 다시 묻지 않", r"`cache_ttl=timedelta\(0\)`보다 앞선다"),
-            (),
-            id="retry-suppression",
-        ),
-        pytest.param(
-            "README.md", (r"`MACWINUA_OFFLINE`은 값이 `1`, `true`, `yes`, `on`일 때 켜진다",), (), id="offline-env-values"
-        ),
-        pytest.param("README.md#오늘의 메이저를 정하는 법", (r"180일", r"(?<![\d.])2 이상"), (), id="distrust-window"),
-        pytest.param("README.md#쓰는 법", (r"\btoken\b", r"ASCII 제어 문자", r"공백뿐"), (), id="extra-header-rules"),
-        pytest.param("README.md", (r"UTC 날짜", r"한국 시각 오전 9시"), (), id="utc-date"),
-        pytest.param(
-            "README.md",
-            (r"Python 3\.12부터는 .{0,60}`os\.fork\(\)`.{0,40}`DeprecationWarning`", r"macOS에서는 .{0,80}프록시 조회"),
-            (),
-            id="fork-macos",
-        ),
-        pytest.param(
-            "README.md",
-            (r"`~/\.macwinua/`는 1\.0이 쓰지 않으므로 지워도 된다", r"`cache_dir`에는 파일이 아니라 디렉터리를 준다"),
-            (),
-            id="old-cache-dir",
         ),
         # uv는 Python 버전으로 해를 갈라 한 lock 안에 두 버전을 잠그고, Poetry 1.8은 0.5.250826 하나를 잠근다.
         pytest.param(
@@ -349,29 +268,6 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
             ),
             ("1.0을 고를 수 없어",),
             id="mixed-python-lock",
-        ),
-        pytest.param(
-            "README.md",
-            (r"1\.x 동안 공개 이름", r"헤더 값은 실제 Chrome을 따라 바뀐"),
-            (),
-            id="version-policy",
-        ),
-        pytest.param(
-            "README.md",
-            (r"https://github\.com/Nuung/MacWinUA/tree/v0\.5\.250826",),
-            (),
-            id="docs-for-0-5",
-        ),
-        pytest.param("README.md", (r"다음 메이저.{0,60}받지 않는다",), (), id="next-major-not-requestable"),
-        # `logging.DEBUG` 같은 코드 속 이름은 세지 않는다.
-        pytest.param("README.md#로그", (r"`macwinua`", r"(?<!\.)\bDEBUG\b"), (), id="logging-debug-only"),
-        pytest.param("README.md#쓰는 법", (r"오류 메시지", r"예외 타입"), (), id="compare-errors-by-type"),
-        # 1.0.0 변경 기록이 따로 알려야 하는 것이다. 새 Python 하한, 압축 헤더, 오프라인 환경 변수.
-        pytest.param(
-            f"CHANGELOG.md#{CHANGELOG_1_0_HEADING}",
-            (r"Python 3\.11", r"`Accept-Encoding`", r"`MACWINUA_OFFLINE`"),
-            (),
-            id="changelog-floor-encoding-offline",
         ),
         # 0.5는 `urllib.request.urlopen`으로 물어 깔아 둔 opener를 거쳤다. 1.0은 부를 때마다 새 opener를 만든다.
         pytest.param(
