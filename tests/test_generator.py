@@ -1324,16 +1324,16 @@ def test_generator_recovers_when_fetch_thread_raises_unexpected_error(
     clock = [CACHE_NOW]
     monkeypatch.setattr(_adapters, "_now", lambda: clock[0])
     caplog.set_level(logging.DEBUG, logger="macwinua")
-    real_urlopen = urllib.request.urlopen
+    real_open = urllib.request.OpenerDirector.open
     raised: list[str] = []
 
-    def urlopen_failing_once(*args: Any, **kwargs: Any) -> Any:
+    def open_failing_once(self: urllib.request.OpenerDirector, *args: Any, **kwargs: Any) -> Any:
         if not raised:
             raised.append("연결하다 예상하지 못한 오류가 남")
             raise RuntimeError(raised[0])
-        return real_urlopen(*args, **kwargs)
+        return real_open(self, *args, **kwargs)
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen_failing_once)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", open_failing_once)
     generator = _generator.HeaderGenerator()
 
     during_error = generator.user_agent("mac")

@@ -111,7 +111,9 @@ def _fetch_page(page_token: str) -> dict[str, Any]:
     if page_token:
         url += "&pageToken=" + urllib.parse.quote(page_token, safe="")
     request = urllib.request.Request(url, headers={"User-Agent": f"macwinua/{package_version()} (+{_REPOSITORY_URL})"})
-    with urllib.request.urlopen(request, timeout=_SOCKET_TIMEOUT_SECONDS) as response:
+    # 부를 때마다 새로 만들어, 그때의 프록시 환경 변수를 읽는다.
+    opener = urllib.request.build_opener()
+    with opener.open(request, timeout=_SOCKET_TIMEOUT_SECONDS) as response:
         # 상한보다 한 바이트 더 읽어 보아, 그만큼 읽히면 본문이 상한을 넘은 것이다.
         body = response.read(_MAX_RESPONSE_BYTES + 1)
     if len(body) > _MAX_RESPONSE_BYTES:
