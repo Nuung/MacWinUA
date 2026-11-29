@@ -14,6 +14,9 @@ DASH_FIXTURE = ROOT / "tests" / "data" / "chromiumdash-schedule-2026-11-29.json"
 MAC_USER_AGENT_158 = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
 )
+WIN_USER_AGENT_158 = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+)
 
 
 def pin_schedule_and_date(monkeypatch: pytest.MonkeyPatch, today: datetime.date) -> None:
@@ -28,6 +31,7 @@ def pin_schedule_and_date(monkeypatch: pytest.MonkeyPatch, today: datetime.date)
     ("platform", "expected"),
     [
         pytest.param("mac", MAC_USER_AGENT_158, id="mac"),
+        pytest.param("win", WIN_USER_AGENT_158, id="win"),
     ],
 )
 def test_r002_generator_user_agent_matches_chromium_source(

@@ -10,6 +10,7 @@ Platform = Literal["mac", "win"]
 # https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/components/embedder_support/user_agent_utils.cc
 _PLATFORM_TOKENS: dict[Platform, str] = {
     "mac": "Macintosh; Intel Mac OS X 10_15_7",
+    "win": "Windows NT 10.0; Win64; x64",
 }
 
 

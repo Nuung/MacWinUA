@@ -9,6 +9,7 @@ from macwinua import _chrome
     ("platform", "token"),
     [
         pytest.param("mac", "Macintosh; Intel Mac OS X 10_15_7", id="mac"),
+        pytest.param("win", "Windows NT 10.0; Win64; x64", id="win"),
     ],
 )
 def test_r002_platform_token_matches_chromium_unified_platform(platform: _chrome.Platform, token: str) -> None:
