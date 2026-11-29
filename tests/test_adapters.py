@@ -145,6 +145,9 @@ def test_cache_write_failure_does_not_raise(
         pytest.param("TRUE", True, id="upper-true"),
         pytest.param("Yes", True, id="capital-yes"),
         pytest.param("oN", True, id="mixed-on"),
+        pytest.param(" 1", True, id="leading-space"),
+        pytest.param("true ", True, id="trailing-space"),
+        pytest.param("\tYes\n", True, id="tab-and-newline"),
         pytest.param(None, False, id="unset"),
         pytest.param("", False, id="empty"),
         pytest.param("0", False, id="0"),
@@ -157,7 +160,7 @@ def test_cache_write_failure_does_not_raise(
     ],
 )
 def test_offline_env_accepts_only_truthy_words(value: str | None, offline: bool, monkeypatch: pytest.MonkeyPatch) -> None:
-    """오프라인 환경 변수는 `1`, `true`, `yes`, `on`일 때만 켜진 것이고 대소문자는 가리지 않는다.
+    """오프라인 환경 변수는 `1`, `true`, `yes`, `on`일 때만 켜진 것이고 대소문자와 앞뒤 공백은 가리지 않는다.
 
     그 밖의 값과 없는 변수는 꺼진 것이다.
     """

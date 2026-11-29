@@ -47,7 +47,7 @@ _MAX_RESPONSE_BYTES = 1024 * 1024
 # 캐시 디렉터리 안의 파일 이름과 그 파일의 형식 번호다. 형식을 바꾸면 번호를 올려 옛 파일을 읽지 않게 한다.
 _CACHE_FILE_NAME = "chrome-stable-major.json"
 _CACHE_SCHEMA = 1
-# 오프라인 환경 변수를 켠 것으로 치는 값이다. 소문자로 바꿔 견준다.
+# 오프라인 환경 변수를 켠 것으로 치는 값이다. 앞뒤 공백을 지우고 소문자로 바꿔 견준다.
 _OFFLINE_WORDS = frozenset({"1", "true", "yes", "on"})
 
 
@@ -64,9 +64,9 @@ def package_version() -> str:
 def offline_from_env() -> bool:
     """환경 변수 `MACWINUA_OFFLINE`이 켜져 있으면 참이다. 코드를 고칠 수 없는 곳에서 네트워크와 파일 캐시를 끄는 스위치다.
 
-    값이 `1`, `true`, `yes`, `on`이면 켜진 것이고 대소문자는 가리지 않는다. 그 밖의 값과 없는 변수는 꺼진 것이다.
+    값이 `1`, `true`, `yes`, `on`이면 켜진 것이고 대소문자와 앞뒤 공백은 가리지 않는다. 그 밖의 값과 없는 변수는 꺼진 것이다.
     """
-    return os.environ.get("MACWINUA_OFFLINE", "").lower() in _OFFLINE_WORDS
+    return os.environ.get("MACWINUA_OFFLINE", "").strip().lower() in _OFFLINE_WORDS
 
 
 def default_cache_dir(platform: str) -> pathlib.Path | None:
