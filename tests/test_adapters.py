@@ -10,6 +10,7 @@ import pathlib
 import subprocess
 import sys
 import threading
+import urllib.error
 import urllib.request
 from typing import Any
 
@@ -115,6 +116,16 @@ def test_accepts_response_body_of_exactly_one_mebibyte(fake_api: FakeVersionHist
     assert len(fake_api.responses[0].body) == 1024 * 1024, f"시험 본문이 1 MiB가 아님: {len(fake_api.responses[0].body)}바이트"
     collected = [release.major for release in releases]
     assert collected == [158], f"꼭 1 MiB인 본문의 release를 읽지 않음: {collected}"
+
+
+def test_r037_fetch_closes_http_error_response_before_raising(fake_api: FakeVersionHistoryApi) -> None:
+    """R-037: API가 HTTP 오류로 답하면 그 오류 응답을 닫은 뒤 오류를 올린다."""
+    fake_api.responses = [CannedResponse(b"{}", status=500)]
+
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        _adapters.fetch_serving_releases()
+
+    assert caught.value.closed, "HTTP 500 오류 응답을 닫지 않고 올림"
 
 
 def test_api_request_socket_timeout_is_two_seconds(monkeypatch: pytest.MonkeyPatch) -> None:

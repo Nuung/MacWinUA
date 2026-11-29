@@ -30,6 +30,7 @@ from tests._support import (
     join_fetch_threads,
     load_pyproject,
     pyproject_value,
+    record_http_errors,
 )
 from tools import update_release_data
 
@@ -574,6 +575,26 @@ def test_generator_does_not_follow_api_redirect(
     assert user_agent == MAC_USER_AGENT_157, f"리다이렉트를 실패로 보지 않아 일정 추정 157이 아님: {user_agent}"
     loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
     assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
+
+
+@pytest.mark.usefixtures("online")
+@pytest.mark.parametrize("status", [404, 500, 301])
+def test_r037_generator_closes_api_error_response(
+    status: int, fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-037: API가 HTTP 오류나 리다이렉트로 답하면 그 오류 응답을 닫고 일정 추정을 쓴다.
+
+    닫지 않은 오류 응답은 Python 3.14부터 가비지 수집 때 ResourceWarning을 낸다. 조회가 올린 오류를 붙잡아 닫혔는지 본다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    fake_api.responses = [CannedResponse(b"{}", status=status, location=f"{fake_api.base_url}/moved")]
+    raised = record_http_errors(monkeypatch)
+
+    user_agent = _generator.HeaderGenerator().user_agent("mac")
+
+    assert user_agent == MAC_USER_AGENT_157, f"HTTP {status} 응답인데 2026-11-20의 일정 추정 157이 아님: {user_agent}"
+    assert [error.code for error in raised] == [status], f"조회가 HTTP {status} 오류를 한 번 올리지 않음: {raised}"
+    assert raised[0].closed, f"HTTP {status} 오류 응답을 닫지 않음"
 
 
 @pytest.mark.usefixtures("online")

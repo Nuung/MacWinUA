@@ -8,6 +8,8 @@ import re
 import socket
 import threading
 import tomllib
+import urllib.error
+import urllib.request
 from typing import Any
 
 import pytest
@@ -70,6 +72,25 @@ def guard_network(patch: pytest.MonkeyPatch, blocked: list[str]) -> None:
         return real_getaddrinfo(host, *args, **kwargs)
 
     patch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
+
+
+def record_http_errors(patch: pytest.MonkeyPatch) -> list[urllib.error.HTTPError]:
+    """`urllib` 요청이 올린 HTTP 오류를 차례로 담을 목록을 돌려준다. 오류는 담은 뒤 그대로 다시 올린다.
+
+    오류 응답이 닫혔는지(`closed`) 보려고 쓴다. 닫지 않은 오류 응답은 Python 3.14부터 가비지 수집 때 ResourceWarning을 낸다.
+    """
+    raised: list[urllib.error.HTTPError] = []
+    real_open = urllib.request.OpenerDirector.open
+
+    def open_recording_errors(self: urllib.request.OpenerDirector, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return real_open(self, *args, **kwargs)
+        except urllib.error.HTTPError as error:
+            raised.append(error)
+            raise
+
+    patch.setattr(urllib.request.OpenerDirector, "open", open_recording_errors)
+    return raised
 
 
 @dataclasses.dataclass(frozen=True)
