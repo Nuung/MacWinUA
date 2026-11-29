@@ -3,8 +3,8 @@
 import bisect
 import dataclasses
 import datetime
-from collections.abc import Iterable, Mapping
-from typing import Literal, Protocol, Self, get_args
+from collections.abc import Callable, Iterable, Mapping
+from typing import Literal, Self, get_args
 
 Platform = Literal["mac", "win"]
 PLATFORMS: tuple[Platform, ...] = get_args(Platform)
@@ -202,24 +202,13 @@ def dominant_major(releases: Iterable[ServingRelease]) -> int | None:
     return major if total > 0 else None
 
 
-class MajorSource(Protocol):
-    """오늘의 Chrome 메이저를 알려 주는 출처. 바깥 층의 온라인 출처와 이 모듈의 `ReleaseSchedule`이 구현이다."""
+def pick_major(today: datetime.date, live: Callable[[datetime.date], int | None] | None, schedule: ReleaseSchedule) -> int:
+    """온라인 조회를 받았으면 먼저 물어 그 답의 메이저를 돌려준다. 조회가 없거나 모른다고 하면 출시 일정으로 어림한다.
 
-    def current_major(self, today: datetime.date) -> int | None:
-        """오늘 사용자 다수가 쓰는 메이저를 돌려준다. 알 수 없으면 `None`이다."""
-        ...
-
-
-def pick_major(today: datetime.date, sources: Iterable[MajorSource], schedule: ReleaseSchedule) -> int:
-    """믿을 만한 순서로 준 출처를 앞에서부터 물어 처음으로 답을 낸 출처의 메이저를 돌려준다.
-
-    답을 얻으면 그 뒤의 출처에는 묻지 않는다. 모두 모르면 출시 일정으로 어림한다. 일정은 늘 답을 낸다.
+    `live`는 오늘 날짜를 받아 사용자 다수가 쓰는 메이저를 알려 주고, 모르면 `None`을 돌려주는 함수다. 일정은 늘 답을 낸다.
     """
-    for source in sources:
-        major = source.current_major(today)
-        if major is not None:
-            return major
-    return schedule.current_major(today)
+    major = None if live is None else live(today)
+    return schedule.current_major(today) if major is None else major
 
 
 def check_platform(platform: object) -> Platform:

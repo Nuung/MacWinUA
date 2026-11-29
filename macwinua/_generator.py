@@ -48,8 +48,10 @@ class HeaderGenerator:
             directory = None if cache_dir is None else pathlib.Path(cache_dir)
         except TypeError:
             raise _chrome.UAError(f"cache_dir는 문자열이나 경로여야 한다: {cache_dir!r} ({type(cache_dir).__name__})") from None
-        # 메이저를 물어볼 출처를 믿을 만한 순서로 둔다. 오프라인이면 비어 있어 내장 일정만 쓴다.
-        self._sources: tuple[_chrome.MajorSource, ...] = () if offline else (_adapters.LiveMajorSource(directory, cache_ttl),)
+        # 메이저를 물어볼 온라인 조회다. 오프라인이면 없어서 내장 일정만 쓴다.
+        self._live: Callable[[datetime.date], int | None] | None = (
+            None if offline else _adapters.LiveMajorSource(directory, cache_ttl).current_major
+        )
 
     def user_agent(self, platform: _chrome.Platform | None = None, version: int | None = None) -> str:
         """Chrome 메이저에 맞는 User-Agent 값을 돌려준다.
@@ -92,15 +94,15 @@ class HeaderGenerator:
         return _chrome.check_version(version, current)
 
     def _current_major(self) -> int:
-        """오늘의 Chrome 메이저를 돌려준다. 출처가 답을 내면 그 값이고, 아니면 내장 일정으로 어림한 값이다.
+        """오늘의 Chrome 메이저를 돌려준다. 온라인 조회가 답을 내면 그 값이고, 아니면 내장 일정으로 어림한 값이다.
 
-        내장 일정이 새것인 동안 출처의 답이 추정과 크게 다르면 그 답을 믿지 않고 추정을 쓴다.
+        내장 일정이 새것인 동안 온라인 조회의 답이 추정과 크게 다르면 그 답을 믿지 않고 추정을 쓴다.
         """
         # 일정과 날짜는 부를 때마다 모듈 전역에서 찾는다. 이미 만든 인스턴스에도 바뀐 값이 먹게 하려는 것이다.
         today = _today()
-        # 오프라인 환경 변수도 부를 때마다 읽는다. 켜져 있으면 출처에 묻지 않아 네트워크도 캐시 파일도 쓰지 않는다.
-        sources = () if _adapters.offline_from_env() else self._sources
-        major = _chrome.pick_major(today, sources, _SCHEDULE)
+        # 오프라인 환경 변수도 부를 때마다 읽는다. 켜져 있으면 온라인 조회를 하지 않아 네트워크도 캐시 파일도 쓰지 않는다.
+        live = None if _adapters.offline_from_env() else self._live
+        major = _chrome.pick_major(today, live, _SCHEDULE)
         if _SCHEDULE.distrusts(major, today):
             estimate = _SCHEDULE.current_major(today)
             _LOGGER.debug("출처가 알려 준 메이저(%d)가 내장 일정의 추정(%d)과 크게 달라 추정을 쓴다", major, estimate)

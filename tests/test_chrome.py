@@ -304,38 +304,30 @@ def test_rejects_malformed_release_entries(malformed: Any) -> None:
     assert HANGUL.search(str(caught.value)), f"오류 메시지에 한글이 없음: {caught.value}"
 
 
-class FixedSource:
-    """늘 같은 답을 내고, 물어 온 날짜를 적어 두는 출처."""
+class FixedLive:
+    """늘 같은 답을 내고, 물어 온 날짜를 적어 두는 온라인 조회."""
 
     def __init__(self, major: int | None) -> None:
         self.major = major
         self.asked: list[datetime.date] = []
 
-    def current_major(self, today: datetime.date) -> int | None:
+    def __call__(self, today: datetime.date) -> int | None:
         self.asked.append(today)
         return self.major
 
 
 def test_pick_major_uses_first_available_source() -> None:
-    """출처를 앞에서부터 물어 처음으로 답을 낸 출처의 메이저를 쓴다. 그 뒤의 출처에는 묻지 않고, 모두 모르면 일정으로 어림한다."""
+    """온라인 조회가 답을 내면 그 메이저를 쓰고, 모른다고 하거나 조회가 없으면 출시 일정으로 어림한다."""
     # 작은 일정표에서 101은 01-22에 stable이 되어 01-28부터 다수다. 01-30의 추정은 101이다.
     today = datetime.date(2030, 1, 30)
-    unknown, known, later = FixedSource(None), FixedSource(105), FixedSource(106)
+    known, unknown = FixedLive(105), FixedLive(None)
 
-    picked = _chrome.pick_major(today, [unknown, known, later], SMALL_SCHEDULE)
+    picked = _chrome.pick_major(today, known, SMALL_SCHEDULE)
+    estimated = _chrome.pick_major(today, unknown, SMALL_SCHEDULE)
+    offline = _chrome.pick_major(today, None, SMALL_SCHEDULE)
 
-    assert picked == 105, f"처음으로 답을 낸 출처의 105가 아님: {picked}"
-    assert unknown.asked == [today], f"모른다고 한 첫 출처에 오늘 날짜로 한 번 묻지 않음: {unknown.asked}"
-    assert known.asked == [today], f"답을 낸 출처에 오늘 날짜로 한 번 묻지 않음: {known.asked}"
-    assert later.asked == [], f"답을 얻은 뒤에도 다음 출처에 물음: {later.asked}"
-    all_unknown = _chrome.pick_major(today, [FixedSource(None), FixedSource(None)], SMALL_SCHEDULE)
-    assert all_unknown == 101, f"모든 출처가 모를 때 일정의 추정 101이 아님: {all_unknown}"
-    no_sources = _chrome.pick_major(today, [], SMALL_SCHEDULE)
-    assert no_sources == 101, f"출처가 없을 때 일정의 추정 101이 아님: {no_sources}"
-
-
-def test_pick_major_accepts_release_schedule_as_source() -> None:
-    """출시 일정도 출처로 쓸 수 있다. 끝 간격이 긴 일정표는 02-12에 아직 101이라고 답하고, 마지막 일정의 추정 102보다 앞선다."""
-    picked = _chrome.pick_major(datetime.date(2030, 2, 12), [UNEVEN_SCHEDULE], SMALL_SCHEDULE)
-
-    assert picked == 101, f"출처로 준 일정표의 답 101이 아님: {picked}"
+    assert picked == 105, f"온라인 조회가 낸 105가 아님: {picked}"
+    assert known.asked == [today], f"온라인 조회에 오늘 날짜로 한 번 묻지 않음: {known.asked}"
+    assert estimated == 101, f"온라인 조회가 모를 때 일정의 추정 101이 아님: {estimated}"
+    assert unknown.asked == [today], f"모른다고 한 온라인 조회에 오늘 날짜로 한 번 묻지 않음: {unknown.asked}"
+    assert offline == 101, f"온라인 조회가 없을 때 일정의 추정 101이 아님: {offline}"
