@@ -1,6 +1,7 @@
 """코드가 지켜야 하는 규칙 가운데 린트와 타입 검사가 보지 못하는 것을 확인한다."""
 
 import ast
+import importlib.util
 import io
 import pathlib
 import re
@@ -12,17 +13,8 @@ import pytest
 from tests._support import HANGUL, ROOT, load_pyproject, pyproject_value
 
 SOURCE_DIRS = ("macwinua", "tests", "tools", "examples")
-# 1.0에서 다시 쓰거나 지울 옛 파일이다. 그때까지 아래 검사에서 뺀다.
-LEGACY_FILES = frozenset(
-    {
-        "macwinua/core.py",
-        "macwinua/ua.py",
-        "macwinua/constants.py",
-        "macwinua/exceptions.py",
-        "tests/test_core.py",
-        "examples/basic_usage.py",
-    }
-)
+# 1.0에서 다시 쓸 옛 파일이다. 그때까지 아래 검사에서 뺀다.
+LEGACY_FILES = frozenset({"examples/basic_usage.py"})
 # 도구에게 하는 말이라 사람이 읽는 글이 아닌 주석의 머리말.
 TOOL_COMMENT_PREFIXES = ("!", "noqa", "type:", "pragma:", "fmt:", "isort:")
 URL_ONLY = re.compile(r"<?https?://\S+>?")
@@ -48,6 +40,8 @@ INNER_STDLIB: dict[str, frozenset[str]] = {
     "_chrome": frozenset({"bisect", "collections.abc", "dataclasses", "datetime", "typing"}),
 }
 CLOCK_CALLS = frozenset({"today", "now", "utcnow"})
+# 0.5에 있던 모듈이다. 1.0은 밑줄로 시작하는 모듈만 둔다.
+REMOVED_MODULES = ("core", "ua", "constants", "exceptions")
 
 
 def checked_files() -> list[pathlib.Path]:
@@ -186,3 +180,12 @@ def test_chrome_module_does_not_call_clock() -> None:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in CLOCK_CALLS
     ]
     assert not violations, "_chrome이 시계를 직접 부름:\n" + "\n".join(violations)
+
+
+def test_r005_package_has_no_legacy_modules_or_data() -> None:
+    """R-005: 0.5의 모듈과 쓰이지 않던 캐시 파일은 패키지에 없다. 패키지 디렉터리의 파일은 배포물에 그대로 실린다."""
+    importable = [name for name in REMOVED_MODULES if importlib.util.find_spec(f"{PACKAGE}.{name}") is not None]
+    assert not importable, f"0.5의 모듈을 아직 import할 수 있음: {importable}"
+
+    data_files = sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / PACKAGE).rglob("*.json"))
+    assert not data_files, f"패키지 안에 JSON 자료 파일이 있음: {data_files}"
