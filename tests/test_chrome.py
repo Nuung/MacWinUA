@@ -47,3 +47,24 @@ def test_r003_sec_ch_ua_order_depends_on_major(major: int, expected: str) -> Non
     기대값은 Chromium 소스의 표를 손으로 계산했고, 158은 실제 Chrome 캡처와 같다.
     """
     assert _chrome.sec_ch_ua(major) == expected, f"메이저 {major}의 sec-ch-ua가 손계산과 다름: {_chrome.sec_ch_ua(major)}"
+
+
+def test_navigation_header_names_and_order() -> None:
+    """탐색 헤더는 Chrome이 HTTP/2 최상위 탐색에 보내는 13개이고 순서도 같다. 이름의 대소문자는 HTTP/1.1로 보낼 때의 꼴이다."""
+    headers = _chrome.navigation_headers("mac", 158)
+
+    assert list(headers) == [
+        "sec-ch-ua",
+        "sec-ch-ua-mobile",
+        "sec-ch-ua-platform",
+        "Upgrade-Insecure-Requests",
+        "User-Agent",
+        "Accept",
+        "Sec-Fetch-Site",
+        "Sec-Fetch-Mode",
+        "Sec-Fetch-User",
+        "Sec-Fetch-Dest",
+        "Accept-Encoding",
+        "Accept-Language",
+        "Priority",
+    ], f"탐색 헤더의 이름이나 순서가 Chrome과 다름: {list(headers)}"

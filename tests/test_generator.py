@@ -14,6 +14,27 @@ from tools import update_release_data
 DASH_FIXTURE = ROOT / "tests" / "data" / "chromiumdash-schedule-2026-11-29.json"
 # 이 맥의 Chrome 158이 창을 띄운 채 최상위 탐색에 보낸 헤더다.
 HEADED_CAPTURE = ROOT / "tests" / "data" / "chrome-158.0.8127.89-mac-headed-http.json"
+# 같은 Chrome이 Google 호스트로 가는 최상위 탐색에 HTTP/2로 보낸 헤더다. `Priority`는 HTTP/2에서만 나간다.
+H2_CAPTURE = ROOT / "tests" / "data" / "chrome-158.0.8127.89-mac-headed-h2.json"
+# Chrome이 Google 호스트에만 붙이는 헤더다. 다른 호스트로 가는 탐색에는 없어서 대조에서 뺀다.
+GOOGLE_HOST_ONLY_HEADERS = frozenset(
+    {
+        "sec-ch-ua-arch",
+        "sec-ch-ua-platform-version",
+        "sec-ch-ua-model",
+        "sec-ch-ua-bitness",
+        "sec-ch-ua-wow64",
+        "sec-ch-ua-full-version-list",
+        "x-browser-channel",
+        "x-browser-year",
+        "x-browser-validation",
+        "x-browser-copyright",
+        "x-sec-ch-ua-not-a-border",
+    }
+)
+# 두 캡처를 견줄 때 봐주는 차이는 이름을 박아 둔 이것뿐이다. 앞의 둘은 HTTP/1.1 연결에만, 뒤의 하나는 HTTP/2에만 있다.
+HTTP1_ONLY_HEADERS = frozenset({"Host", "Connection"})
+HTTP2_ONLY_HEADERS = frozenset({"Priority"})
 # Chromium 소스의 UA 틀, 축소된 제품 토큰, 통합 플랫폼 토큰으로 손으로 만든 값이다.
 MAC_USER_AGENT_158 = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
@@ -80,6 +101,84 @@ def test_r003_generator_sec_ch_ua_matches_captured_chrome(monkeypatch: pytest.Mo
     headers = _generator.HeaderGenerator(offline=True).get_headers("mac")
 
     assert headers["sec-ch-ua"] == captured["sec-ch-ua"], f"sec-ch-ua가 Chrome 158 캡처와 다름: {headers['sec-ch-ua']}"
+
+
+def test_r004_r033_generator_headers_match_chrome_capture(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R-004, R-033: 헤더의 집합, 순서, 값은 실제 Chrome 158이 최상위 탐색에 보낸 것과 같다.
+
+    집합과 순서와 값은 HTTP/2 캡처와, 이름의 대소문자는 HTTP/1.1 캡처와 견준다.
+    두 캡처 모두 `--accept-lang=en-US,en`으로 받아 `Accept-Language`도 그대로 견준다.
+    """
+    h2_capture = json.loads(H2_CAPTURE.read_text(encoding="utf-8"))["headers"]
+    # HTTP/2의 이름은 모두 소문자다. `:`로 시작하는 유사 헤더는 요청 줄에 해당해 뺀다.
+    sent_over_h2 = [
+        (name, value) for name, value in h2_capture if not name.startswith(":") and name not in GOOGLE_HOST_ONLY_HEADERS
+    ]
+    http1_capture = json.loads(HEADED_CAPTURE.read_text(encoding="utf-8"))["headers"]
+    sent_over_http1 = [(name, value) for name, value in http1_capture if name not in HTTP1_ONLY_HEADERS]
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+
+    headers = _generator.HeaderGenerator(offline=True).get_headers("mac")
+
+    assert len(sent_over_h2) == 13, f"HTTP/2 캡처에서 견줄 헤더가 13개가 아님: {len(sent_over_h2)}개"
+    lowered = [(name.lower(), value) for name, value in headers.items()]
+    assert lowered == sent_over_h2, f"헤더의 집합, 순서, 값이 HTTP/2 캡처와 다름: {lowered}"
+    cased = [(name, value) for name, value in headers.items() if name not in HTTP2_ONLY_HEADERS]
+    assert cased == sent_over_http1, f"이름의 대소문자나 값이 HTTP/1.1 캡처와 다름: {cased}"
+
+
+@pytest.mark.parametrize("platform", ["mac", "win"])
+def test_r034_generator_never_emits_empty_header(platform: _chrome.Platform, monkeypatch: pytest.MonkeyPatch) -> None:
+    """R-034: 어느 플랫폼, 어느 메이저에서도 이름이나 값이 빈 헤더를 내지 않는다. 이어진 세 메이저에서 본다."""
+    generator = _generator.HeaderGenerator(offline=True)
+    # 각 날짜는 157, 158, 159가 stable이 되고 3주쯤 지난 때라 그 메이저가 다수다.
+    for today, major in [
+        (datetime.date(2026, 11, 10), 157),
+        (datetime.date(2026, 11, 29), 158),
+        (datetime.date(2026, 12, 20), 159),
+    ]:
+        pin_schedule_and_date(monkeypatch, today)
+
+        headers = generator.get_headers(platform)
+
+        assert f"Chrome/{major}.0.0.0" in headers["User-Agent"], f"{today}의 메이저가 {major}이 아님: {headers['User-Agent']}"
+        empty = [name for name, value in headers.items() if not name.strip() or not value.strip()]
+        assert not empty, f"{platform} {major}에서 이름이나 값이 빈 헤더가 있음: {empty}"
+
+
+def test_generator_windows_headers_differ_only_in_ua_and_platform(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows 헤더는 mac과 이름, 순서가 같고 값은 `User-Agent`와 `sec-ch-ua-platform`만 다르다.
+
+    `"Windows"`는 Chromium 소스의 값이다(`GetPlatformForUAMetadata`).
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    mac = generator.get_headers("mac")
+    win = generator.get_headers("win")
+
+    assert list(win) == list(mac), f"Windows 헤더의 이름이나 순서가 mac과 다름: {list(win)}"
+    differing = {name: win[name] for name in win if win[name] != mac[name]}
+    assert differing == {"sec-ch-ua-platform": '"Windows"', "User-Agent": WIN_USER_AGENT_158}, (
+        f"mac과 값이 다른 Windows 헤더가 플랫폼 이름과 UA 둘이 아님: {differing}"
+    )
+
+
+def test_get_headers_result_can_be_mutated_without_affecting_next_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """돌려받은 헤더를 고치거나 지워도 다음 호출의 결과는 그대로다. 호출마다 새 사전을 받는다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    first = generator.get_headers("mac")
+    first["User-Agent"] = "고친 값"
+    del first["Priority"]
+    first["X-Added"] = "1"
+    second = generator.get_headers("mac")
+
+    assert second is not first, "두 호출이 같은 사전 객체를 돌려줌"
+    assert second["User-Agent"] == MAC_USER_AGENT_158, f"앞 결과에 쓴 값이 다음 호출에 남음: {second['User-Agent']}"
+    assert second.get("Priority") == "u=0, i", f"앞 결과에서 지운 헤더가 다음 호출에서 달라짐: {second.get('Priority')}"
+    assert "X-Added" not in second, "앞 결과에 더한 헤더가 다음 호출에 남음"
 
 
 def test_today_is_utc_date(monkeypatch: pytest.MonkeyPatch) -> None:

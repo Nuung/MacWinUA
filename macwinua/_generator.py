@@ -26,8 +26,8 @@ class HeaderGenerator:
         return _chrome.user_agent(platform, self._current_major())
 
     def get_headers(self, platform: _chrome.Platform) -> dict[str, str]:
-        """오늘의 Chrome 메이저로 만든 헤더를 돌려준다. 지금은 플랫폼과 상관없이 같은 `sec-ch-ua`만 담는다."""
-        return {"sec-ch-ua": _chrome.sec_ch_ua(self._current_major())}
+        """오늘의 Chrome 메이저로 만든 최상위 탐색 헤더를 Chrome이 보내는 순서대로 돌려준다."""
+        return _chrome.navigation_headers(platform, self._current_major())
 
     def _current_major(self) -> int:
         """오늘의 Chrome 메이저를 돌려준다."""

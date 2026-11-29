@@ -44,6 +44,38 @@ def sec_ch_ua(major: int) -> str:
     return ", ".join(f'"{name}";v="{version}"' for name, version in ordered)
 
 
+# `sec-ch-ua-platform`에 들어가는 플랫폼 이름이다(`user_agent_utils.cc`의 `GetPlatformForUAMetadata`).
+_CLIENT_HINT_PLATFORMS: dict[Platform, str] = {"mac": '"macOS"', "win": '"Windows"'}
+# 탐색 요청의 `Accept` 값이다(`kFrameAcceptHeaderValueWithJxl`에 서명 교환 접미사를 붙인 것).
+# https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/content/common/content_constants_internal.h
+_NAVIGATION_ACCEPT = (
+    "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,"
+    "application/signed-exchange;v=b3;q=0.7"
+)
+
+
+def navigation_headers(platform: Platform, major: int) -> dict[str, str]:
+    """사용자가 주소창에 입력한 최상위 탐색에 Chrome이 보내는 헤더를 보내는 순서대로 돌려준다.
+
+    이름의 대소문자는 HTTP/1.1로 보낼 때의 꼴이고, 맨 끝의 `Priority`는 HTTP/2에서만 나간다.
+    """
+    return {
+        "sec-ch-ua": sec_ch_ua(major),
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": _CLIENT_HINT_PLATFORMS[platform],
+        "Upgrade-Insecure-Requests": "1",
+        "User-Agent": user_agent(platform, major),
+        "Accept": _NAVIGATION_ACCEPT,
+        "Sec-Fetch-Site": "none",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-User": "?1",
+        "Sec-Fetch-Dest": "document",
+        "Accept-Encoding": "gzip, deflate, br, zstd",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Priority": "u=0, i",
+    }
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class ReleaseSchedule:
     """Chrome stable 출시 일정. 메이저와 stable 날짜의 쌍을 날짜가 이른 것부터 가진다."""
