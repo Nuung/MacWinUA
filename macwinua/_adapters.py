@@ -83,10 +83,16 @@ class LiveMajorSource:
         """지금 가장 많은 사용자가 받는 메이저를 돌려준다. API가 지금 상태를 알려 주므로 날짜는 쓰지 않는다.
 
         API에 닿지 못하거나 응답을 읽을 수 없으면 예외를 내지 않고, 까닭을 DEBUG 로그로 남긴 뒤 `None`을 돌려준다.
+        응답은 읽었지만 다수 메이저를 정할 수 없을 때도 같다. 정한 메이저도 DEBUG 로그로 남긴다.
         """
         try:
             releases = fetch_serving_releases()
         except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
             _LOGGER.debug("Version History API에서 배포 중인 release를 받지 못했다: %r", error)
             return None
-        return _chrome.dominant_major(releases)
+        major = _chrome.dominant_major(releases)
+        if major is None:
+            _LOGGER.debug("API 응답으로 다수 메이저를 정하지 못해 일정 추정에 맡긴다: release %d개", len(releases))
+        else:
+            _LOGGER.debug("Version History API의 배포 비율로 정한 메이저는 %d이다", major)
+        return major

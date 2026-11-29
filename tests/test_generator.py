@@ -455,6 +455,61 @@ def test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api(
 
 
 @pytest.mark.usefixtures("online")
+def test_generator_logs_api_success_at_debug(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """API의 배포 비율로 메이저를 정하면 그 메이저를 한국어 DEBUG 로그로 남긴다. 추정을 쓴다는 로그는 없다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    caplog.set_level(logging.DEBUG, logger="macwinua")
+
+    user_agent = _generator.HeaderGenerator().user_agent("mac")
+
+    assert user_agent == MAC_USER_AGENT_158, f"API의 다수 메이저 158을 쓰지 않음: {user_agent}"
+    succeeded = [message for message in caplog.messages if "158" in message and HANGUL.search(message)]
+    assert succeeded, f"API에서 정한 메이저 158을 로그로 남기지 않음: {caplog.messages}"
+    loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
+    assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
+    estimated = [message for message in caplog.messages if "추정" in message]
+    assert not estimated, f"API 값을 썼는데 추정을 쓴다는 로그가 있음: {estimated}"
+
+
+@pytest.mark.usefixtures("online")
+@pytest.mark.parametrize(
+    "releases",
+    [
+        pytest.param([], id="no-releases"),
+        pytest.param(
+            [{"version": "158.0.1.1", "fraction": 0, "fractionGroup": "1", "pinnable": False}],
+            id="zero-total",
+        ),
+        pytest.param(
+            [{"version": "158.0.1.1", "fraction": 1, "fractionGroup": "1", "pinnable": True}],
+            id="only-pinnable",
+        ),
+    ],
+)
+def test_generator_logs_estimate_use_when_api_cannot_decide(
+    releases: list[dict[str, Any]],
+    fake_api: FakeVersionHistoryApi,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """API가 답했지만 그 응답으로 다수 메이저를 정할 수 없으면 일정 추정을 쓰고, 그렇게 했다는 것을 한국어 DEBUG 로그로 남긴다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    fake_api.responses = [CannedResponse(json.dumps({"releases": releases, "nextPageToken": ""}).encode())]
+    caplog.set_level(logging.DEBUG, logger="macwinua")
+
+    user_agent = _generator.HeaderGenerator().user_agent("mac")
+
+    assert fake_api.requests, "API에 묻지 않음"
+    assert user_agent == MAC_USER_AGENT_157, f"다수 메이저를 정할 수 없을 때 2026-11-20의 일정 추정 157이 아님: {user_agent}"
+    estimated = [message for message in caplog.messages if "추정" in message and HANGUL.search(message)]
+    assert estimated, f"추정을 쓰게 된 까닭을 로그로 남기지 않음: {caplog.messages}"
+    loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
+    assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
+
+
+@pytest.mark.usefixtures("online")
 def test_r014_api_request_user_agent_has_package_version(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
