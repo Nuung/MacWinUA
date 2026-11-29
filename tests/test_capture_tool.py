@@ -1,7 +1,9 @@
-"""Chrome 헤더 캡처 도구의 기록 서버, 기록 형식, 실행 인자를 확인한다."""
+"""Chrome 헤더 캡처 도구의 기록 서버, 기록 형식, 실행 인자, 임시 프로필 정리를 확인한다."""
 
 import http.client
 import json
+import pathlib
+import shutil
 
 import pytest
 
@@ -105,3 +107,51 @@ def test_committed_records_keep_placeholder_instead_of_profile_path() -> None:
             violations.append(f"{path.name}: {profile_arguments}")
 
     assert not violations, "캡처 기록의 프로필 인자가 자리표시가 아님:\n" + "\n".join(violations)
+
+
+def test_remove_profile_retries_until_directory_is_gone(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """첫 지우기가 실패해도 다시 지워 임시 프로필이 남지 않고, 지웠으면 아무것도 알리지 않는다."""
+    profile_dir = tmp_path / "profile"
+    (profile_dir / "Default").mkdir(parents=True)
+    (profile_dir / "Default" / "Preferences").write_text("{}", encoding="utf-8")
+    real_rmtree = shutil.rmtree
+    attempts: list[pathlib.Path] = []
+
+    def fail_first_rmtree(path: pathlib.Path, ignore_errors: bool = False) -> None:
+        # Chrome의 하위 프로세스가 프로필에 파일을 쓰는 중이라 첫 지우기가 실패한 상황이다.
+        attempts.append(path)
+        if len(attempts) > 1:
+            real_rmtree(path, ignore_errors=ignore_errors)
+
+    monkeypatch.setattr(shutil, "rmtree", fail_first_rmtree)
+    monkeypatch.setattr(capture_tool, "PROFILE_REMOVAL_INTERVAL_SECONDS", 0.0)
+
+    capture_tool.remove_profile(profile_dir)
+
+    assert not profile_dir.exists(), f"다시 지우지 않아 임시 프로필이 남음: 지우기 {len(attempts)}번"
+    assert attempts == [profile_dir, profile_dir], f"지우기를 두 번 하지 않음: {attempts}"
+    assert capsys.readouterr().err == "", "지웠는데도 stderr에 알림이 나감"
+
+
+def test_remove_profile_reports_leftover_path_on_stderr(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """끝내 지우지 못하면 정한 횟수만 시도하고 남은 경로를 stderr에 알린다."""
+    profile_dir = tmp_path / "profile"
+    profile_dir.mkdir()
+    attempts: list[pathlib.Path] = []
+
+    def failing_rmtree(path: pathlib.Path, ignore_errors: bool = False) -> None:
+        attempts.append(path)
+
+    monkeypatch.setattr(shutil, "rmtree", failing_rmtree)
+    monkeypatch.setattr(capture_tool, "PROFILE_REMOVAL_ATTEMPTS", 3)
+    monkeypatch.setattr(capture_tool, "PROFILE_REMOVAL_INTERVAL_SECONDS", 0.0)
+
+    capture_tool.remove_profile(profile_dir)
+
+    assert attempts == [profile_dir] * 3, f"지우기를 정한 횟수만큼 하지 않음: {attempts}"
+    error = capsys.readouterr().err
+    assert str(profile_dir) in error, f"남은 프로필 경로를 stderr에 알리지 않음: {error!r}"

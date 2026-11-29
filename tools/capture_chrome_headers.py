@@ -20,10 +20,12 @@ import http.server
 import json
 import pathlib
 import plistlib
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from types import TracebackType
 from typing import Any, Literal, Self
 
@@ -36,6 +38,9 @@ PROFILE_PLACEHOLDER = "<임시 프로필>"
 PAGE = b"<!doctype html><title>capture</title>"
 # Chrome이 첫 요청을 보낼 때까지 기다리는 시간(초).
 CAPTURE_TIMEOUT_SECONDS = 30.0
+# 임시 프로필은 0.2초 간격으로 50번, 약 10초까지 다시 지운다.
+PROFILE_REMOVAL_ATTEMPTS = 50
+PROFILE_REMOVAL_INTERVAL_SECONDS = 0.2
 
 
 @dataclasses.dataclass(frozen=True)
@@ -160,22 +165,38 @@ def stop(process: subprocess.Popen[bytes]) -> None:
         process.wait()
 
 
+def remove_profile(profile_dir: pathlib.Path) -> None:
+    """임시 프로필을 지운다. 지워지지 않으면 간격을 두고 다시 지운다.
+
+    Chrome 본 프로세스가 끝난 뒤에도 하위 프로세스가 프로필에 파일을 써서
+    한 번에 지워지지 않을 때가 있다. 끝내 지우지 못하면 남은 경로를 stderr에 알린다.
+    """
+    for attempt in range(PROFILE_REMOVAL_ATTEMPTS):
+        if attempt:
+            time.sleep(PROFILE_REMOVAL_INTERVAL_SECONDS)
+        shutil.rmtree(profile_dir, ignore_errors=True)
+        if not profile_dir.exists():
+            return
+    print(f"임시 프로필을 지우지 못함: {profile_dir}", file=sys.stderr)
+
+
 def capture(mode: Mode) -> dict[str, Any]:
     """임시 프로필의 Chrome으로 루프백 서버를 한 번 열어 요청을 받아 적는다."""
-    with (
-        RecordingServer() as server,
-        tempfile.TemporaryDirectory(prefix="macwinua-chrome-", ignore_cleanup_errors=True) as profile_dir,
-    ):
+    with RecordingServer() as server:
         url = f"http://127.0.0.1:{server.port}/"
-        process = subprocess.Popen(
-            chrome_arguments(mode, profile_dir, url),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        profile_dir = pathlib.Path(tempfile.mkdtemp(prefix="macwinua-chrome-"))
         try:
-            request = server.wait(CAPTURE_TIMEOUT_SECONDS)
+            process = subprocess.Popen(
+                chrome_arguments(mode, str(profile_dir), url),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            try:
+                request = server.wait(CAPTURE_TIMEOUT_SECONDS)
+            finally:
+                stop(process)
         finally:
-            stop(process)
+            remove_profile(profile_dir)
     if request is None:
         raise SystemExit(f"Chrome의 요청을 {CAPTURE_TIMEOUT_SECONDS:g}초 안에 받지 못함")
     return build_record(
