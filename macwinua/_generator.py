@@ -23,5 +23,9 @@ class HeaderGenerator:
 
     def user_agent(self, platform: _chrome.Platform) -> str:
         """오늘의 Chrome 메이저로 만든 User-Agent 값을 돌려준다."""
+        return _chrome.user_agent(platform, self._current_major())
+
+    def _current_major(self) -> int:
+        """오늘의 Chrome 메이저를 돌려준다."""
         # 일정과 날짜는 부를 때마다 모듈 전역에서 찾는다. 이미 만든 인스턴스에도 바뀐 값이 먹게 하려는 것이다.
-        return _chrome.user_agent(platform, _SCHEDULE.estimate_major(_today()))
+        return _SCHEDULE.estimate_major(_today())
