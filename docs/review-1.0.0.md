@@ -104,9 +104,9 @@
 | R-050 | 낮음 | `CHANGELOG.md:44`, `macwinua/_generator.py:84` | 변경 기록이 인자 검사는 API에 묻기 전에 한다고 적었다. 플랫폼, 버전의 타입, 추가 헤더는 묻기 전에 보지만 버전의 범위는 오늘의 메이저를 구한 뒤에 본다. README는 바르게 적었다. `get_headers`의 docstring도 「이런 인자 검사는 오늘의 메이저를 API에 묻기 전에 한다」로 같게 틀렸다. | `macwinua/_generator.py:98-106`의 `_requested_major`는 범위를 `_current_major` 뒤에 본다. | 고침: `4df7994`, `1953c00`. 증거: `CHANGELOG.md:44`, `macwinua/_generator.py:84` | 2 | 닫힘 |
 | R-051 | 낮음 | `tools/update_release_data.py:113`, `tools/update_release_data.py:129` | 일정 도구가 깊게 겹친 JSON인 Dash 자료를 받으면 JSON 해석기가 낸 `RecursionError`를 잡지 않아 traceback을 내고 끝난다. API 쪽 except 절(`tools/update_release_data.py:141`)은 이 오류를 잡는다. | `[`를 10만 번 겹친 파일을 `--from-file`로 준 실행 | 고침: `80f3007`. 증거: `test_main_refuses_deeply_nested_dash_payload` | 2 | 닫힘 |
 | R-052 | 낮음 | `tests/test_workflows.py:24`, `tests/test_architecture.py:123-132` | 워크플로 검사가 확장자 `.yaml`인 파일만 읽어, `.yml` 워크플로가 허락하지 않은 액션을 써도 통과한다. 문장부호 검사가 워크플로와 `pyproject.toml`의 주석, 결함 대장을 보지 않는다. 지금 이 파일들에 위반은 없다. | GitHub Actions는 확장자 `.yml`과 `.yaml`을 모두 워크플로로 읽는다(<https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions>). `actions/cache@v4`를 쓰는 `extra.yml`을 잠깐 넣어도 고치기 전의 검사는 통과했다. | 고침: `58393f5`. 증거: `test_workflows_use_only_checkout_and_setup_uv_pinned_by_sha`, `test_prose_has_no_forbidden_punctuation[workflow-comments]`, `test_prose_has_no_forbidden_punctuation[pyproject.toml-comments]`, `test_prose_has_no_forbidden_punctuation[docs/review-1.0.0.md]` | 2 | 닫힘 |
-| R-053 | 낮음 | `tests/test_docs.py:232-403` | 문서 사실 시험 `test_docs_state_required_facts`의 37행 가운데 23행이, 결함 대장의 회귀 증거도 아니고 지원 정책, 개발과 릴리스 명령, 0.5 계열의 지위처럼 꼭 알려야 하는 사실도 아닌 문장 조각을 정규식으로 고정했다. 내용이 틀려도 문구가 맞으면 통과하고, 같은 뜻으로 고쳐 쓰면 실패한다. | 코드 읽기. 남긴 14행은 꼭 알려야 하는 사실을 보는 6행(R-018과 R-036의 증거가 이 안에 있다)과, 대장의 「증거:」가 쓰는 R-039, R-040, R-042, R-043, R-046, R-047의 행 8개다. | 고침: `c89d971`. 증거: `tests/test_docs.py:232-300` | 2 | 닫힘 |
+| R-053 | 낮음 | `tests/test_docs.py:232-403` | 문서 사실 시험 `test_docs_state_required_facts`의 37행 가운데 23행이, 결함 대장의 회귀 증거도 아니고 지원 정책, 개발과 릴리스 명령, 0.5 계열의 지위처럼 꼭 알려야 하는 사실도 아닌 문장 조각을 정규식으로 고정했다. 내용이 틀려도 문구가 맞으면 통과하고, 같은 뜻으로 고쳐 쓰면 실패한다. | 코드 읽기. 남긴 14행은 꼭 알려야 하는 사실을 보는 6행(R-018과 R-036의 증거가 이 안에 있다)과, 대장의 「증거:」가 쓰는 R-039, R-040, R-042, R-043, R-046, R-047의 행 8개다. | 고침: `c89d971`. 증거: `tests/test_docs.py:291-370` | 2 | 닫힘 |
 | R-054 | 낮음 | `tests/test_repo_hygiene.py:40` | 위생 시험이 `.git`이 없어 건너뛰는 이유를 sdist에서 돌릴 때라고 적었다. sdist에는 `tests/`가 없어 그런 경우가 없다. `.git` 없이 시험이 도는 것은 GitHub 소스 묶음 같은 사본이다. | `tools/check_dist.py`의 sdist 기대 목록, 아래 「배포물」 절의 sdist 파일 | 고침: `a1ad93d`. 증거: `tests/test_repo_hygiene.py:40` | 2 | 닫힘 |
-| R-055 | 낮음 | `README.md:271`, `pyproject.toml:78`, `docs/review-1.0.0.md:334` | README 개발 절과 `live` 표식 설명, 대장 「검증」 절이 `-m live` 시험이 Chromium Dash를 부른다고 적었다. `live` 시험 셋 가운데 둘은 Version History API만 부르고, 하나는 `live` 시험에 보호막이 걸리지 않는지만 보며 네트워크를 쓰지 않는다. | 코드 읽기(`tests/test_adapters.py:369-392`의 두 시험은 `fetch_serving_releases`만 부르고, `tests/test_test_guards.py:133-139`는 환경 변수와 소켓 함수만 본다) | 고침: `4234174`. 증거: `README.md:271`, `pyproject.toml:78`, `docs/review-1.0.0.md:345` | 3 | 닫힘 |
+| R-055 | 낮음 | `README.md:271`, `pyproject.toml:78`, `docs/review-1.0.0.md:334` | README 개발 절과 `live` 표식 설명, 대장 「검증」 절이 `-m live` 시험이 Chromium Dash를 부른다고 적었다. `live` 시험 셋 가운데 둘은 Version History API만 부르고, 하나는 `live` 시험에 보호막이 걸리지 않는지만 보며 네트워크를 쓰지 않는다. | 코드 읽기(`tests/test_adapters.py:369-392`의 두 시험은 `fetch_serving_releases`만 부르고, `tests/test_test_guards.py:133-139`는 환경 변수와 소켓 함수만 본다) | 고침: `4234174`. 증거: `README.md:271`, `pyproject.toml:78`, `docs/review-1.0.0.md:364` | 3 | 닫힘 |
 | R-056 | 낮음 | `examples/basic_usage.py:23-24`, `tests/io_probe.py:21-28` | 예시와 io 탐침의 `exercise`가 한 번 구한 오늘의 메이저 `current`로 뒤에 `version=current - 2`를 불러, 두 호출 사이에 오늘의 메이저가 바뀌면 잡지 않은 `UAError`로 멈춘다. R-048은 README 예시만 고쳤다. | 첫 호출의 날짜가 2026-12-13(오늘의 메이저 158)이고 그 뒤가 2026-12-14(159)인 시계로 예시의 `main`과 `exercise`를 돌리면 `version=156`에서 `UAError`가 났다. | 고침: `27ac358`. 증거: `test_r056_example_survives_major_change_between_calls`, `tests/io_probe.py:20-35` | 3 | 닫힘 |
 | R-057 | 낮음 | `tests/test_check_dist.py:56` | 배포물 검사 시험의 주석이 sdist의 `pyproject.toml.orig`를 `--no-sources` 때문에 생긴다고 적었다. uv_build는 sdist에 다시 쓴 `pyproject.toml`을 넣으면서 다시 쓰기 전의 원본을 함께 넣고, `--no-sources`와는 상관없다. | `tools/check_dist.py:34`의 설명. 이 프로젝트에는 `[tool.uv.sources]`가 없고, uv 0.13.8에서 `--no-sources` 없이 만든 sdist에도 `pyproject.toml.orig`가 있었다. | 고침: `043112d`. 증거: `tests/test_check_dist.py:56-57` | 3 | 닫힘 |
 | R-058 | 낮음 | `tests/test_review_ledger.py:73-78`, `tests/test_review_ledger.py:115-139` | 대장 시험이 닫힌 행의 증거 시험에 그 행 번호가 있는지 보지 않아, 증거 시험의 이름과 docstring, 바로 위 주석에 행 번호가 없는 행이 13개(R-006, R-036, R-039, R-040, R-041, R-042, R-043, R-044, R-046, R-047, R-048, R-051, R-052) 있었다. 시험 이름을 `tests/` 아래 모든 파일에서 모아, 수집되지 않는 탐침 파일의 함수도 증거로 받았다. | 고친 검사를 번호를 붙이기 전의 시험 파일에 돌리면 13행, 증거 20개에서 실패했다. `tests/guard_probe.py`의 `test_probe_swallows_guard_violation_in_thread`를 증거로 잠깐 적으면 고치기 전의 검사는 통과했다. | 고침: `b224909`. 증거: `test_closed_rows_cite_existing_regression_evidence` | 3 | 닫힘 |
@@ -313,6 +313,7 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
   - `cdb5819`(R-064): 패키지 코드는 바꾸지 않고 시험 기반의 감사 훅만 넓힌 `structural:` 커밋이다. 새 탐침 시험 `test_r064_io_audit_records_and_blocks_file_change`는 고치기 전의 훅에서 여섯 경우 모두 빨강(적힌 사건 없음)이었다. 넓힌 훅이 파일 쓰기가 없어야 하는 두 시험에 닿는지는, 사본의 `HeaderGenerator.user_agent`에 여섯 동작을 하나씩 넣어 고치기 전의 훅으로는 두 시험이 통과하고 고친 뒤의 훅으로는 실패하는 것을 보고 사본을 버렸다.
   - `b27b32a`(R-065): 그 사실을 보는 시험 행(`accept-encoding-override-by-user`)을 먼저 더해 빨강을 본 TDD 단위라서 `behavioral:`로 두었다. 이 행은 대장의 회귀 증거라서 문서 사실 시험에 남기는 행의 기준(R-053)에 든다.
 - 커밋 `58393f5`는 지금 파일로 바로 통과하는 검사만 넓힌 `structural:` 커밋이다. 확장자가 `.yml`이고 `actions/cache@v4`를 쓰는 워크플로, 줄표가 든 워크플로 주석, 가운뎃점이 든 `pyproject.toml` 주석, 하이픈 둘을 이어 쓴 대장 글을 잠깐 넣어, 고치기 전의 검사는 모두 통과하고 고친 뒤의 검사는 네 곳에서 모두 실패하는 것을 보고 되돌렸다.
+- 커밋 `cdb5819`(`structural: 감사 훅이 파일 속성과 링크 변경도 잡음`)는 빨강을 먼저 본 시험 기반 변경인데, `6259bc5`의 선례처럼 `structural:`로 남았다. 이력은 다시 쓰지 않는다.
 
 ## 검토 회차
 
@@ -320,7 +321,7 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 
 - 「기준 커밋」은 그 회차의 리뷰어가 본 커밋이다.
 - 「지적 수」는 「새 결함 수」, 「중복 수」, 「결함 아님 수」의 합이다. 중복은 결함 표에 이미 있는 행과 같은 지적이다. 같은 회차의 두 리뷰어가 같은 결함을 짚으면 하나만 새 결함으로 세고 나머지는 중복으로 센다.
-- 「중단」은 「아니오」 또는 「예」다. 새 결함이 남았는데도 다음 회차를 돌지 않고 멈춘 회차에만 「예」를 적는다.
+- 「중단」은 「아니오」 또는 「예」다. 마지막으로 돈 회차에서 새 결함이 나왔는데 확인 회차를 더 돌지 않고 멈추면 그 회차에 「예」를 적는다. 그 결함을 고쳤는지는 각 행의 상태가 말한다.
 
 | 회차 | 날짜 | 리뷰어 | 기준 커밋 | 지적 수 | 새 결함 수 | 중복 수 | 결함 아님 수 | 중단 |
 |---|---|---|---|---|---|---|---|---|
@@ -328,7 +329,9 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 | 2 | 2026-11-29 | Opus, Sonnet | `1020ded` | 14 | 8 | 2 | 4 | 아니오 |
 | 3 | 2026-11-29 | Opus, Sonnet | `1953c00` | 9 | 5 | 1 | 3 | 아니오 |
 | 4 | 2026-11-29 | Opus, Sonnet | `7fe371b` | 6 | 3 | 1 | 2 | 아니오 |
-| 5 | 2026-11-29 | Opus, Sonnet | `02f47bb` | 10 | 3 | 2 | 5 | 아니오 |
+| 5 | 2026-11-29 | Opus, Sonnet | `02f47bb` | 10 | 3 | 2 | 5 | 예 |
+
+사용자가 명세의 상한(최대 5회차)에서 멈추기로 정했고, 5회차의 새 결함 셋(R-063~R-065)은 고쳤으나 확인 회차는 돌리지 않았다.
 
 ## 변경분 확인
 
