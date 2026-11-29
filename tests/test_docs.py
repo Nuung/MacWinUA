@@ -234,7 +234,7 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
         ),
         pytest.param(
             "README.md",
-            (r"CI는 uv 0\.13\.10을 쓴다", r"(?m)^uv sync$", r"(?m)^uv run pytest$"),
+            (r"(?m)^uv sync$", r"(?m)^uv run pytest$"),
             ("poetry install", "poetry run", "pre-commit install", "--cov"),
             id="uv-dev-commands",
         ),

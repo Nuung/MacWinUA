@@ -10,6 +10,8 @@ from tests._support import ROOT, load_pyproject, pyproject_value, python_classif
 WORKFLOWS = ROOT / ".github" / "workflows"
 ALLOWED_ACTIONS = {"actions/checkout", "astral-sh/setup-uv"}
 PUBLISH_JOBS = {"publish-testpypi", "publish-pypi"}
+# 문서가 CI의 uv 버전을 적는 꼴이다. 「CI는 uv 0.13.10을 쓴다」처럼 버전 뒤에 조사가 붙는다.
+DOCUMENTED_CI_UV_VERSION = re.compile(r"CI는 uv (\d+\.\d+\.\d+)[을를] 쓴다")
 
 
 def without_comments(text: str) -> str:
@@ -412,3 +414,13 @@ def test_r008_ci_matrix_matches_python_classifiers() -> None:
     assert set(matrix) == classified, f"CI 매트릭스 {sorted(matrix)}가 분류자 {sorted(classified)}와 다름"
     lowest = min(matrix, key=lambda version: [int(part) for part in version.split(".")])
     assert requires_python == f">={lowest}", f"매트릭스 최솟값({lowest})이 지원 하한과 다름: {requires_python}"
+
+
+@pytest.mark.parametrize("document", ["README.md", "CHANGELOG.md"])
+def test_docs_state_ci_uv_version_pinned_in_workflows(document: str) -> None:
+    """README와 변경 기록이 「CI는 uv X를 쓴다」로 적은 X는 워크플로의 setup-uv 단계가 고정한 uv 버전과 같다."""
+    pinned = {version for name in ("ci.yaml", "publish.yaml") for version in uv_versions(name)}
+    stated = set(DOCUMENTED_CI_UV_VERSION.findall((ROOT / document).read_text(encoding="utf-8")))
+    assert stated, f"{document}에 CI가 쓰는 uv 버전이 없음"
+
+    assert stated == pinned, f"{document}의 uv 버전 {sorted(stated)}이 워크플로가 고정한 {sorted(pinned)}과 다름"
