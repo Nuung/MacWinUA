@@ -361,23 +361,32 @@ def test_publish_build_checks_distributions_before_passing_them_on() -> None:
     """배포 build 작업은 배포물을 만든 뒤 파일 목록을 검사하고 배포물마다 설치본 스모크를 돌린 다음에야 작업 출력을 쓴다.
 
     배포 작업은 작업 출력으로 받은 배포물을 그대로 올리므로, 두 검사가 출력 단계보다 뒤에 있으면 검사하지 않은 파일이 올라간다.
+    파일 목록 검사는 개발 의존을 깔지 않고 돌린다. 스모크 반복은 한 번만 실패해도 멈추고, 실패를 삼키는 단계는 없다.
     """
-    steps = step_blocks(job_blocks(workflow_text("publish.yaml")).get("build", ""))
+    job = job_blocks(workflow_text("publish.yaml")).get("build", "")
+    steps = step_blocks(job)
+    # 단계마다 그 단계 본문에 모두 들어 있어야 하는 글이다. 줄 머리의 들여쓰기에는 기대지 않는다.
     markers = {
-        "빌드": "uv build --no-sources",
-        "파일 목록 검사": "uv run python tools/check_dist.py dist",
+        "빌드": ("uv build --no-sources",),
+        "파일 목록 검사": ("uv run --no-project python tools/check_dist.py dist",),
         # wheel과 sdist를 하나씩 새 환경에 설치해 돌린다.
         "설치본 스모크": (
-            "for file in dist/*.whl dist/*.tar.gz; do\n"
-            '            uv run --isolated --no-project --with "${file}" python -I tools/smoke_installed.py\n'
+            "for file in dist/*.whl dist/*.tar.gz; do",
+            'uv run --isolated --no-project --with "${file}" python -I tools/smoke_installed.py',
         ),
-        "작업 출력": '>> "${GITHUB_OUTPUT}"',
+        "작업 출력": ('>> "${GITHUB_OUTPUT}"',),
     }
-    positions = {name: [index for index, step in enumerate(steps) if marker in step] for name, marker in markers.items()}
+    positions = {
+        name: [index for index, step in enumerate(steps) if all(part in step for part in parts)]
+        for name, parts in markers.items()
+    }
 
     assert all(len(found) == 1 for found in positions.values()), f"build 작업에서 단계마다 하나씩 찾지 못함: {positions}"
     order = sorted(markers, key=lambda name: positions[name][0])
     assert order == list(markers), f"build 작업의 단계 순서가 빌드, 파일 목록 검사, 설치본 스모크, 작업 출력이 아님: {order}"
+    smoke = steps[positions["설치본 스모크"][0]]
+    assert re.search(r"(?m)^\s*set -euo pipefail$", smoke), f"설치본 스모크 단계에 set -euo pipefail이 없음:\n{smoke}"
+    assert "|| true" not in job, "build 작업에 실패를 삼키는 || true가 있음"
 
 
 def test_publish_jobs_verify_checksums_before_uploading() -> None:

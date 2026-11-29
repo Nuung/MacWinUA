@@ -93,7 +93,7 @@ jobs:
         run: uv build --no-sources
 
       - name: 배포물 파일 목록 확인
-        run: uv run python tools/check_dist.py dist
+        run: uv run --no-project python tools/check_dist.py dist
 
       # 배포물마다 새 환경에 설치해, 저장소가 아니라 설치본을 적재하는지와 공개 이름, 버전, User-Agent를 본다.
       - name: 설치본 스모크
