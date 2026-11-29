@@ -1,11 +1,14 @@
 """출시 일정과 날짜로 Chrome 메이저를 정해 헤더 값을 만드는 생성기."""
 
 import datetime
-from collections.abc import Mapping
+import random
+from collections.abc import Callable, Mapping, Sequence
 
 from macwinua import _chrome, _release_schedule
 
 _SCHEDULE = _chrome.ReleaseSchedule(_release_schedule.SCHEDULE)
+# 플랫폼을 주지 않았을 때 후보 가운데 하나를 고르는 함수다. 시험이 바꿔 끼울 수 있게 모듈 전역에 둔다.
+_choose_platform: Callable[[Sequence[_chrome.Platform]], _chrome.Platform] = random.choice
 
 
 def _today() -> datetime.date:
@@ -23,8 +26,11 @@ class HeaderGenerator:
         """
 
     def user_agent(self, platform: _chrome.Platform | None = None, version: int | None = None) -> str:
-        """Chrome 메이저에 맞는 User-Agent 값을 돌려준다. `version`을 주지 않으면 오늘의 메이저를 쓴다."""
-        return _chrome.user_agent(_chrome.check_platform(platform), self._requested_major(version))
+        """Chrome 메이저에 맞는 User-Agent 값을 돌려준다.
+
+        `platform`을 주지 않으면 mac과 win 가운데 하나를 고르고, `version`을 주지 않으면 오늘의 메이저를 쓴다.
+        """
+        return _chrome.user_agent(self._requested_platform(platform), self._requested_major(version))
 
     def get_headers(
         self,
@@ -34,12 +40,20 @@ class HeaderGenerator:
     ) -> dict[str, str]:
         """Chrome 메이저에 맞는 최상위 탐색 헤더를 Chrome이 보내는 순서대로 돌려준다.
 
+        `platform`을 주지 않으면 mac과 win 가운데 하나를 고른다.
         `version`을 주지 않으면 오늘의 메이저를 쓴다. 현재 메이저와 그 아래 둘만 받는다.
         `extra_headers`는 이름의 대소문자를 가리지 않고 얹는다. 같은 이름은 그 자리에서 바뀌고 새 이름은 끝에 붙는다.
         값을 빈 문자열로 주면 그 이름의 헤더를 뺀다.
         """
-        headers = _chrome.navigation_headers(_chrome.check_platform(platform), self._requested_major(version))
+        headers = _chrome.navigation_headers(self._requested_platform(platform), self._requested_major(version))
         return _chrome.merge_headers(headers, extra_headers or {})
+
+    def _requested_platform(self, platform: _chrome.Platform | None) -> _chrome.Platform:
+        """요청한 플랫폼을 확인해 돌려준다. 주지 않았으면 받는 플랫폼 가운데 하나를 고른다."""
+        if platform is None:
+            # 고르는 함수도 부를 때마다 모듈 전역에서 찾는다.
+            return _choose_platform(_chrome.PLATFORMS)
+        return _chrome.check_platform(platform)
 
     def _requested_major(self, version: int | None) -> int:
         """요청한 버전을 확인해 돌려준다. 주지 않았으면 오늘의 메이저다."""

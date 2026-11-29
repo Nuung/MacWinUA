@@ -5,6 +5,7 @@ import inspect
 import json
 import re
 import types
+from collections.abc import Sequence
 from typing import Any, Self
 
 import pytest
@@ -383,6 +384,52 @@ def test_r007_public_method_signatures_match_1_0_contract(method: str, contract:
 
     actual = [(parameter.name, parameter.kind, parameter.default) for parameter in parameters]
     assert actual == contract, f"{method}의 매개변수가 계약과 다름: {actual}"
+
+
+@pytest.mark.parametrize(
+    ("chosen", "user_agent", "platform_name"),
+    [
+        pytest.param("mac", MAC_USER_AGENT_158, '"macOS"', id="mac"),
+        pytest.param("win", WIN_USER_AGENT_158, '"Windows"', id="win"),
+    ],
+)
+def test_generator_random_platform_uses_injected_chooser(
+    chosen: _chrome.Platform, user_agent: str, platform_name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """플랫폼을 주지 않으면 mac과 win 가운데 하나를 골라 그 플랫폼의 값을 낸다. 고르는 함수를 바꿔 끼워 두 경우를 다 본다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    offered: list[list[str]] = []
+
+    def choose(candidates: Sequence[_chrome.Platform]) -> _chrome.Platform:
+        offered.append(sorted(candidates))
+        return chosen
+
+    monkeypatch.setattr(_generator, "_choose_platform", choose)
+    generator = _generator.HeaderGenerator(offline=True)
+
+    lone_user_agent = generator.user_agent()
+    headers = generator.get_headers()
+
+    assert offered == [["mac", "win"], ["mac", "win"]], f"호출마다 mac과 win을 후보로 주지 않음: {offered}"
+    assert lone_user_agent == user_agent, f"고른 플랫폼 {chosen}의 UA가 아님: {lone_user_agent}"
+    assert headers["User-Agent"] == user_agent, f"헤더의 UA가 고른 플랫폼 {chosen}의 것이 아님: {headers['User-Agent']}"
+    assert headers["sec-ch-ua-platform"] == platform_name, (
+        f"헤더의 플랫폼 이름이 고른 플랫폼 {chosen}의 것이 아님: {headers['sec-ch-ua-platform']}"
+    )
+
+
+def test_generator_default_version_is_always_current_major(monkeypatch: pytest.MonkeyPatch) -> None:
+    """버전을 주지 않으면 언제나 현재 메이저다. 허용 범위의 낮은 메이저를 섞어 고르지 않는다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    user_agents = {generator.user_agent("mac") for _ in range(50)}
+    header_user_agents = {generator.get_headers("win")["User-Agent"] for _ in range(50)}
+
+    assert user_agents == {MAC_USER_AGENT_158}, f"쉰 번 가운데 현재 메이저 158이 아닌 UA가 있음: {sorted(user_agents)}"
+    assert header_user_agents == {WIN_USER_AGENT_158}, (
+        f"쉰 번 가운데 현재 메이저 158이 아닌 헤더가 있음: {sorted(header_user_agents)}"
+    )
 
 
 def test_today_is_utc_date(monkeypatch: pytest.MonkeyPatch) -> None:
