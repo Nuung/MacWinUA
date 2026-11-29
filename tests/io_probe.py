@@ -44,7 +44,7 @@ def main() -> int:
 
     `import`는 패키지를 import하기만 한다. `offline-arg`는 `offline=True`로 만든 생성기를,
     `offline-env`는 띄우는 쪽이 오프라인 환경 변수를 켜 준 채로 기본 인스턴스를 쓴다.
-    `surface`는 공개 이름을 JSON 한 줄로 먼저 찍는다.
+    `surface`는 공개 이름을 JSON 한 줄로 먼저 찍는다. 그 밖의 모드는 `import`와 같다.
     """
     mode = sys.argv[1]
     if mode == "offline-arg":
@@ -53,9 +53,6 @@ def main() -> int:
         exercise(macwinua.ua)
     elif mode == "surface":
         print(json.dumps(surface()))
-    elif mode != "import":
-        print(f"모르는 모드: {mode}", file=sys.stderr)
-        return 2
     io_audit.report()
     return 0
 
