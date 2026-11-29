@@ -124,6 +124,40 @@ def test_cache_write_failure_does_not_raise(
 
 
 @pytest.mark.parametrize(
+    ("value", "offline"),
+    [
+        pytest.param("1", True, id="1"),
+        pytest.param("true", True, id="true"),
+        pytest.param("yes", True, id="yes"),
+        pytest.param("on", True, id="on"),
+        pytest.param("TRUE", True, id="upper-true"),
+        pytest.param("Yes", True, id="capital-yes"),
+        pytest.param("oN", True, id="mixed-on"),
+        pytest.param(None, False, id="unset"),
+        pytest.param("", False, id="empty"),
+        pytest.param("0", False, id="0"),
+        pytest.param("false", False, id="false"),
+        pytest.param("no", False, id="no"),
+        pytest.param("off", False, id="off"),
+        pytest.param("2", False, id="2"),
+        pytest.param("y", False, id="y"),
+        pytest.param("enabled", False, id="enabled"),
+    ],
+)
+def test_offline_env_accepts_only_truthy_words(value: str | None, offline: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """오프라인 환경 변수는 `1`, `true`, `yes`, `on`일 때만 켜진 것이고 대소문자는 가리지 않는다.
+
+    그 밖의 값과 없는 변수는 꺼진 것이다.
+    """
+    if value is None:
+        monkeypatch.delenv("MACWINUA_OFFLINE")
+    else:
+        monkeypatch.setenv("MACWINUA_OFFLINE", value)
+
+    assert _adapters.offline_from_env() is offline, f"MACWINUA_OFFLINE={value!r}일 때 오프라인 판정이 {offline}가 아님"
+
+
+@pytest.mark.parametrize(
     ("platform", "environment", "expected"),
     [
         # 변수 값의 `{root}`는 시험의 임시 디렉터리로 바뀐다. 기대값은 그 디렉터리에서 본 경로이고, 홈은 그 아래 `home`이다.

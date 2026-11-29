@@ -32,6 +32,8 @@ class HeaderGenerator:
     ) -> None:
         """`offline`이 참이면 네트워크와 파일을 쓰지 않고 내장 일정과 날짜만으로 메이저를 정한다.
 
+        환경 변수 `MACWINUA_OFFLINE`을 켜도 같다. 그 변수는 메이저를 정할 때마다 읽어, 만든 뒤에 켜거나 꺼도 먹는다.
+
         거짓이면 메이저가 필요할 때 Version History API에 묻고, 얻은 메이저를 `cache_ttl` 동안 다시 묻지 않고 쓴다.
         얻은 메이저는 `cache_dir`의 캐시 파일에도 적어 다른 인스턴스와 프로세스가 함께 쓴다.
         `cache_dir`를 주지 않으면 운영체제의 사용자 캐시 디렉터리 아래 `macwinua`를 쓴다.
@@ -91,7 +93,9 @@ class HeaderGenerator:
         """
         # 일정과 날짜는 부를 때마다 모듈 전역에서 찾는다. 이미 만든 인스턴스에도 바뀐 값이 먹게 하려는 것이다.
         today = _today()
-        major = _chrome.pick_major(today, self._sources, _SCHEDULE)
+        # 오프라인 환경 변수도 부를 때마다 읽는다. 켜져 있으면 출처에 묻지 않아 네트워크도 캐시 파일도 쓰지 않는다.
+        sources = () if _adapters.offline_from_env() else self._sources
+        major = _chrome.pick_major(today, sources, _SCHEDULE)
         if _SCHEDULE.distrusts(major, today):
             estimate = _SCHEDULE.current_major(today)
             _LOGGER.debug("출처가 알려 준 메이저(%d)가 내장 일정의 추정(%d)과 크게 달라 추정을 쓴다", major, estimate)

@@ -1087,6 +1087,35 @@ def test_generator_survives_fork_during_fetch(fake_api: FakeVersionHistoryApi, m
     )
 
 
+@pytest.mark.usefixtures("online")
+def test_generator_offline_env_makes_no_request(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, isolated_home: pathlib.Path
+) -> None:
+    """환경 변수 `MACWINUA_OFFLINE`을 켜면 API에 묻지 않고 캐시 파일도 만들지 않으며, 내장 일정과 날짜만으로 메이저를 정한다.
+
+    변수는 부를 때마다 읽는다. 인스턴스를 만든 뒤에 켜도 먹고, 끄면 다시 API에 묻는다.
+    다시 켜면 그사이 API에서 얻어 기억하고 캐시에 적어 둔 158이 있어도 쓰지 않고 일정 추정 157을 낸다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    generator = _generator.HeaderGenerator(cache_dir=tmp_path)
+
+    monkeypatch.setenv("MACWINUA_OFFLINE", "1")
+    offline = generator.user_agent("mac")
+    requests_while_offline = len(fake_api.requests)
+    files_while_offline = [*tmp_path.rglob("*"), *isolated_home.rglob("*")]
+    monkeypatch.delenv("MACWINUA_OFFLINE")
+    online_again = generator.user_agent("mac")
+    monkeypatch.setenv("MACWINUA_OFFLINE", "1")
+    offline_again = generator.user_agent("mac")
+
+    assert offline == MAC_USER_AGENT_157, f"오프라인 변수를 켰을 때 2026-11-20의 일정 추정 157이 아님: {offline}"
+    assert requests_while_offline == 0, f"오프라인 변수를 켰는데 API에 요청이 감: {requests_while_offline}번"
+    assert not files_while_offline, f"오프라인 변수를 켰는데 캐시 파일이나 디렉터리가 생김: {files_while_offline}"
+    assert online_again == MAC_USER_AGENT_158, f"변수를 끈 뒤에 API의 다수 메이저 158을 쓰지 않음: {online_again}"
+    assert offline_again == MAC_USER_AGENT_157, f"변수를 다시 켰는데 기억해 둔 API 값을 씀: {offline_again}"
+    assert len(fake_api.requests) == 1, f"변수를 끈 동안의 한 번 말고도 API에 요청이 감: {len(fake_api.requests)}번"
+
+
 def test_generator_uses_current_date_at_each_call(monkeypatch: pytest.MonkeyPatch) -> None:
     """만들어 둔 생성기도 부를 때마다 그날 날짜로 메이저를 정한다. 오래 도는 프로세스에서도 메이저가 따라 오른다."""
     pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
