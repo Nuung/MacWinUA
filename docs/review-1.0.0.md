@@ -257,6 +257,7 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 - `tools/capture_chrome_headers.py`에서 Chrome을 띄우는 부분(`capture`, `stop`, `main`)은 자동 시험이 Chrome을 띄우지 않으므로 실제 실행으로만 확인했다.
 - `tools/update_release_data.py`가 Chromium Dash에서 일정을 받는 경로는 자동 시험이 네트워크를 쓰지 않으므로 실제 실행으로만 확인했다. 파일에서 읽는 경로(`--from-file`)는 자동 시험이 본다.
 - PEP 740 attestations는 1.0에 넣지 않는다. `uv publish`는 attestation을 만들지 않고 이미 만든 것을 올리기만 한다. 만들려면 세 번째 액션을 들이거나 `id-token: write` 권한이 있는 작업 안에 서명 도구를 설치해야 해서, 액션과 의존을 최소로 두는 방침과 부딪힌다. 1.0 뒤에 다시 본다.
+- 버전 번호만 바꾸는 커밋(`1.0.0rc1`로 올린 커밋과 그 뒤의 버전 변경)은 배포물의 메타데이터를 바꾸므로 `behavioral:`로 둔다. 릴리스 메타데이터 변경이라 그 커밋을 위해 먼저 실패시킬 새 시험이 없다. 순서 예외다. 확인은 `__version__`이 `pyproject.toml`의 버전과 같은지 보는 `test_r016_version_matches_pyproject`가 맡고, 배포물을 설치해 보는 확인에서 버전을 출력해 한 번 더 본다.
 
 ## 검토 회차
 
