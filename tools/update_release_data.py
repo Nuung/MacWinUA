@@ -20,6 +20,11 @@ OUTPUT = pathlib.Path(__file__).resolve().parent.parent / "macwinua" / "_release
 FETCH_TIMEOUT_SECONDS = 30.0
 
 
+def _today() -> datetime.date:
+    """오늘 날짜를 UTC로 돌려준다. 시험이 바꿔 끼울 수 있게 부를 때마다 모듈 전역에서 찾는다."""
+    return datetime.datetime.now(datetime.UTC).date()
+
+
 def extract_schedule(payload: dict[str, Any]) -> list[tuple[int, datetime.date]]:
     """Dash 응답의 마일스톤마다 메이저 번호와 stable 날짜만 뽑는다."""
     return [
@@ -77,8 +82,7 @@ def main() -> int:
     if violations:
         print("일정이 잘못되어 다시 쓰지 않음:\n" + "\n".join(violations), file=sys.stderr)
         return 1
-    today = datetime.datetime.now(datetime.UTC).date()
-    OUTPUT.write_text(render_module(schedule, generated_on=today), encoding="utf-8")
+    OUTPUT.write_text(render_module(schedule, generated_on=_today()), encoding="utf-8")
     print(f"다시 씀: {OUTPUT} ({schedule[0][0]}부터 {schedule[-1][0]}까지 {len(schedule)}개)")
     return 0
 
