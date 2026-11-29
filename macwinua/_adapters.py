@@ -195,10 +195,14 @@ def _write_cache(path: pathlib.Path, fetched: _FetchedMajor) -> None:
 
 @dataclasses.dataclass(slots=True)
 class _Fetch:
-    """뒤에서 도는 조회 하나. 끝나면 `done`이 켜지고, 메이저를 얻었으면 `fetched`에 담긴다."""
+    """뒤에서 도는 조회 하나. 끝나면 `done`이 켜지고, 메이저를 얻었으면 `fetched`에 담긴다.
+
+    기다리던 호출이 마감을 넘겨 돌아가면 `overdue`가 켜진다.
+    """
 
     done: threading.Event = dataclasses.field(default_factory=threading.Event)
     fetched: _FetchedMajor | None = None
+    overdue: bool = False
 
 
 class LiveMajorSource:
@@ -230,6 +234,7 @@ class LiveMajorSource:
         기억해 둔 메이저의 유효 기간이 남았으면 그것을 돌려주고, 아니면 파일 캐시와 API에서 새로 얻는다.
         새로 얻는 일은 뒤에서 도는 조회 스레드가 하고, 호출은 마감까지만 기다린다.
         마감 안에 얻지 못하면 예외를 내지 않고 `None`을 돌려준다. 조회는 뒤에서 끝까지 가고 얻은 값은 다음 호출이 쓴다.
+        마감을 넘긴 조회가 아직 도는 동안 오는 호출은 다시 기다리지 않고 바로 `None`을 돌려준다.
         조회가 실패하면 그 뒤 10분 동안은 유효 기간이 0이어도 다시 묻지 않고 `None`을 돌려준다.
         """
         with self._lock:
@@ -250,7 +255,11 @@ class LiveMajorSource:
                     return None
                 self._fetch = fetch
             fetch = self._fetch
+            if fetch.overdue:
+                return None
         if not fetch.done.wait(_FETCH_DEADLINE_SECONDS):
+            with self._lock:
+                fetch.overdue = True
             _LOGGER.debug("Version History API가 마감 %s초 안에 답하지 않아 일정 추정에 맡긴다", _FETCH_DEADLINE_SECONDS)
             return None
         return None if fetch.fetched is None else fetch.fetched.major

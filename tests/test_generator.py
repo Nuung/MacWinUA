@@ -934,6 +934,43 @@ def test_generator_uses_late_fetch_result_without_new_request(
 
 
 @pytest.mark.usefixtures("online")
+def test_generator_does_not_wait_again_while_overdue_fetch_is_running(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """마감을 넘긴 조회가 아직 도는 동안 오는 호출은 그 조회를 다시 기다리지 않고 바로 일정 추정을 낸다.
+
+    첫 호출은 마감 0으로 조회를 띄우고 돌아온다. 그 뒤 마감을 길게 늘려, 다음 호출이 조회를 기다리면 게이트에 묶이게 한다.
+    게이트를 연 뒤에는 늦게 온 값을 그대로 쓴다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
+    fake_api.gate.clear()
+    generator = _generator.HeaderGenerator()
+    first = generator.user_agent("mac")
+    fetch_in_progress = fake_api.wait_for_requests(1)
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
+    user_agents: list[str] = []
+    second_call = threading.Thread(target=lambda: user_agents.append(generator.user_agent("mac")), daemon=True)
+
+    second_call.start()
+    second_call.join(JOIN_TIMEOUT_SECONDS)
+    answered_while_fetching = list(user_agents)
+    fake_api.gate.set()
+    second_call.join(JOIN_TIMEOUT_SECONDS)
+    unfinished = join_fetch_threads()
+    after_answer = generator.user_agent("mac")
+
+    assert first == MAC_USER_AGENT_157, f"게이트에 막힌 조회가 마감 0에 답을 냄: {first}"
+    assert fetch_in_progress, "첫 호출의 조회가 가짜 API에 닿지 않아 조회 중인 상태를 만들지 못함"
+    assert answered_while_fetching == [MAC_USER_AGENT_157], (
+        f"마감을 넘긴 조회가 도는 동안 다음 호출이 바로 일정 추정 157을 내지 않고 다시 기다림: {answered_while_fetching}"
+    )
+    assert not unfinished, f"게이트를 열었는데 조회 스레드가 끝나지 않음: {unfinished}"
+    assert after_answer == MAC_USER_AGENT_158, f"늦게 온 API 값 158을 그 뒤의 호출이 쓰지 않음: {after_answer}"
+    assert len(fake_api.requests) == 1, f"조회 하나 말고도 API에 요청이 감: {len(fake_api.requests)}번"
+
+
+@pytest.mark.usefixtures("online")
 def test_generator_suppresses_retry_for_ten_minutes(fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch) -> None:
     """조회가 실패하면 그 뒤 10분 동안은 API에 다시 묻지 않고 일정 추정을 쓴다. 10분이 지나면 다시 묻는다.
 
