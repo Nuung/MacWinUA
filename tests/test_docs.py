@@ -121,6 +121,7 @@ def migration_table(text: str) -> tuple[list[str], list[list[str]]]:
 @pytest.mark.parametrize(
     "document",
     [
+        # R-048: README 「버전」 예시는 계산한 버전을 주는 호출을 `except UAError`로 감싼다.
         pytest.param("README.md", id="README.md"),
         # R-019: 0.5의 예시는 없어진 이름과 requests, httpx를 쓰고 함수 안에서 import했다.
         pytest.param("examples/basic_usage.py", id="examples/basic_usage.py"),
@@ -261,6 +262,7 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
             (),
             id="support-policy",
         ),
+        # R-036: 0.5의 README는 Poetry 설치와 개발 절차, pre-commit을 안내했다.
         pytest.param(
             "README.md",
             (r"(?m)^uv sync$", r"(?m)^uv run pytest$"),
@@ -268,18 +270,18 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
             id="uv-dev-commands",
         ),
         pytest.param("README.md", (r"(?m)^ *uv run python tools/update_release_data\.py$",), (), id="release-data-command"),
-        # 캡처 도구는 HTTP/1.1만 받는다. HTTP/2 캡처는 대장에 적은 NetLog 추출 명령으로 받는다.
+        # R-042: 캡처 도구는 HTTP/1.1만 받는다. HTTP/2 캡처는 대장에 적은 NetLog 추출 명령으로 받는다.
         pytest.param(
             "README.md#릴리스 절차", (r"HTTP/2 캡처는 .{0,80}「HTTP/2 캡처 명령」",), (), id="release-h2-capture-command"
         ),
-        # 라이브러리는 이미 있는 캐시 디렉터리를 그대로 쓴다. 남이 먼저 만들 수 있는 공용 디렉터리를 예로 들지 않는다.
+        # R-043: 라이브러리는 이미 있는 캐시 디렉터리를 그대로 쓴다. 남이 먼저 만들 수 있는 공용 디렉터리를 예로 들지 않는다.
         pytest.param(
             "README.md#캐시",
             (r"이미 있는 디렉터리의 소유자와 권한을 보지 않", r"나만 쓰는 곳"),
             ('cache_dir="/tmp', 'cache_dir="/var/tmp'),
             id="cache-dir-owned-by-user",
         ),
-        # uv는 Python 버전으로 해를 갈라 한 lock 안에 두 버전을 잠그고, Poetry 1.8은 0.5.250826 하나를 잠근다.
+        # R-047: uv는 Python 버전으로 해를 갈라 한 lock 안에 두 버전을 잠그고, Poetry 1.8은 0.5.250826 하나를 잠근다.
         pytest.param(
             "README.md#설치",
             (
@@ -291,15 +293,17 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
             ("1.0을 고를 수 없어",),
             id="mixed-python-lock",
         ),
-        # 0.5는 `urllib.request.urlopen`으로 물어 깔아 둔 opener를 거쳤다. 1.0은 부를 때마다 새 opener를 만든다.
+        # R-039: 0.5는 `urllib.request.urlopen`으로 물어 깔아 둔 opener를 거쳤다. 1.0은 부를 때마다 새 opener를 만든다.
         pytest.param(
             f"CHANGELOG.md#{CHANGELOG_1_0_HEADING}",
             (r"`urllib\.request\.install_opener`로 .{0,40}쓰지 않는다", r"프록시 환경 변수", r"추정으로 돌아간다"),
             (),
             id="changelog-installed-opener-not-used",
         ),
+        # R-040: Windows에서 0700이 걸리는 Python을 3.12.4 이상으로만 적었다. 3.11.10 이상의 3.11에서도 걸린다.
         pytest.param("README.md#캐시", WINDOWS_0700_PYTHONS, (), id="windows-0700-python-README.md"),
         pytest.param(f"CHANGELOG.md#{CHANGELOG_1_0_HEADING}", WINDOWS_0700_PYTHONS, (), id="windows-0700-python-CHANGELOG.md"),
+        # R-046: README와 변경 기록이 `__version__`을 공개 이름에 넣어 넷으로 적었다.
         pytest.param("README.md", PUBLIC_NAMES, VERSION_AMONG_PUBLIC_NAMES, id="public-names-README.md"),
         pytest.param(
             f"CHANGELOG.md#{CHANGELOG_1_0_HEADING}", PUBLIC_NAMES, VERSION_AMONG_PUBLIC_NAMES, id="public-names-CHANGELOG.md"

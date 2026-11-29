@@ -51,6 +51,7 @@ def test_extracts_major_and_date_from_dash_fixture() -> None:
     assert stable_dates[160] == datetime.date(2027, 1, 5), f"160의 stable 날짜가 다름: {stable_dates[160]}"
 
 
+# R-041: 모양이 틀린 Dash 자료는 `KeyError`나 `TypeError`의 traceback을 냈다.
 @pytest.mark.parametrize("payload", MALFORMED_DASH_PAYLOADS)
 def test_extract_schedule_rejects_malformed_payload(payload: object) -> None:
     """모양이 틀린 Dash 자료에서는 `KeyError`나 `TypeError`가 아니라 도구가 잡는 `ValueError`를 한국어 사유로 낸다."""
@@ -156,6 +157,7 @@ def test_main_refuses_to_write_invalid_schedule(
     assert HANGUL.search(error), f"쓰지 않은 까닭을 stderr에 한국어로 알리지 않음: {error!r}"
 
 
+# R-041: 모양이 틀린 Dash 자료는 `KeyError`나 `TypeError`의 traceback을 냈다.
 @pytest.mark.parametrize("payload", MALFORMED_DASH_PAYLOADS)
 def test_main_refuses_malformed_dash_payload(
     payload: object, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
@@ -180,6 +182,7 @@ def test_main_refuses_malformed_dash_payload(
     assert HANGUL.search(error) and "Dash" in error, f"읽지 못한 까닭을 stderr에 한국어로 알리지 않음: {error!r}"
 
 
+# R-051: 깊게 겹친 Dash 자료는 JSON 해석기가 낸 `RecursionError`의 traceback을 냈다.
 def test_main_refuses_deeply_nested_dash_payload(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

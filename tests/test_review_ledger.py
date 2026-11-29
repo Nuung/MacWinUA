@@ -1,5 +1,6 @@
 """결함 대장의 형식과 닫힌 행의 회귀 증거를 확인한다."""
 
+import ast
 import re
 
 import pytest
@@ -70,12 +71,25 @@ def test_ledger_rows_are_well_formed() -> None:
     assert not violations, "결함 대장 형식 위반:\n" + "\n".join(violations)
 
 
-def defined_test_names() -> set[str]:
-    """tests/ 아래에 정의된 시험 함수 이름을 모은다."""
-    names: set[str] = set()
-    for path in (ROOT / "tests").rglob("*.py"):
-        names.update(re.findall(r"^def (test_\w+)\(", path.read_text(encoding="utf-8"), flags=re.MULTILINE))
-    return names
+def collected_test_labels() -> dict[str, str]:
+    """`tests/test_*.py`의 시험 함수마다 이름, docstring, 바로 위 주석과 데코레이터를 이은 글을 돌려준다.
+
+    수집되지 않는 탐침 파일의 함수는 시험이 아니므로 넣지 않는다. 데코레이터 안의 주석도 바로 위 주석으로 친다.
+    """
+    labels: dict[str, str] = {}
+    for path in sorted((ROOT / "tests").glob("test_*.py")):
+        source = path.read_text(encoding="utf-8")
+        lines = source.splitlines()
+        for node in ast.parse(source).body:
+            if not isinstance(node, ast.FunctionDef) or not node.name.startswith("test_"):
+                continue
+            # start는 첫 데코레이터(없으면 def) 줄의 목록 위치다. AST의 줄 번호는 1부터 센다.
+            start = min([node.lineno, *(decorator.lineno for decorator in node.decorator_list)]) - 1
+            while start > 0 and lines[start - 1].lstrip().startswith("#"):
+                start -= 1
+            above = "\n".join(lines[start : node.lineno - 1])
+            labels[node.name] = "\n".join((labels.get(node.name, ""), node.name, ast.get_docstring(node) or "", above))
+    return labels
 
 
 def ruff_rule_is_enabled(code: str) -> bool:
@@ -86,12 +100,20 @@ def ruff_rule_is_enabled(code: str) -> bool:
     return selected and not ignored
 
 
-def evidence_violation(evidence: str, test_names: set[str]) -> str | None:
-    """회귀 증거 하나가 실제로 있는지 본다. 없으면 사유를 돌려준다."""
+def evidence_violation(evidence: str, number: str, labels: dict[str, str]) -> str | None:
+    """행 `number`의 회귀 증거 하나가 실제로 있는지 본다. 어기면 사유를 돌려준다.
+
+    증거가 시험이면 그 시험의 이름(`r036` 꼴)이나 docstring, 바로 위 주석(`R-036` 꼴)에 행 번호가 있어야 한다.
+    """
     if evidence.startswith("test_"):
         # 매개변수화 시험은 대괄호 앞의 함수 이름으로 찾는다.
         name = evidence.partition("[")[0]
-        return None if name in test_names else f"tests/에 없는 시험 이름: {evidence}"
+        if name not in labels:
+            return f"tests/test_*.py에 없는 시험 이름: {evidence}"
+        digits = number.removeprefix("R-")
+        if re.search(rf"(?:R-|_r){digits}(?!\d)", labels[name]) is None:
+            return f"증거 시험의 이름, docstring, 바로 위 주석에 행 번호가 없음: {evidence}"
+        return None
     rule = re.fullmatch(r"ruff ([A-Z]+\d+)", evidence)
     if rule is not None:
         return None if ruff_rule_is_enabled(rule.group(1)) else f"pyproject.toml에서 켜지 않은 규칙: {evidence}"
@@ -109,13 +131,14 @@ def evidence_violation(evidence: str, test_names: set[str]) -> str | None:
 )
 def test_ruff_evidence_must_name_enabled_rule(evidence: str, violation: str | None) -> None:
     """도구 규칙 코드 증거는 pyproject.toml에서 켠 규칙이면 통과하고, 켜지 않은 규칙이면 위반이다."""
-    assert evidence_violation(evidence, set()) == violation, f"증거 「{evidence}」의 판정이 기대와 다름"
+    assert evidence_violation(evidence, "R-020", {}) == violation, f"증거 「{evidence}」의 판정이 기대와 다름"
 
 
+# R-058: 증거 시험이 행 번호를 다는지 보지 않았고, 수집되지 않는 탐침 파일의 함수도 시험 이름으로 받았다.
 def test_closed_rows_cite_existing_regression_evidence() -> None:
-    """닫힌 행은 실제로 있는 회귀 증거를 대거나 고치지 않는 이유를 적는다."""
+    """닫힌 행은 실제로 있는 회귀 증거를 대거나 고치지 않는 이유를 적는다. 증거 시험은 그 행 번호를 단다."""
     _, rows = ledger_table()
-    test_names = defined_test_names()
+    labels = collected_test_labels()
 
     violations: list[str] = []
     for row in rows:
@@ -133,7 +156,7 @@ def test_closed_rows_cite_existing_regression_evidence() -> None:
         evidences = re.findall(r"`([^`]+)`", handling.partition("증거:")[2])
         if not evidences:
             violations.append(f"{number}: 「증거:」 뒤에 백틱으로 감싼 회귀 증거가 없음")
-        reasons = [evidence_violation(evidence, test_names) for evidence in evidences]
+        reasons = [evidence_violation(evidence, number, labels) for evidence in evidences]
         violations.extend(f"{number}: {reason}" for reason in reasons if reason is not None)
 
     assert not violations, "닫힌 행의 회귀 증거 위반:\n" + "\n".join(violations)

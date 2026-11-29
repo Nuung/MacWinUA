@@ -138,6 +138,7 @@ def test_r021_comments_and_docstrings_are_korean() -> None:
         pytest.param(lambda: [ROOT / "README.md"], markdown_prose, id="README.md"),
         pytest.param(lambda: [ROOT / "CHANGELOG.md"], markdown_prose, id="CHANGELOG.md"),
         pytest.param(lambda: [ROOT / "SECURITY.md"], markdown_prose, id="SECURITY.md"),
+        # R-052: 결함 대장, 워크플로 주석, `pyproject.toml` 주석도 본다. 고치기 전에는 보지 않았다.
         pytest.param(lambda: [ROOT / "docs" / "review-1.0.0.md"], markdown_prose, id="docs/review-1.0.0.md"),
         pytest.param(workflow_files, hash_comments, id="workflow-comments"),
         pytest.param(lambda: [ROOT / "pyproject.toml"], hash_comments, id="pyproject.toml-comments"),

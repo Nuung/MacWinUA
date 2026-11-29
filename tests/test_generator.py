@@ -175,6 +175,7 @@ def test_r003_generator_sec_ch_ua_matches_captured_chrome(monkeypatch: pytest.Mo
     assert headers["sec-ch-ua"] == captured["sec-ch-ua"], f"sec-ch-ua가 Chrome 158 캡처와 다름: {headers['sec-ch-ua']}"
 
 
+# R-042: 고치기 전에는 158 캡처 두 개와 날짜 2026-11-29에 묶여 새로 받은 캡처를 견주지 않았다.
 @pytest.mark.parametrize(
     ("capture", "protocol"),
     [

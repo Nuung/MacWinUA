@@ -264,6 +264,7 @@ def concurrency_violations() -> list[str]:
     return violations
 
 
+# R-052: 확장자가 `.yml`인 워크플로도 본다. 고치기 전에는 `.yaml`만 읽었다.
 def test_workflows_use_only_checkout_and_setup_uv_pinned_by_sha() -> None:
     """액션은 checkout과 setup-uv뿐이고 둘 다 커밋 SHA로 고정한다."""
     violations: list[str] = []
@@ -415,6 +416,7 @@ def test_r008_ci_matrix_matches_python_classifiers() -> None:
     assert requires_python == f">={lowest}", f"매트릭스 최솟값({lowest})이 지원 하한과 다름: {requires_python}"
 
 
+# R-044: 문서 사실 시험이 README의 uv 버전을 글자로 박아 두어 워크플로의 값과 견주지 않았다.
 @pytest.mark.parametrize("document", ["README.md", "CHANGELOG.md"])
 def test_docs_state_ci_uv_version_pinned_in_workflows(document: str) -> None:
     """README와 변경 기록이 「CI는 uv X를 쓴다」로 적은 X는 워크플로의 setup-uv 단계가 고정한 uv 버전과 같다."""

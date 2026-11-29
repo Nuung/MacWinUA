@@ -30,6 +30,7 @@ def run_probe(mode: str, offline_env: bool) -> subprocess.CompletedProcess[str]:
     )
 
 
+# R-006: 0.5는 안에서 잡혀 사용자에게 올라오지 않는 `APIFetchError`와 `CacheError`를 공개했다.
 @pytest.mark.usefixtures("isolated_home")
 def test_public_surface_matches_1_0_minimum() -> None:
     """패키지의 공개 이름은 `HeaderGenerator`, `UAError`, `ua` 셋뿐이고 생성기의 공개 메서드는 둘뿐이다.
