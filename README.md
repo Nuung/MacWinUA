@@ -268,7 +268,7 @@ uv run ruff format --check .
 uv run mypy
 ```
 
-- 시험은 네트워크를 막고 `MACWINUA_OFFLINE=1`을 켠 채로 돈다. 실제 API와 Chromium Dash를 부르는 시험은 `uv run pytest -m live`로 따로 돌린다.
+- 시험은 네트워크를 막고 `MACWINUA_OFFLINE=1`을 켠 채로 돈다. 실제 Version History API를 부르는 시험은 `uv run pytest -m live`로 따로 돌린다.
 - coverage는 `uv run coverage run -m pytest`와 `uv run coverage report`로 잰다. 배지의 값은 Python 3.11에서 잰 값이다.
 - 배포물은 `uv build --no-sources`로 만들고, `uv run python tools/check_dist.py dist`로 파일 목록과 실행 의존이 없음을 본다. 설치본은 배포물마다 `uv run --isolated --no-project --with <배포물> python -I tools/smoke_installed.py`로 써 본다. CI도 같은 검사를 한다.
 
