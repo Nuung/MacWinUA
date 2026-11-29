@@ -240,7 +240,7 @@ print(offline.user_agent("mac"))
 | `ua.latest` | `ua.user_agent()` | 버전을 주지 않으면 늘 오늘의 메이저다. |
 | `ua.get_headers(chrome_version="<메이저>")` | `ua.get_headers(version=<메이저>)` | 정수만 받는다. 옛 키워드를 쓰면 `TypeError`, 문자열 버전(`get_headers("mac", "<메이저>")`)은 `UAError`다. |
 | `ua.force_update()`, `macwinua.force_update()` | 대체 없음 | 24시간마다 저절로 다시 묻는다. 한 번 새로 받으려면 `HeaderGenerator(cache_ttl=timedelta(0))`으로 만든 인스턴스로 한 번 부른다. 새로 받은 값은 그 인스턴스와 캐시 파일에만 들어가서, 이미 값을 얻은 기본 `ua`는 최대 24시간 옛 값을 낼 수 있다. 조회가 실패한 뒤 10분 동안은 같은 캐시 파일을 쓰는 새 인스턴스도 다시 묻지 않고, 첫 호출은 조회를 2초까지만 기다리고 넘기면 추정한 값을 낸다. |
-| `HeaderGenerator(data_manager=DataManager())` | 대체 없음 | 버전 출처를 바꿔 끼우는 길은 없다. 네트워크를 쓰지 않으려면 `offline=True`를 쓴다. 캐시 위치만 옮기려고 `DataManager(cache_path=...)`를 줬다면 그 파일이 든 디렉터리를 `cache_dir`로 준다(그 파일의 경로를 그대로 주면 파일 캐시가 꺼진다). |
+| `HeaderGenerator(data_manager=DataManager())` | 대체 없음 | 버전 출처를 바꿔 끼우는 길은 없다. 네트워크를 쓰지 않으려면 `offline=True`를 쓴다. 캐시 위치만 옮기려고 `DataManager(cache_path=...)`를 줬다면 그 파일이 든 디렉터리를 `cache_dir`로 준다(옛 캐시 파일이 남아 있는 경로를 그대로 주면 그 자리에 디렉터리를 만들 수 없어 파일 캐시가 꺼진다). |
 | `from macwinua.exceptions import UAError` | `from macwinua import UAError` | `UAError`는 이제 `ValueError`의 하위 클래스다. |
 | `APIFetchError`, `CacheError`, `DataValidationError` | 대체 없음 | 안에서 잡혀 사용자에게 올라오지 않던 예외다. 1.0이 밖으로 내는 예외는 `UAError` 하나다. |
 | `from macwinua.ua import HeaderGenerator`, `import macwinua.core`, `import macwinua.constants` | `from macwinua import HeaderGenerator` | 하위 모듈 경로만 없어졌다. 이름 `macwinua.ua`는 0.5처럼 기본 인스턴스로 남는다. 남은 하위 모듈은 밑줄로 시작하는 내부 모듈뿐이라, 공개 이름은 `macwinua`에서 가져온다. |
@@ -280,7 +280,6 @@ uv run mypy
 2. GitHub 저장소 설정에 environment `pypi`와 `testpypi`를 만들고 보호 규칙을 건다. 둘 다 필수 검토자를 두고, `pypi`는 배포할 수 있는 ref를 `v*` 태그로만 제한한다.
 3. 라벨 `testpypi-publish`를 만든다.
 4. 옛 배포 워크플로가 쓰던 저장소 비밀 `PYPI_TOKEN`을 지우고, PyPI 계정 설정에서 그 토큰을 폐기한다.
-5. TestPyPI에서 rc를 확인한 뒤 정식 1.0.0으로 올릴 때, `pyproject.toml`의 분류자를 `Development Status :: 5 - Production/Stable`로 올린다.
 
 손으로 실행(`workflow_dispatch`)하려면 워크플로 파일이 기본 브랜치에 있어야 한다. 그래서 이 워크플로를 기본 브랜치에 머지하기 전의 rc는 같은 저장소 PR에 `testpypi-publish` 라벨을 붙여 TestPyPI에 올린다.
 
@@ -293,7 +292,7 @@ uv run mypy
    ```
 
 2. 맥에서 실제 Chrome의 헤더를 다시 받아 적고 시험을 돌린다: `uv run python tools/capture_chrome_headers.py --out tests/data/ --mode headed`, `uv run pytest`. 이 도구는 HTTP/1.1 캡처만 받는다. HTTP/2 캡처는 결함 대장 `docs/review-1.0.0.md`의 「HTTP/2 캡처 명령」에 있는 NetLog 추출 명령으로 받아, 시험을 돌리기 전에 `tests/data/chrome-<버전>-mac-headed-h2.json`으로 둔다. 헤더 대조 시험은 `tests/data/`에 있는 창이 있는 Chrome의 캡처를 모두 그 캡처를 받은 날짜와 메이저로 견준다.
-3. `uv version <새 버전>`으로 버전을 올린다.
+3. `uv version <새 버전>`으로 버전을 올린다. 사전 배포 표시가 없는 정식 판으로 처음 올릴 때는 `pyproject.toml`의 분류자도 `Development Status :: 5 - Production/Stable`로 올린다.
 4. PR을 열어 CI를 통과시키고 머지한다.
 5. `v<버전>` 태그를 push하면 배포 워크플로가 PyPI에 올린다. 저장해 둔 토큰 없이 Trusted Publishing으로 올리며, 올리는 작업은 GitHub environment `pypi`에서 돈다.
 

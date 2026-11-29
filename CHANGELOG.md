@@ -12,7 +12,7 @@ MacWinUA의 릴리스마다 바뀐 점을 적는다. 1.x 동안 공개 이름은
 
 - 패키지의 `MacWinUA`(`HeaderGenerator`의 별칭), 모듈 함수 `get_chrome_headers()`와 `force_update()`를 없앴다. 기본 인스턴스의 메서드 `ua.get_headers()`와 `ua.user_agent()`를 쓴다.
 - `HeaderGenerator`의 속성 `ua.chrome`, `ua.random`, `ua.mac`, `ua.windows`, `ua.latest`와 메서드 `ua.force_update()`를 없앴다. User-Agent는 `ua.user_agent("mac")`처럼 메서드로 얻는다. 강제 갱신은 대체가 없다. 24시간마다 저절로 다시 묻고, 한 번 새로 받으려면 `HeaderGenerator(cache_ttl=timedelta(0))`으로 만든 인스턴스로 부른다. 새로 받은 값은 그 인스턴스와 캐시 파일에만 들어가서, 이미 값을 얻은 기본 `ua`는 최대 24시간 옛 값을 낼 수 있다. 조회가 실패한 뒤 10분 동안은 같은 캐시 파일을 쓰는 새 인스턴스도 다시 묻지 않고, 첫 호출은 조회를 2초까지만 기다린다.
-- 생성자 인자 `data_manager`와 클래스 `DataManager`를 없앴다. 버전 출처를 바꿔 끼우는 길은 없고, 네트워크를 쓰지 않으려면 `offline=True`를 쓴다. 캐시 위치만 옮기려고 `DataManager(cache_path=...)`를 줬다면 그 파일이 든 디렉터리를 `cache_dir`로 준다(그 파일의 경로를 그대로 주면 파일 캐시가 꺼진다).
+- 생성자 인자 `data_manager`와 클래스 `DataManager`를 없앴다. 버전 출처를 바꿔 끼우는 길은 없고, 네트워크를 쓰지 않으려면 `offline=True`를 쓴다. 캐시 위치만 옮기려고 `DataManager(cache_path=...)`를 줬다면 그 파일이 든 디렉터리를 `cache_dir`로 준다(옛 캐시 파일이 남아 있는 경로를 그대로 주면 그 자리에 디렉터리를 만들 수 없어 파일 캐시가 꺼진다).
 - `get_headers`의 문자열 인자 `chrome_version`은 정수 인자 `version`이 됐다. 옛 키워드를 쓰면 `TypeError`다.
 - 예외 `APIFetchError`, `CacheError`, `DataValidationError`를 없앴다. 안에서 잡혀 사용자에게 올라오지 않던 예외다. 밖으로 나오는 예외는 잘못된 인자를 알리는 `UAError` 하나다.
 - 하위 모듈 `macwinua.ua`, `macwinua.core`, `macwinua.constants`, `macwinua.exceptions`를 없앴다. 남은 하위 모듈은 밑줄로 시작하는 내부 모듈뿐이다. 이름 `macwinua.ua`는 0.5처럼 기본 인스턴스로 남고, 없어진 것은 `from macwinua.ua import HeaderGenerator` 같은 하위 모듈 경로다. `from macwinua.exceptions import UAError`는 `ImportError`이므로 `from macwinua import UAError`로 바꾼다.
