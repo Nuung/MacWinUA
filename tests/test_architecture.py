@@ -37,6 +37,19 @@ FORBIDDEN_CHARACTERS = re.compile("[\u00b7\u318d\u30fb\u2013\u2014]")
 # 명령줄 옵션 머리의 하이픈 둘은 글이 아니라 코드라서 센 뒤에 뺀다.
 OPTION_PREFIX = re.compile(r"(?<![\w-])--(?=[A-Za-z])")
 HYPHEN_RUN = re.compile(r"-{2,}")
+PACKAGE = "macwinua"
+# 모듈마다 패키지 안에서 import해도 되는 모듈. 의존은 안쪽(값 규칙과 자료)으로만 향한다.
+PACKAGE_IMPORTS: dict[str, frozenset[str]] = {
+    "_release_schedule": frozenset(),
+    "_chrome": frozenset(),
+    "_generator": frozenset({"_chrome", "_release_schedule"}),
+}
+# 안쪽 모듈은 네트워크, 파일, 환경 변수에 닿지 않게 표준 라이브러리도 이 목록만 쓴다.
+INNER_STDLIB: dict[str, frozenset[str]] = {
+    "_release_schedule": frozenset({"datetime"}),
+    "_chrome": frozenset({"bisect", "collections.abc", "dataclasses", "datetime", "typing"}),
+}
+CLOCK_CALLS = frozenset({"today", "now", "utcnow"})
 
 
 def checked_files() -> list[pathlib.Path]:
@@ -64,6 +77,22 @@ def docstrings(source: str) -> Iterator[tuple[int, str]]:
         text = ast.get_docstring(node, clean=False)
         if text is not None:
             yield node.body[0].lineno, text
+
+
+def imported_modules(tree: ast.Module) -> set[str]:
+    """모듈이 import하는 모듈의 전체 이름을 돌려준다. 상대 import는 패키지 이름을 붙여 푼다."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = ".".join(part for part in (PACKAGE if node.level else "", node.module or "") if part)
+            if base == PACKAGE:
+                # `from 패키지 import 이름` 꼴은 가져온 이름이 하위 모듈이다.
+                names.update(f"{PACKAGE}.{alias.name}" for alias in node.names)
+            else:
+                names.add(base)
+    return names
 
 
 def test_r021_comments_and_docstrings_are_korean() -> None:
@@ -124,3 +153,37 @@ def test_legacy_exclusion_list_is_consistent() -> None:
     assert ignored_modules == expected_modules, (
         f"mypy 예외 목록이 옛 파일 목록과 다름: {sorted(ignored_modules ^ expected_modules)}"
     )
+
+
+def test_imports_follow_allowed_direction() -> None:
+    """패키지 모듈은 층 표가 허락한 모듈만 import하고, 안쪽 모듈은 허락한 표준 라이브러리만 쓴다."""
+    violations: list[str] = []
+    for path in checked_files():
+        if path.parent != ROOT / PACKAGE:
+            continue
+        name = path.stem
+        if name not in PACKAGE_IMPORTS:
+            violations.append(f"{name}: 층 표에 없는 모듈")
+            continue
+        for imported in sorted(imported_modules(ast.parse(path.read_text(encoding="utf-8")))):
+            if imported == PACKAGE or imported.startswith(f"{PACKAGE}."):
+                # 패키지 자체를 import하면 둘째 마디가 없어 빈 이름이 되고, 어느 층에도 없어 위반이다.
+                target = imported.removeprefix(PACKAGE).removeprefix(".").partition(".")[0]
+                if target not in PACKAGE_IMPORTS[name]:
+                    violations.append(f"{name}: 패키지 안에서 허락하지 않은 import: {imported}")
+            elif name in INNER_STDLIB and imported not in INNER_STDLIB[name]:
+                violations.append(f"{name}: 안쪽 모듈에 허락하지 않은 import: {imported}")
+
+    assert not violations, "의존 방향 위반:\n" + "\n".join(violations)
+
+
+def test_chrome_module_does_not_call_clock() -> None:
+    """값 규칙 모듈은 시계를 직접 읽지 않는다. 날짜는 부르는 쪽이 넘긴다."""
+    tree = ast.parse((ROOT / PACKAGE / "_chrome.py").read_text(encoding="utf-8"))
+
+    violations = [
+        f"{node.lineno}번째 줄: {node.func.attr}()"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in CLOCK_CALLS
+    ]
+    assert not violations, "_chrome이 시계를 직접 부름:\n" + "\n".join(violations)
