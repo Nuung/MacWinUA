@@ -338,15 +338,16 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
             (),
             id="old-cache-dir",
         ),
+        # uv는 Python 버전으로 해를 갈라 한 lock 안에 두 버전을 잠그고, Poetry 1.8은 0.5.250826 하나를 잠근다.
         pytest.param(
             "README.md#설치",
             (
-                r"uv, Poetry 같은 lock 도구로 Python 3\.10과 3\.11 이상을 함께 지원",
-                r'`python = "\^3\.10"`',
-                r"0\.5\.250826에 조용히 머문다",
+                r"uv는 .{0,60}3\.10에는 0\.5\.250826을, 3\.11 이상에는 1\.0을 잠근다",
+                r"인터프리터에 따라 API가 다른",
+                r"Poetry 1\.8은 .{0,20}0\.5\.250826 하나를",
                 r"`macwinua<1`로 고정",
             ),
-            (),
+            ("1.0을 고를 수 없어",),
             id="mixed-python-lock",
         ),
         pytest.param(
