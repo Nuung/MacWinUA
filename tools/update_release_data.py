@@ -48,13 +48,11 @@ def schedule_violations(schedule: list[tuple[int, datetime.date]]) -> list[str]:
     ]
 
 
-def estimate_gap_violation(schedule: list[tuple[int, datetime.date]], today: datetime.date) -> str | None:
+def estimate_gap_violation(estimate: int, live: int | None, today: datetime.date) -> str | None:
     """새 일정으로 어림한 오늘의 메이저를 Version History API의 다수 메이저와 견준다.
 
-    둘이 1 넘게 벌어지거나 API 응답으로 다수 메이저를 정할 수 없으면 사유를 돌려준다. 문제가 없으면 `None`이다.
+    둘이 1 넘게 벌어지거나 API 응답으로 다수 메이저를 정하지 못해 `live`가 `None`이면 사유를 돌려준다. 문제가 없으면 `None`이다.
     """
-    estimate = _chrome.ReleaseSchedule(tuple(schedule), today).current_major(today)
-    live = _chrome.dominant_major(_adapters.fetch_serving_releases())
     if live is None:
         return f"API 응답으로 다수 메이저를 정하지 못해 {today}의 추정 메이저 {estimate}와 견줄 수 없음"
     # 패키지가 온라인 값을 믿지 않는 기준과 같은 기준으로 견준다.
@@ -105,7 +103,9 @@ def main() -> int:
         print("일정이 잘못되어 다시 쓰지 않음:\n" + "\n".join(violations), file=sys.stderr)
         return 1
     today = _today()
-    gap_violation = estimate_gap_violation(schedule, today)
+    estimate = _chrome.ReleaseSchedule(tuple(schedule), today).current_major(today)
+    live = _chrome.dominant_major(_adapters.fetch_serving_releases())
+    gap_violation = estimate_gap_violation(estimate, live, today)
     if gap_violation is not None:
         print(f"새 일정의 추정을 믿을 수 없어 다시 쓰지 않음: {gap_violation}", file=sys.stderr)
         return 1
