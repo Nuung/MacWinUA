@@ -67,6 +67,8 @@ def fake_api(monkeypatch: pytest.MonkeyPatch, isolated_home: pathlib.Path) -> It
     """
     api = FakeVersionHistoryApi()
     monkeypatch.setattr(_adapters, "API_BASE_URL", api.base_url)
+    # 조회 실패 억제는 모듈이 들고 있어, 앞 시험의 실패가 다음 시험의 조회를 막지 않게 시험마다 비운다.
+    monkeypatch.setattr(_adapters, "_RETRY_AT", {})
     try:
         yield api
     finally:

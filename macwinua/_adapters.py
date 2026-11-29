@@ -38,6 +38,9 @@ _FETCH_DEADLINE_SECONDS = 2.0
 _FETCH_THREAD_NAME = "macwinua-fetch"
 # 조회가 실패하면 이 시간 동안은 API에 다시 묻지 않는다. 네트워크가 없는 곳에서 호출마다 마감까지 기다리지 않게 한다.
 _RETRY_AFTER = datetime.timedelta(minutes=10)
+# 캐시 파일 경로마다, 조회가 실패한 뒤 다시 물어도 되는 시각이다. 같은 캐시를 쓰는 인스턴스끼리 억제를 함께 쓴다.
+# 파일 캐시 없이 도는 인스턴스의 열쇠는 `None`이다. 읽기와 쓰기가 사전 연산 하나씩이라 따로 락을 두지 않는다.
+_RETRY_AT: dict[pathlib.Path | None, datetime.datetime] = {}
 # API 요청의 User-Agent에 적어, API를 운영하는 쪽이 요청을 보낸 프로그램을 찾아볼 수 있게 한다.
 _REPOSITORY_URL = "https://github.com/Nuung/MacWinUA"
 # 응답이 여러 쪽으로 나뉘어 오면 이만큼까지만 따라간다. 2026-11-29에 잰 응답은 release 8개가 한 쪽에 다 들어 있었다.
@@ -216,6 +219,7 @@ class LiveMajorSource:
 
     얻은 메이저는 유효 기간 동안 기억해 두고 파일 캐시에도 적어, 그동안은 API에 다시 묻지 않는다.
     락과 조회 상태는 인스턴스마다 따로 가진다. 한 인스턴스가 API를 기다려도 다른 인스턴스는 막히지 않는다.
+    조회가 실패한 뒤의 억제만은 같은 캐시 파일을 쓰는 인스턴스끼리 함께 쓴다.
     """
 
     def __init__(self, cache_dir: pathlib.Path | None, cache_ttl: datetime.timedelta) -> None:
@@ -230,8 +234,6 @@ class LiveMajorSource:
         self._lock = threading.Lock()
         self._memo: _FetchedMajor | None = None
         self._fetch: _Fetch | None = None
-        # 조회가 실패한 뒤 이 시각이 되기 전에는 다시 묻지 않는다.
-        self._retry_at: datetime.datetime | None = None
         _LIVE_SOURCES.add(self)
 
     def current_major(self, today: datetime.date) -> int | None:
@@ -242,6 +244,7 @@ class LiveMajorSource:
         마감 안에 얻지 못하면 예외를 내지 않고 `None`을 돌려준다. 조회는 뒤에서 끝까지 가고 얻은 값은 다음 호출이 쓴다.
         마감을 넘긴 조회가 아직 도는 동안 오는 호출은 다시 기다리지 않고 바로 `None`을 돌려준다.
         조회가 실패하면 그 뒤 10분 동안은 유효 기간이 0이어도 다시 묻지 않고 `None`을 돌려준다.
+        같은 캐시 파일을 쓰는 다른 인스턴스의 조회가 실패한 때에도 같다.
         """
         with self._lock:
             now = _now()
@@ -249,11 +252,13 @@ class LiveMajorSource:
                 return self._memo.major
             # 이미 도는 조회가 있으면 새로 띄우지 않고 그 조회를 함께 기다린다.
             if self._fetch is None:
-                if self._retry_at is not None and now < self._retry_at:
+                cache_file = self._cache_file()
+                retry_at = _RETRY_AT.get(cache_file)
+                if retry_at is not None and now < retry_at:
                     return None
                 fetch = _Fetch()
                 thread = threading.Thread(
-                    target=self._run_fetch, args=(fetch, now, self._cache_file()), name=_FETCH_THREAD_NAME, daemon=True
+                    target=self._run_fetch, args=(fetch, now, cache_file), name=_FETCH_THREAD_NAME, daemon=True
                 )
                 try:
                     thread.start()
@@ -283,7 +288,7 @@ class LiveMajorSource:
     def _run_fetch(self, fetch: _Fetch, now: datetime.datetime, cache_file: pathlib.Path | None) -> None:
         """조회 스레드가 하는 일이다. 메이저를 얻어 기억해 두고, 조회가 끝났음을 기다리는 호출에 알린다.
 
-        얻지 못했으면 한동안 다시 묻지 않게 다음에 물을 시각을 적어 둔다.
+        얻지 못했으면 같은 캐시 파일을 쓰는 인스턴스가 한동안 다시 묻지 않게 다음에 물을 시각을 적어 두고, 얻었으면 지운다.
         어떤 오류가 나도 스레드 밖으로 내보내지 않고, 진행 중 표시를 지워 다음 호출이 이 조회를 기다리지 않게 한다.
         """
         try:
@@ -294,10 +299,10 @@ class LiveMajorSource:
         finally:
             with self._lock:
                 if fetch.fetched is None:
-                    self._retry_at = _now() + _RETRY_AFTER
+                    _RETRY_AT[cache_file] = _now() + _RETRY_AFTER
                 else:
                     self._memo = fetch.fetched
-                    self._retry_at = None
+                    _RETRY_AT.pop(cache_file, None)
                 self._fetch = None
             fetch.done.set()
 
