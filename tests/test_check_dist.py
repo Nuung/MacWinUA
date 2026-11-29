@@ -53,7 +53,8 @@ def expected_dist() -> Dist:
         {
             f"{SDIST_TOP}/PKG-INFO": METADATA,
             f"{SDIST_TOP}/pyproject.toml": "",
-            # uv_build는 sdist의 pyproject.toml에서 --no-sources로 뺀 내용을 고치기 전 원본을 이 이름으로 함께 넣는다.
+            # uv_build는 sdist에 다시 쓴 pyproject.toml을 넣으면서 다시 쓰기 전의 원본을 이 이름으로 함께 넣는다.
+            # --no-sources와는 상관없다.
             f"{SDIST_TOP}/pyproject.toml.orig": "",
             f"{SDIST_TOP}/README.md": "",
             f"{SDIST_TOP}/LICENSE.md": "MIT\n",
