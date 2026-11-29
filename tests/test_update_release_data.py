@@ -6,6 +6,7 @@ import json
 import pathlib
 import socket
 import sys
+import urllib.error
 
 import pytest
 
@@ -334,6 +335,19 @@ def test_update_release_data_fails_when_dash_is_unreachable(
     assert len(fake_api.requests) == dash_requests, f"Dash에서 멈추지 않고 API에도 물음: 요청 {len(fake_api.requests)}번"
     error = capsys.readouterr().err
     assert HANGUL.search(error) and "Dash" in error, f"Dash에 닿지 못한 까닭을 stderr에 한국어로 알리지 않음: {error!r}"
+
+
+def test_r037_load_payload_closes_dash_error_response_before_raising(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-037: Dash가 HTTP 오류로 답하면 일정 도구는 그 오류 응답을 닫은 뒤 오류를 올린다. Dash 주소를 가짜 API로 돌린다."""
+    fake_api.responses = [CannedResponse(b"<html>Internal Server Error</html>", status=500)]
+    monkeypatch.setattr(update_release_data, "DASH_URL", fake_api.base_url + RELEASES_PATH)
+
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        update_release_data.load_payload(None)
+
+    assert caught.value.closed, "Dash의 HTTP 500 오류 응답을 닫지 않고 올림"
 
 
 def test_embedded_schedule_is_sorted_and_contiguous() -> None:

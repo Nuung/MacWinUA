@@ -14,6 +14,7 @@ import itertools
 import json
 import pathlib
 import sys
+import urllib.error
 import urllib.request
 from typing import Any
 
@@ -89,7 +90,13 @@ def load_payload(from_file: pathlib.Path | None) -> dict[str, Any]:
     if from_file is not None:
         text = from_file.read_text(encoding="utf-8")
     else:
-        with urllib.request.urlopen(DASH_URL, timeout=FETCH_TIMEOUT_SECONDS) as response:
+        try:
+            response = urllib.request.urlopen(DASH_URL, timeout=FETCH_TIMEOUT_SECONDS)
+        except urllib.error.HTTPError as error:
+            # HTTP 오류도 열린 응답을 쥐고 올라온다. 닫지 않으면 Python 3.14부터 가비지 수집 때 ResourceWarning이 난다.
+            error.close()
+            raise
+        with response:
             # 상한보다 한 바이트 더 읽어 보아, 그만큼 읽히면 본문이 상한을 넘은 것이다.
             body = response.read(MAX_DASH_RESPONSE_BYTES + 1)
         if len(body) > MAX_DASH_RESPONSE_BYTES:
