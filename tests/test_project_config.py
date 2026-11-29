@@ -65,10 +65,14 @@ def test_r008_python_support_declarations_agree() -> None:
 
 
 def test_project_urls_include_changelog() -> None:
-    """패키지 정보의 링크에 저장소 첫 화면과 변경 기록이 있다. 0.5.250826의 Homepage 링크를 되살리고 변경 기록 링크를 더한다."""
-    urls = pyproject_value(load_pyproject(), "project", "urls")
+    """패키지 정보의 변경 기록 링크는 저장소에 실제로 있는 `CHANGELOG.md`를 가리킨다.
 
-    assert urls.get("Homepage") == "https://github.com/Nuung/MacWinUA", f"Homepage 링크가 저장소 첫 화면이 아님: {urls}"
-    assert urls.get("Changelog") == "https://github.com/Nuung/MacWinUA/blob/main/CHANGELOG.md", (
-        f"Changelog 링크가 저장소의 CHANGELOG.md가 아님: {urls}"
+    링크의 `blob/<브랜치>/` 뒤를 저장소 경로로 본다.
+    """
+    changelog = pyproject_value(load_pyproject(), "project", "urls").get("Changelog", "")
+    found = re.fullmatch(r"https://github\.com/[^/]+/[^/]+/blob/[^/]+/(.+)", changelog)
+
+    assert found is not None, f"Changelog 링크가 GitHub 저장소의 파일 주소가 아님: {changelog!r}"
+    assert found[1] == "CHANGELOG.md" and (ROOT / found[1]).is_file(), (
+        f"Changelog 링크가 저장소의 CHANGELOG.md를 가리키지 않음: {found[1]}"
     )

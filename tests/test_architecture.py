@@ -74,7 +74,10 @@ def docstrings(source: str) -> Iterator[tuple[int, str]]:
 
 
 def markdown_prose(source: str) -> Iterator[tuple[int, str]]:
-    """마크다운에서 사람이 읽는 글의 줄 번호와 글을 차례로 낸다. 코드 블록, 백틱 코드, 표 구분줄은 뺀다."""
+    """마크다운에서 사람이 읽는 글의 줄 번호와 글을 차례로 낸다. 코드 블록, 백틱 코드, 표 구분줄은 뺀다.
+
+    코드 블록 울타리가 홀수 개면 닫히지 않은 블록 뒤의 글을 검사하지 못하므로, 다 읽은 뒤 실패로 알린다.
+    """
     in_code_block = False
     for number, line in enumerate(source.splitlines(), start=1):
         if MARKDOWN_FENCE.match(line):
@@ -83,6 +86,7 @@ def markdown_prose(source: str) -> Iterator[tuple[int, str]]:
         if in_code_block or MARKDOWN_TABLE_DIVIDER.fullmatch(line):
             continue
         yield number, MARKDOWN_CODE_SPAN.sub("", line)
+    assert not in_code_block, "코드 블록 울타리가 홀수 개라서 닫히지 않은 블록 뒤의 글을 검사하지 못함"
 
 
 def imported_modules(tree: ast.Module) -> set[str]:

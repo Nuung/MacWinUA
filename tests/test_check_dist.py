@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import pytest
 
-from tests._support import HANGUL, load_pyproject, pyproject_value
+from tests._support import HANGUL, ROOT, load_pyproject, pyproject_value
 from tools import check_dist
 
 VERSION = pyproject_value(load_pyproject(), "project", "version")
@@ -150,24 +150,46 @@ def test_check_dist_fails_on_extra_or_missing_files_or_requires_dist(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """배포물 검사 도구는 기대 목록과 같은 wheel과 sdist를 받고 그 파일 목록을 찍는다.
+    """기대 목록에서 한 군데만 바꿔 파일이 하나 더 있거나, 빠졌거나, 실행 의존이 있거나, 다른 배포물이 섞이면 실패한다.
 
-    한 군데만 바꿔 파일이 하나 더 있거나, 빠졌거나, 실행 의존이 있거나, 다른 배포물이 섞이면 실패하고 그 까닭을 stderr에 알린다.
+    실패한 까닭은 stderr에 한국어로 알린다. 바꾸기 전 배포물을 받는 것은 아래 양성 시험이 본다.
     """
-    write_dist(tmp_path / "expected", expected_dist())
     changed = expected_dist()
     culprit = change(changed)
-    write_dist(tmp_path / "changed", changed)
+    write_dist(tmp_path / "dist", changed)
+    monkeypatch.setattr(sys, "argv", ["check_dist.py", str(tmp_path / "dist")])
 
-    monkeypatch.setattr(sys, "argv", ["check_dist.py", str(tmp_path / "expected")])
-    expected_exit_code = check_dist.main()
-    listing = capsys.readouterr().out
-    monkeypatch.setattr(sys, "argv", ["check_dist.py", str(tmp_path / "changed")])
-    changed_exit_code = check_dist.main()
+    exit_code = check_dist.main()
+
     error = capsys.readouterr().err
+    assert exit_code == 1, f"바꾼 배포물인데 종료 코드가 1이 아님: {exit_code}"
+    assert HANGUL.search(error) and culprit in error, f"실패한 까닭({culprit})을 stderr에 한국어로 알리지 않음: {error!r}"
 
-    assert expected_exit_code == 0, f"기대 목록 그대로인 배포물을 받지 않음(종료 코드 {expected_exit_code})"
+
+def test_check_dist_accepts_expected_dist_and_lists_its_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """배포물 검사 도구는 기대 목록과 같은 wheel과 sdist를 받고, 압축 파일마다 든 파일을 모두 찍는다."""
+    write_dist(tmp_path / "dist", expected_dist())
+    monkeypatch.setattr(sys, "argv", ["check_dist.py", str(tmp_path / "dist")])
+
+    exit_code = check_dist.main()
+
+    listing = capsys.readouterr().out
+    assert exit_code == 0, f"기대 목록 그대로인 배포물을 받지 않음(종료 코드 {exit_code})"
     unlisted = [name for name in [*expected_dist().wheel, *expected_dist().sdist] if name not in listing]
     assert not unlisted, f"받은 배포물의 파일 목록을 다 찍지 않음: {unlisted}\n{listing}"
-    assert changed_exit_code == 1, f"바꾼 배포물인데 종료 코드가 1이 아님: {changed_exit_code}"
-    assert HANGUL.search(error) and culprit in error, f"실패한 까닭({culprit})을 stderr에 한국어로 알리지 않음: {error!r}"
+
+
+def test_check_dist_package_files_match_package_directory() -> None:
+    """배포물 검사 도구가 기대하는 패키지 파일은 저장소 `macwinua/`에 실제로 있는 파일과 같다. 바이트코드 캐시는 뺀다."""
+    actual = {
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "macwinua").rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts
+    }
+
+    assert set(check_dist.PACKAGE_FILES) == actual, (
+        f"배포물 검사 도구의 패키지 파일 목록이 실제와 다름. 목록에만 있음: {sorted(set(check_dist.PACKAGE_FILES) - actual)}, "
+        f"디렉터리에만 있음: {sorted(actual - set(check_dist.PACKAGE_FILES))}"
+    )

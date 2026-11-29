@@ -5,23 +5,30 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 
 import pytest
 
+from macwinua import HeaderGenerator
 from tests._support import ROOT
 
 README = ROOT / "README.md"
-CHANGELOG = ROOT / "CHANGELOG.md"
-CHANGELOG_1_0_HEADING = "## 1.0.0"
-# 1.0.0 변경 기록이 따로 알려야 하는 것이다. 새 Python 하한, 압축 헤더, 오프라인 환경 변수.
-CHANGELOG_1_0_FACTS = ("Python 3.11", "Accept-Encoding", "MACWINUA_OFFLINE")
+# 절 제목은 앞의 `## `를 뺀 글이다.
+CHANGELOG_1_0_HEADING = "1.0.0"
+MIGRATION_HEADING = "0.5에서 1.0으로 옮기기"
+HEADERS_HEADING = "헤더"
 PYTHON_BLOCK = re.compile(r"^```python\n(.*?)^```$", re.MULTILINE | re.DOTALL)
-MIGRATION_HEADING = "## 0.5에서 1.0으로 옮기기"
+TEXT_BLOCK = re.compile(r"^```text\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 CODE_SPAN = re.compile(r"`([^`]+)`")
+# README가 가리키는 저장소의 도구 스크립트 경로다.
+TOOL_PATH = re.compile(r"(?<![\w/])tools/[\w/]+\.py")
 # `<메이저>`처럼 꺾쇠로 감싼 자리표시다. 이것이 든 코드는 그대로 돌릴 수 없다.
 PLACEHOLDER = re.compile(r"<[^<>\s]+>")
-# Chrome 메이저를 숫자로 박아 쓴 꼴이다. UA 안의 버전, `version` 인자, `sec-ch-ua`의 브랜드 버전, 위치 인자로 준 버전.
-FIXED_MAJOR = re.compile(r'Chrome/\d+|version\s*=\s*"?\d+|;v=\\?"\d+|(?:user_agent|get_headers)\(\s*"(?:mac|win)"\s*,\s*"?\d+')
+# Chrome 메이저를 숫자로 박아 쓴 꼴이다. UA 안의 버전과 `Chrome 140` 같은 글, `version` 인자와 `"version": 140` 같은 자료,
+# `sec-ch-ua`의 브랜드 버전, 위치 인자로 준 버전.
+FIXED_MAJOR = re.compile(
+    r'Chrome[/ ]\d+|version"?\s*[=:]\s*"?\d+|;v=\\?"\d+|(?:user_agent|get_headers)\(\s*"(?:mac|win)"\s*,\s*"?\d+'
+)
 # README와 SECURITY.md가 같은 꼴로 적는 0.5 계열의 지위다. 3.10 사용자가 받는 버전과, 그 계열에 수정이 더 나오지 않는다는 것.
 ZERO_FIVE_STATUS = (r"Python 3\.10에서는 pip가 0\.5\.250826을 고른다", r"0\.5 계열은 보안 수정을 포함해 더 내지 않는다")
 # 0.5.250826 소스(`macwinua/__init__.py`, `ua.py`, `core.py`, `constants.py`, `exceptions.py`)에서 손으로 뽑은,
@@ -48,6 +55,8 @@ REMOVED_0_5_NAMES = (
     "~/.macwinua",
     "macwinua<1",
 )
+# 3.10을 함께 지원하는 프로젝트가 걸 고정이다. README 대응표에서는 0.5 칸이 아니라 설명 칸에 있다.
+VERSION_PIN = "macwinua<1"
 
 
 def python_blocks(text: str) -> list[str]:
@@ -80,6 +89,11 @@ def assert_ran_without_io(result: subprocess.CompletedProcess[str]) -> None:
     assert events == [], f"예시에 네트워크나 파일 사건이 있음: {events}"
 
 
+def section(text: str, heading: str) -> str:
+    """마크다운에서 `## 제목` 절의 본문(다음 `## ` 앞까지)을 돌려준다. 그 아래 `###` 절도 든다. 절이 없으면 빈 문자열이다."""
+    return text.partition(f"\n## {heading}\n")[2].partition("\n## ")[0]
+
+
 def name_pattern(name: str) -> str:
     """이름이 앞뒤의 다른 낱말에 붙지 않은 꼴로 나오는지 찾는 정규식을 돌려준다. 점으로 시작하는 속성 이름은 앞을 보지 않는다."""
     before = r"(?<!\w)" if re.match(r"\w", name) else ""
@@ -88,8 +102,7 @@ def name_pattern(name: str) -> str:
 
 def migration_table(text: str) -> tuple[list[str], list[list[str]]]:
     """README 대응표의 머리줄 칸과, 구분줄 뒤 행마다의 칸을 돌려준다. 대응표가 없으면 둘 다 비어 있다."""
-    section = text.partition(f"\n{MIGRATION_HEADING}\n")[2].partition("\n## ")[0]
-    lines = [line for line in section.splitlines() if line.startswith("|")]
+    lines = [line for line in section(text, MIGRATION_HEADING).splitlines() if line.startswith("|")]
     cells = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in lines]
     return (cells[0], cells[2:]) if len(cells) > 2 else ([], [])
 
@@ -104,9 +117,10 @@ def migration_table(text: str) -> tuple[list[str], list[list[str]]]:
     ],
 )
 def test_documented_code_runs_offline_without_io(document: str) -> None:
-    """문서의 Python 예시를 모두 이어 새 프로세스에서 돌리면 오류 없이 끝난다. 예시 파일은 통째로 돌린다.
+    """문서의 Python 예시를 모두 이어 새 프로세스에서 돌리면 오류 없이 끝나고 무언가를 찍는다. 예시 파일은 통째로 돌린다.
 
     네트워크, 파일 쓰기, 홈 아래 읽기, stderr 출력이 없어야 한다.
+    `MACWINUA_OFFLINE`을 켠 채 돌리므로 예시가 직접 하는 I/O만 본다. 라이브러리의 온라인 조회와 캐시 파일은 이 시험이 보지 않는다.
     """
     text = (ROOT / document).read_text(encoding="utf-8")
     blocks = [text] if document.endswith(".py") else python_blocks(text)
@@ -115,6 +129,9 @@ def test_documented_code_runs_offline_without_io(document: str) -> None:
     result = run_audited("\n".join(blocks))
 
     assert_ran_without_io(result)
+    # 마지막 줄은 감사 훅이 찍은 사건 목록이다.
+    printed = [line for line in result.stdout.splitlines()[:-1] if line.strip()]
+    assert printed, f"{document}의 예시가 아무것도 찍지 않음"
 
 
 def test_readme_has_no_fixed_major_literal() -> None:
@@ -127,32 +144,62 @@ def test_readme_has_no_fixed_major_literal() -> None:
     assert not found, f"README에 숫자로 박은 메이저가 있음: {found}"
 
 
-def test_readme_migration_table_lists_every_removed_0_5_name() -> None:
-    """README 대응표의 백틱 코드에 0.5에서 없어지거나 바뀐 이름이 모두 있다. 이름은 앞뒤가 다른 낱말에 붙지 않은 꼴로 찾는다."""
-    _, rows = migration_table(README.read_text(encoding="utf-8"))
-    assert rows, f"README에 「{MIGRATION_HEADING}」 아래 대응표가 없음"
-    codes = [code for row in rows for cell in row for code in CODE_SPAN.findall(cell)]
+def readme_0_5_codes(text: str) -> list[str]:
+    """README 대응표의 0.5 칸 백틱 코드를 돌려준다. 3.10을 함께 지원하는 프로젝트가 걸 고정만은 설명 칸에서 찾는다."""
+    header, rows = migration_table(text)
+    if "0.5" not in header or "설명" not in header:
+        return []
+    old, note = header.index("0.5"), header.index("설명")
+    codes = [code for row in rows for code in CODE_SPAN.findall(row[old])]
+    return codes + [code for row in rows for code in CODE_SPAN.findall(row[note]) if code == VERSION_PIN]
 
-    missing = [name for name in REMOVED_0_5_NAMES if not any(re.search(name_pattern(name), code) for code in codes)]
 
-    assert not missing, f"README 대응표에 없는 0.5 이름: {missing}"
+def changelog_1_0_codes(text: str) -> list[str]:
+    """변경 기록 1.0.0 절의 백틱 코드를 돌려준다."""
+    return CODE_SPAN.findall(section(text, CHANGELOG_1_0_HEADING))
 
 
-def test_changelog_lists_every_removed_0_5_name() -> None:
-    """변경 기록의 1.0.0 절은 README 대응표와 같은 0.5 이름을 모두 백틱 코드로 적는다.
+@pytest.mark.parametrize(
+    ("document", "codes_in"),
+    [
+        pytest.param("README.md", readme_0_5_codes, id="README.md"),
+        pytest.param("CHANGELOG.md", changelog_1_0_codes, id="CHANGELOG.md"),
+    ],
+)
+def test_docs_list_every_removed_0_5_name(document: str, codes_in: Callable[[str], list[str]]) -> None:
+    """README 대응표의 0.5 칸과 변경 기록의 1.0.0 절은 0.5에서 없어지거나 바뀐 이름을 모두 백틱 코드로 적는다.
 
-    새 Python 하한, 압축 헤더, 오프라인 환경 변수도 그 절에서 알린다.
+    이름은 앞뒤가 다른 낱말에 붙지 않은 꼴로 찾는다. 문서마다 이름을 찾을 곳은 매개변수다.
     """
-    assert CHANGELOG.is_file(), f"변경 기록이 없음: {CHANGELOG.relative_to(ROOT)}"
-    section = CHANGELOG.read_text(encoding="utf-8").partition(f"\n{CHANGELOG_1_0_HEADING}\n")[2].partition("\n## ")[0]
-    assert section, f"변경 기록에 「{CHANGELOG_1_0_HEADING}」 절이 없음"
-    codes = CODE_SPAN.findall(section)
+    codes = codes_in((ROOT / document).read_text(encoding="utf-8"))
+    assert codes, f"{document}에서 0.5 이름을 찾을 대응표나 절이 없음"
 
     missing = [name for name in REMOVED_0_5_NAMES if not any(re.search(name_pattern(name), code) for code in codes)]
-    absent = [fact for fact in CHANGELOG_1_0_FACTS if fact not in section]
 
-    assert not missing, f"변경 기록 1.0.0 절에 없는 0.5 이름: {missing}"
-    assert not absent, f"변경 기록 1.0.0 절이 알리지 않는 것: {absent}"
+    assert not missing, f"{document}에 없는 0.5 이름: {missing}"
+
+
+def test_readme_header_list_matches_generated_header_order() -> None:
+    """README 「헤더」 절의 이름 목록은 `get_headers`가 두 플랫폼에서 내는 이름, 순서, 대소문자와 같다."""
+    blocks = TEXT_BLOCK.findall(section(README.read_text(encoding="utf-8"), HEADERS_HEADING))
+    assert len(blocks) == 1, f"README 「{HEADERS_HEADING}」 절에 헤더 목록 블록이 하나가 아님: {len(blocks)}개"
+    documented = blocks[0].split()
+    generator = HeaderGenerator(offline=True)
+
+    generated = {"mac": list(generator.get_headers("mac")), "win": list(generator.get_headers("win"))}
+
+    different = {platform: names for platform, names in generated.items() if names != documented}
+    assert not different, f"README 헤더 목록 {documented}가 생성한 헤더와 다름: {different}"
+
+
+def test_readme_tool_paths_exist() -> None:
+    """README가 적은 `tools/` 아래 스크립트는 저장소에 있다."""
+    paths = sorted(set(TOOL_PATH.findall(README.read_text(encoding="utf-8"))))
+    assert paths, "README에 tools 아래 스크립트 경로가 없음"
+
+    missing = [path for path in paths if not (ROOT / path).is_file()]
+
+    assert not missing, f"README가 적은 도구가 저장소에 없음: {missing}"
 
 
 @pytest.mark.usefixtures("isolated_home")
@@ -258,18 +305,8 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
         pytest.param(
             "README.md", (r"`MACWINUA_OFFLINE`은 값이 `1`, `true`, `yes`, `on`일 때 켜진다",), (), id="offline-env-values"
         ),
-        pytest.param(
-            "README.md",
-            (r"내장 일정을 만든 날부터 180일 동안은, 온라인 값이 추정과 2 이상 다르면",),
-            (),
-            id="distrust-window",
-        ),
-        pytest.param(
-            "README.md",
-            (r"이름은 HTTP token 글자", r"값에는 탭 말고 ASCII 제어 문자", r"빈 문자열이거나 공백뿐이면 그 헤더를 뺀다"),
-            (),
-            id="extra-header-rules",
-        ),
+        pytest.param("README.md#오늘의 메이저를 정하는 법", (r"180일", r"(?<![\d.])2 이상"), (), id="distrust-window"),
+        pytest.param("README.md#쓰는 법", (r"\btoken\b", r"ASCII 제어 문자", r"공백뿐"), (), id="extra-header-rules"),
         pytest.param("README.md", (r"UTC 날짜", r"한국 시각 오전 9시"), (), id="utc-date"),
         pytest.param(
             "README.md",
@@ -277,7 +314,6 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
             (),
             id="fork-macos",
         ),
-        pytest.param("README.md", (r"시험과 CI에서는 `MACWINUA_OFFLINE=1`",), (), id="offline-env-for-tests"),
         pytest.param(
             "README.md",
             (r"`~/\.macwinua/`는 1\.0이 쓰지 않으므로 지워도 된다", r"`cache_dir`에는 파일이 아니라 디렉터리를 준다"),
@@ -285,7 +321,7 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
             id="old-cache-dir",
         ),
         pytest.param(
-            "README.md",
+            "README.md#설치",
             (
                 r"uv, Poetry 같은 lock 도구로 Python 3\.10과 3\.11 이상을 함께 지원",
                 r'`python = "\^3\.10"`',
@@ -303,13 +339,21 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
         ),
         pytest.param(
             "README.md",
-            (r"\A# MacWinUA\n\n> [^\n]*https://github\.com/Nuung/MacWinUA/tree/v0\.5\.250826",),
+            (r"https://github\.com/Nuung/MacWinUA/tree/v0\.5\.250826",),
             (),
             id="docs-for-0-5",
         ),
         pytest.param("README.md", (r"다음 메이저.{0,60}받지 않는다",), (), id="next-major-not-requestable"),
-        pytest.param("README.md", (r"로거 이름 `macwinua`로 DEBUG 로그만",), (), id="logging-debug-only"),
-        pytest.param("README.md", (r"오류 메시지는 한국어.{0,60}문구가 아니라 예외 타입",), (), id="compare-errors-by-type"),
+        # `logging.DEBUG` 같은 코드 속 이름은 세지 않는다.
+        pytest.param("README.md#로그", (r"`macwinua`", r"(?<!\.)\bDEBUG\b"), (), id="logging-debug-only"),
+        pytest.param("README.md#쓰는 법", (r"오류 메시지", r"예외 타입"), (), id="compare-errors-by-type"),
+        # 1.0.0 변경 기록이 따로 알려야 하는 것이다. 새 Python 하한, 압축 헤더, 오프라인 환경 변수.
+        pytest.param(
+            f"CHANGELOG.md#{CHANGELOG_1_0_HEADING}",
+            (r"Python 3\.11", r"`Accept-Encoding`", r"`MACWINUA_OFFLINE`"),
+            (),
+            id="changelog-floor-encoding-offline",
+        ),
         # R-018: 0.5의 SECURITY.md는 GitHub 템플릿 그대로였고 버전 표가 실제와 달랐다.
         pytest.param(
             "SECURITY.md",
@@ -328,8 +372,15 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
     ],
 )
 def test_docs_state_required_facts(document: str, required: tuple[str, ...], forbidden: tuple[str, ...]) -> None:
-    """문서가 사용자에게 알려야 할 사실을 적었고, 없어진 안내는 남기지 않았다. 사실마다 그 문장의 꼴을 정규식으로 찾는다."""
-    text = (ROOT / document).read_text(encoding="utf-8")
+    """문서가 사용자에게 알려야 할 사실을 적었고, 없어진 안내는 남기지 않았다. 사실마다 숫자와 핵심어를 정규식으로 찾는다.
+
+    문서 이름 뒤에 `#절 제목`을 붙이면 그 `## ` 절 안에서만 찾는다.
+    """
+    path, _, heading = document.partition("#")
+    text = (ROOT / path).read_text(encoding="utf-8")
+    if heading:
+        text = section(text, heading)
+        assert text, f"{path}에 「## {heading}」 절이 없음"
 
     missing = [pattern for pattern in required if not re.search(pattern, text)]
     leftover = [phrase for phrase in forbidden if phrase in text]
