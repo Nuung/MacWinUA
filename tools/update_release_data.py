@@ -9,6 +9,7 @@
 
 import argparse
 import datetime
+import http.client
 import itertools
 import json
 import pathlib
@@ -88,9 +89,9 @@ def load_payload(from_file: pathlib.Path | None) -> dict[str, Any]:
 
 
 def main() -> int:
-    """명령줄 인자를 읽어 일정 모듈을 다시 쓰고 담은 범위를 알린다.
+    """명령줄 인자를 읽어 일정 모듈을 다시 쓰고 담은 범위와 견준 두 메이저를 알린다.
 
-    일정이 잘못됐거나 그 일정의 추정이 API의 다수 메이저와 크게 다르면 쓰지 않고 실패로 끝낸다.
+    일정이 잘못됐거나, API에 닿지 못했거나, 그 일정의 추정이 API의 다수 메이저와 크게 다르면 쓰지 않고 실패로 끝낸다.
     """
     parser = argparse.ArgumentParser(description="Chromium Dash의 Chrome 출시 일정으로 패키지에 넣을 일정 모듈을 만든다.")
     parser.add_argument("--from-file", type=pathlib.Path, help="Dash에서 받는 대신 읽을 JSON 파일")
@@ -104,13 +105,18 @@ def main() -> int:
         return 1
     today = _today()
     estimate = _chrome.ReleaseSchedule(tuple(schedule), today).current_major(today)
-    live = _chrome.dominant_major(_adapters.fetch_serving_releases())
+    try:
+        live = _chrome.dominant_major(_adapters.fetch_serving_releases())
+    except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
+        print(f"Version History API에서 배포 중인 release를 받지 못해 다시 쓰지 않음: {error!r}", file=sys.stderr)
+        return 1
     gap_violation = estimate_gap_violation(estimate, live, today)
     if gap_violation is not None:
         print(f"새 일정의 추정을 믿을 수 없어 다시 쓰지 않음: {gap_violation}", file=sys.stderr)
         return 1
     OUTPUT.write_text(render_module(schedule, generated_on=today), encoding="utf-8")
     print(f"다시 씀: {OUTPUT} ({schedule[0][0]}부터 {schedule[-1][0]}까지 {len(schedule)}개)")
+    print(f"견준 값: {today}의 추정 메이저 {estimate}, API의 다수 메이저 {live}")
     return 0
 
 

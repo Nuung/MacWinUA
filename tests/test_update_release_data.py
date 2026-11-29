@@ -4,11 +4,12 @@ import datetime
 import itertools
 import json
 import pathlib
+import socket
 import sys
 
 import pytest
 
-from macwinua import _release_schedule
+from macwinua import _adapters, _release_schedule
 from tests._support import DASH_FIXTURE, HANGUL, CannedResponse, FakeVersionHistoryApi
 from tools import update_release_data
 
@@ -156,15 +157,65 @@ def test_update_release_data_exit_code_by_estimate_gap(
         f"API의 배포 중 메이저가 {live_majors}이고 추정이 158일 때 종료 코드가 다름: {actual_exit_code}"
     )
     written = output.read_text(encoding="utf-8")
-    error = capsys.readouterr().err
+    report, error = capsys.readouterr()
     if exit_code == 0:
         assert "GENERATED_ON = datetime.date(2026, 11, 29)" in written, (
             f"차이가 1 이내인데 출력 모듈을 다시 쓰지 않음:\n{written}"
         )
         assert error == "", f"차이가 1 이내인데 stderr에 출력이 있음: {error!r}"
+        assert "추정 메이저 158" in report and f"API의 다수 메이저 {live_majors[0]}" in report, (
+            f"견준 두 값(추정 158, API {live_majors[0]})을 알리지 않음: {report!r}"
+        )
     else:
         assert written == "# 앞서 만든 내용\n", f"추정을 믿을 수 없는데 출력 모듈을 다시 씀:\n{written}"
         assert HANGUL.search(error) and "158" in error, f"멈춘 까닭과 추정값을 stderr에 한국어로 알리지 않음: {error!r}"
+
+
+def closed_loopback_url() -> str:
+    """루프백에서 아무도 듣지 않는 포트의 주소를 돌려준다. 빈 포트를 잠깐 잡았다가 놓아서 얻는다."""
+    with socket.socket() as placeholder:
+        placeholder.bind(("127.0.0.1", 0))
+        port = placeholder.getsockname()[1]
+    return f"http://127.0.0.1:{port}"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        # 응답 대신 주소를 아무도 듣지 않는 포트로 돌려, 연결 자체가 거부되게 한다.
+        pytest.param(None, id="connection-refused"),
+        pytest.param(CannedResponse(b'{"error": {"code": 500, "status": "INTERNAL"}}', status=500), id="http-500"),
+        pytest.param(CannedResponse(b"<html></html>"), id="not-json"),
+    ],
+)
+def test_update_release_data_fails_when_api_is_unreachable(
+    response: CannedResponse | None,
+    fake_api: FakeVersionHistoryApi,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Version History API에 닿지 못하거나 응답을 읽을 수 없으면, traceback 없이 실패로 끝나고 출력 모듈을 건드리지 않는다.
+
+    견줄 값을 얻지 못한 까닭은 stderr에 한국어로 알린다.
+    """
+    if response is None:
+        monkeypatch.setattr(_adapters, "API_BASE_URL", closed_loopback_url())
+    else:
+        fake_api.responses = [response]
+    output = tmp_path / "_release_schedule.py"
+    output.write_text("# 앞서 만든 내용\n", encoding="utf-8")
+    monkeypatch.setattr(update_release_data, "OUTPUT", output)
+    monkeypatch.setattr(update_release_data, "_today", lambda: datetime.date(2026, 11, 29))
+    monkeypatch.setattr(sys, "argv", ["update_release_data.py", "--from-file", str(DASH_FIXTURE)])
+
+    exit_code = update_release_data.main()
+
+    assert exit_code == 1, f"API에 닿지 못했는데 종료 코드가 1이 아님: {exit_code}"
+    kept = output.read_text(encoding="utf-8")
+    assert kept == "# 앞서 만든 내용\n", f"API 값과 견주지 못했는데 출력 모듈을 다시 씀:\n{kept}"
+    error = capsys.readouterr().err
+    assert HANGUL.search(error) and "API" in error, f"API에 닿지 못한 까닭을 stderr에 한국어로 알리지 않음: {error!r}"
 
 
 def test_embedded_schedule_is_sorted_and_contiguous() -> None:
