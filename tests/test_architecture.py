@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from tests._support import HANGUL, ROOT
+from tests._support import HANGUL, ROOT, load_pyproject, pyproject_value
 
 SOURCE_DIRS = ("macwinua", "tests", "tools", "examples")
 # 도구에게 하는 말이라 사람이 읽는 글이 아닌 주석의 머리말.
@@ -102,15 +102,18 @@ def imported_modules(tree: ast.Module) -> set[str]:
 
 
 def test_r021_comments_and_docstrings_are_korean() -> None:
-    """R-021: 주석과 docstring에 영어 낱말이 있으면 한글도 함께 있어야 한다."""
+    """R-021: 주석과 docstring, 패키지 설명에 영어 낱말이 있으면 한글도 함께 있어야 한다. 패키지 설명은 PyPI에 요약으로 보인다."""
     violations: list[str] = []
     for path in checked_files():
         source = path.read_text(encoding="utf-8")
         for line, text in [*comments(source), *docstrings(source)]:
             if ENGLISH_WORD.search(text) and not HANGUL.search(text):
                 violations.append(f"{path.relative_to(ROOT)}:{line}: {text.strip().splitlines()[0]}")
+    description = pyproject_value(load_pyproject(), "project", "description")
+    if ENGLISH_WORD.search(description) and not HANGUL.search(description):
+        violations.append(f"pyproject.toml의 description: {description}")
 
-    assert not violations, "한글 없이 영어로만 쓴 주석이나 docstring:\n" + "\n".join(violations)
+    assert not violations, "한글 없이 영어로만 쓴 주석, docstring, 패키지 설명:\n" + "\n".join(violations)
 
 
 @pytest.mark.parametrize(
