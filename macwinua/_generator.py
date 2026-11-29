@@ -35,7 +35,7 @@ class HeaderGenerator:
         환경 변수 `MACWINUA_OFFLINE`을 켜도 같다. 그 변수는 메이저를 정할 때마다 읽어, 만든 뒤에 켜거나 꺼도 먹는다.
         `offline`이 거짓이면 메이저가 필요할 때 Version History API에 묻고, 얻은 메이저를 `cache_ttl` 동안 다시 묻지 않고 쓴다.
         얻은 메이저는 `cache_dir`의 캐시 파일에도 적어 다른 인스턴스와 프로세스가 함께 쓴다.
-        `cache_dir`를 주지 않으면 운영체제의 사용자 캐시 디렉터리 아래 `macwinua`를 쓴다.
+        `cache_dir`를 주지 않으면 운영체제의 사용자 캐시 디렉터리 아래 `macwinua`(Windows는 `macwinua/Cache`)를 쓴다.
         `cache_ttl`이 0이면 부를 때마다 API에 묻고, 음수면 `UAError`를 낸다.
         `cache_ttl`이 `timedelta`가 아니거나 `cache_dir`가 문자열도 경로도 아니어도 `UAError`를 낸다.
         `cache_dir`가 빈 문자열이어도 `UAError`를 낸다. 상대 경로는 현재 디렉터리를 기준으로 그대로 쓴다.
