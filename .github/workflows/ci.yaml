@@ -74,3 +74,31 @@ jobs:
             echo "README coverage 배지가 실측(${total})과 다름"
             exit 1
           fi
+
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+          python-version: "3.11"
+
+      - name: 배포물 만들기
+        run: uv build --no-sources
+
+      - name: 배포물 파일 목록 확인
+        run: uv run python tools/check_dist.py dist
+
+      # 배포물마다 새 환경에 설치해, 저장소가 아니라 설치본을 적재하는지와 공개 이름, 버전, User-Agent를 본다.
+      - name: 설치본 스모크
+        run: |
+          set -euo pipefail
+          for file in dist/*.whl dist/*.tar.gz; do
+            uv run --isolated --no-project --with "${file}" python -I tools/smoke_installed.py
+          done
