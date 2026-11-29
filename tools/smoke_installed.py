@@ -44,6 +44,9 @@ def main() -> int:
         problems.append(f"공개 이름이 {PUBLIC_NAMES}가 아님: {names}, __all__ {sorted(macwinua.__all__)}")
     print(f"적재 위치: {location}")
     print(f"버전: {macwinua.__version__}")
+    # 설치본에는 늘 배포 정보가 있다. `0+unknown`은 패키지가 배포 정보를 찾지 못했을 때 내는 대체 버전이다.
+    if macwinua.__version__ == "0+unknown":
+        problems.append(f"배포 정보를 찾지 못한 대체 버전임: {macwinua.__version__}")
     for platform, pattern in USER_AGENT_PATTERNS.items():
         user_agent = macwinua.ua.user_agent(platform)
         print(f"{platform} User-Agent: {user_agent}")
