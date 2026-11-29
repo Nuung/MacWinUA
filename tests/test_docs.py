@@ -329,6 +329,13 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
             ("1.0을 고를 수 없어",),
             id="mixed-python-lock",
         ),
+        # R-065: `Accept-Encoding`을 덮어쓰는 주어가 클라이언트로 읽혔다. 덮어쓰는 것은 그 클라이언트로 보내는 사용자다.
+        pytest.param(
+            "README.md#헤더",
+            (r"requests와 httpx로 보낼 때는.{0,80}`Accept-Encoding`을 `gzip, deflate`로 덮어쓴다",),
+            (),
+            id="accept-encoding-override-by-user",
+        ),
         # R-039: 0.5는 `urllib.request.urlopen`으로 물어 깔아 둔 opener를 거쳤다. 1.0은 부를 때마다 새 opener를 만든다.
         pytest.param(
             f"CHANGELOG.md#{CHANGELOG_1_0_HEADING}",

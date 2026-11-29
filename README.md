@@ -142,7 +142,7 @@ Priority
 
 ### HTTP 클라이언트에 넘길 때
 
-- `Accept-Encoding`은 실제 Chrome 값(`gzip, deflate, br, zstd`)이다. requests와 httpx는 br, zstd를 풀 패키지가 없으면 응답을 풀지 못하므로 `Accept-Encoding`을 `gzip, deflate`로 덮어쓴다. br과 zstd까지 그대로 보내려면 클라이언트에 맞는 디코더를 설치한다.
+- `Accept-Encoding`은 실제 Chrome 값(`gzip, deflate, br, zstd`)이다. requests와 httpx로 보낼 때는, 두 클라이언트가 br과 zstd를 풀 패키지 없이는 응답을 풀지 못하므로 `Accept-Encoding`을 `gzip, deflate`로 덮어쓴다. br과 zstd까지 그대로 보내려면 클라이언트에 맞는 디코더를 설치한다.
   - br은 requests(urllib3)와 httpx 모두 `brotli`로 푼다.
   - zstd를 requests(urllib3)로 풀려면 Python 3.13 이하에서는 `urllib3[zstd]`(`backports.zstd`를 깐다)를 설치한다. Python 3.14 이상에서는 표준 라이브러리로 풀려 따로 설치하지 않는다. urllib3 2.6.2부터 2.8.0까지의 동작이다.
   - zstd를 httpx로 풀려면 Python 버전과 상관없이 `zstandard`(`httpx[zstd]`)를 설치한다.
