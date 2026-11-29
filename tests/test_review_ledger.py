@@ -160,3 +160,35 @@ def test_closed_rows_cite_existing_regression_evidence() -> None:
         violations.extend(f"{number}: {reason}" for reason in reasons if reason is not None)
 
     assert not violations, "닫힌 행의 회귀 증거 위반:\n" + "\n".join(violations)
+
+
+def test_ledger_has_no_open_items() -> None:
+    """결함 표에 상태가 「열림」인 행이 하나도 없다."""
+    _, rows = ledger_table()
+
+    open_numbers = [cells["번호"] for cells in (dict(zip(COLUMNS, row, strict=True)) for row in rows) if cells["상태"] == "열림"]
+
+    assert not open_numbers, "열려 있는 행이 있음: " + ", ".join(open_numbers)
+
+
+def test_last_change_check_found_no_new_defects() -> None:
+    """「변경분 확인」 절의 마지막 기록은 「새 결함 수」 칸이 0이다. 절에 기록이 없으면 통과한다.
+
+    기록은 그 절 표의 행이다. 판정은 마지막 행의 「새 결함 수」 칸이 「0」인지만 본다.
+    """
+    lines = LEDGER.read_text(encoding="utf-8").splitlines()
+    heading = lines.index("## 변경분 확인")
+    section: list[str] = []
+    for line in lines[heading + 1 :]:
+        if line.startswith("## "):
+            break
+        section.append(line)
+    table = [split_cells(line) for line in section if line.startswith("|")]
+    # 첫 줄은 열 이름, 둘째 줄은 Markdown 표 구분줄이라 뺀다.
+    records = table[2:]
+    if not records:
+        return
+
+    columns = table[0]
+    last = dict(zip(columns, records[-1], strict=True))
+    assert last["새 결함 수"] == "0", f"마지막 변경분 확인에서 새 결함이 나옴: {last['새 결함 수']}건"
