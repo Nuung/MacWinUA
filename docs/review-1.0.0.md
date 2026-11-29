@@ -292,7 +292,7 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 이 맥(macOS, arm64, uv 0.13.8)에서 커밋 `eb20f4f`의 작업 트리로 로컬 검증 묶음 전체를 돌렸고 모두 통과했다. 묶음에서 바꾼 곳은 둘이다.
 
 - 배포물은 저장소의 `dist/` 대신 임시 디렉터리에 만들었다(`uv build --no-sources --out-dir <임시 디렉터리>`). 저장소에는 `dist/`가 남지 않았다.
-- 묶음 안의 uv 명령은 내려받기 없이(`UV_OFFLINE=1`) 돌렸다. 다섯 버전 반복에서는 Python 3.12 이상의 개발 도구 wheel이 캐시에 없어, uv가 `uv.lock`에 적힌 해시로 받았다. Python 3.15.2도 uv가 받았다. 시험은 어느 버전에서나 네트워크 보호막 안에서 돌았다.
+- 묶음 안의 uv 명령은 `UV_OFFLINE=1`을 켜고 돌렸지만, 다섯 버전 반복에서만은 내려받기를 허용했다. Python 3.12 이상의 개발 도구 wheel(`mypy`, `coverage`, `librt`)이 캐시에 없어 uv가 `uv.lock`에 적힌 해시로 받았고, Python 3.15.2도 uv가 받았다. 시험은 어느 버전에서나 네트워크 보호막 안에서 돌았다.
 
 처음 돌렸을 때 Python 3.14에서 시험 5개가 실패하고 3개가 오류로 끝났다. 닫지 않은 `HTTPError` 응답의 `ResourceWarning`이었고, R-037로 적고 고친 뒤 처음부터 다시 돌렸다. 아래는 다시 돌린 결과다.
 
@@ -307,8 +307,8 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 - 건너뛴 하나는 스레드가 도는 프로세스의 fork 시험이다. 리눅스에서만 돈다. 제외한 셋은 실제 API와 Chromium Dash를 부르는 `live` 시험이다.
 - coverage(Python 3.11, 분기 포함): 문장 417, 분기 114, 빠진 곳 없음. README 배지의 100%와 같다.
 - `uv lock --check`, `uv sync --locked`, `ruff format --check`, `ruff check`, `mypy`(소스 35개)가 통과했다.
-- `SYSTEM_DESIGN.md` 1절이 요구사항 명세의 교체 문안과 같고, 2~4절의 SHA-256(`e7d60998d35421f659e05916c74e270e5e97702b1cc8151e7ba7e04d20b7f076`)이 바뀌지 않았다.
-- 커밋 검사: 기준 브랜치 뒤의 모든 커밋 제목이 `structural:`이나 `behavioral:`로 시작하고 한국어이며, 커밋 메시지에 가운뎃점, 줄표, 이어진 하이픈이 없다. 추적 파일과 커밋 메시지에 개인 작업 파일 이름이 없고, `macwinua`, `examples`, `tools`에 0.5의 옛 이름이 남지 않았다.
+- `SYSTEM_DESIGN.md`는 1절을 바꾼 커밋 `5c7920b` 뒤로 바뀌지 않았고, 2~4절의 SHA-256(`e7d60998d35421f659e05916c74e270e5e97702b1cc8151e7ba7e04d20b7f076`)은 이 파일을 처음 넣은 커밋 `0ef4181`과 같다.
+- 커밋 검사: 기준 브랜치 뒤의 모든 커밋 제목이 `structural:`이나 `behavioral:`로 시작하고 한국어이며, 커밋 메시지에 가운뎃점, 줄표, 이어진 하이픈이 없다. 추적 파일과 커밋 메시지에 개인 작업 파일 이름이 없고, `macwinua`, `examples`, `tools`에 0.5 공개 API를 쓰는 곳이 없다.
 - 워크플로가 쓰는 액션은 `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1`(v7.0.1)과 `astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d`(v10.4.0) 둘뿐이다.
 
 #### 배포물
