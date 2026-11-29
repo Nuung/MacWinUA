@@ -1,12 +1,16 @@
-"""여러 시험 파일이 함께 쓰는 저장소 경로, 설정 읽기 도우미, 보호막 오류, 가짜 API 서버, 공용 상수."""
+"""여러 시험 파일이 함께 쓰는 저장소 경로, 설정 읽기 도우미, 보호막, 가짜 API 서버, 공용 상수."""
 
 import dataclasses
 import http.server
+import ipaddress
 import pathlib
 import re
+import socket
 import threading
 import tomllib
 from typing import Any
+
+import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # Chromium Dash에서 2026-11-29에 받아 둔 출시 일정 응답이다.
@@ -21,10 +25,51 @@ GATE_TIMEOUT_SECONDS = 10.0
 # 라이브러리가 뒤에서 API에 묻는 조회 스레드에 붙이는 이름이다.
 FETCH_THREAD_NAME = "macwinua-fetch"
 HANGUL = re.compile(r"[가-힣]")
+# 표준 라이브러리는 프록시 변수를 대문자와 소문자 이름으로 모두 읽는다.
+PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
 
 
 class NetworkGuardError(RuntimeError):
     """시험이 루프백 밖으로 연결하거나 이름을 조회하려 할 때 보호막이 내는 오류."""
+
+
+def is_loopback_address(address: Any) -> bool:
+    """소켓 주소가 `(호스트, 포트, ...)` 꼴이고 호스트가 루프백 IP이면 참이다."""
+    if not isinstance(address, tuple):
+        return False
+    try:
+        return ipaddress.ip_address(address[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def guard_network(patch: pytest.MonkeyPatch, blocked: list[str]) -> None:
+    """오프라인 환경 변수를 켜고 프록시 변수를 지운 뒤, 루프백 밖으로 나가는 연결과 이름 조회를 막는다.
+
+    바꾼 것은 `patch`가 기억해 두었다가 되돌린다. 막은 시도는 `blocked`에 적는다.
+    """
+    patch.setenv("MACWINUA_OFFLINE", "1")
+    patch.setenv("no_proxy", "*")
+    for name in PROXY_VARIABLES:
+        patch.delenv(name, raising=False)
+    real_connect = socket.socket.connect
+
+    def guarded_connect(self: socket.socket, address: Any) -> None:
+        if not is_loopback_address(address):
+            blocked.append(f"연결 {address!r}")
+            raise NetworkGuardError(f"시험이 루프백이 아닌 주소로 연결하려 함: {address!r}")
+        real_connect(self, address)
+
+    patch.setattr(socket.socket, "connect", guarded_connect)
+    real_getaddrinfo = socket.getaddrinfo
+
+    def guarded_getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
+        if not is_loopback_address((host,)):
+            blocked.append(f"이름 조회 {host!r}")
+            raise NetworkGuardError(f"시험이 루프백이 아닌 호스트의 이름을 조회하려 함: {host!r}")
+        return real_getaddrinfo(host, *args, **kwargs)
+
+    patch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
 
 
 @dataclasses.dataclass(frozen=True)

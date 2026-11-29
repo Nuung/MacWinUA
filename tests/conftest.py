@@ -1,29 +1,13 @@
-"""모든 시험에 걸리는 보호막 고정물과 그 전용 도우미, 온라인 경로 시험이 청해 쓰는 고정물."""
+"""모든 시험에 걸리는 보호막 고정물과 온라인 경로 시험이 청해 쓰는 고정물."""
 
 import gc
-import ipaddress
 import pathlib
-import socket
 from collections.abc import Iterator
-from typing import Any
 
 import pytest
 
 from macwinua import _adapters
-from tests._support import GATE_TIMEOUT_SECONDS, FakeVersionHistoryApi, NetworkGuardError, join_fetch_threads
-
-# 표준 라이브러리는 프록시 변수를 대문자와 소문자 이름으로 모두 읽는다.
-PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
-
-
-def is_loopback_address(address: Any) -> bool:
-    """소켓 주소가 `(호스트, 포트, ...)` 꼴이고 호스트가 루프백 IP이면 참이다."""
-    if not isinstance(address, tuple):
-        return False
-    try:
-        return ipaddress.ip_address(address[0]).is_loopback
-    except ValueError:
-        return False
+from tests._support import GATE_TIMEOUT_SECONDS, FakeVersionHistoryApi, guard_network, join_fetch_threads
 
 
 @pytest.fixture(autouse=True)
@@ -38,28 +22,7 @@ def offline_guard(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
     if request.node.get_closest_marker("live") is not None:
         yield blocked
         return
-    monkeypatch.setenv("MACWINUA_OFFLINE", "1")
-    monkeypatch.setenv("no_proxy", "*")
-    for name in PROXY_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
-    real_connect = socket.socket.connect
-
-    def guarded_connect(self: socket.socket, address: Any) -> None:
-        if not is_loopback_address(address):
-            blocked.append(f"연결 {address!r}")
-            raise NetworkGuardError(f"시험이 루프백이 아닌 주소로 연결하려 함: {address!r}")
-        real_connect(self, address)
-
-    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
-    real_getaddrinfo = socket.getaddrinfo
-
-    def guarded_getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
-        if not is_loopback_address((host,)):
-            blocked.append(f"이름 조회 {host!r}")
-            raise NetworkGuardError(f"시험이 루프백이 아닌 호스트의 이름을 조회하려 함: {host!r}")
-        return real_getaddrinfo(host, *args, **kwargs)
-
-    monkeypatch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
+    guard_network(monkeypatch, blocked)
     yield blocked
     assert not blocked, f"시험이 도는 동안 보호막이 막은 시도가 있음(오류를 삼켰어도 실패로 봄): {blocked}"
 

@@ -8,13 +8,11 @@ from collections.abc import Iterator
 
 import pytest
 
-from tests._support import ROOT, NetworkGuardError
+from tests._support import PROXY_VARIABLES, ROOT, NetworkGuardError
 
 # 모듈을 읽을 때는 아직 보호막이 걸리기 전이라 원래 함수다.
 REAL_CONNECT = socket.socket.connect
 REAL_GETADDRINFO = socket.getaddrinfo
-# urllib은 대문자와 소문자 이름을 모두 읽는다.
-PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
 
 
 @pytest.fixture(scope="module", autouse=True)
