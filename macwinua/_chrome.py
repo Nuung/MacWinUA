@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Literal
 
 Platform = Literal["mac", "win"]
+PLATFORMS: tuple[Platform, ...] = ("mac", "win")
 
 
 class UAError(ValueError):
@@ -131,11 +132,10 @@ class ReleaseSchedule:
 
 def check_platform(platform: object) -> Platform:
     """요청한 플랫폼이 `mac`이나 `win`이면 그대로 돌려주고, 아니면 받는 값을 알리는 `UAError`를 낸다."""
-    known: Platform
-    for known in _PLATFORM_TOKENS:
+    for known in PLATFORMS:
         if platform == known:
             return known
-    raise UAError(f"쓸 수 없는 platform이다: {platform!r}. 쓸 수 있는 값은 {', '.join(_PLATFORM_TOKENS)}이다.")
+    raise UAError(f"쓸 수 없는 platform이다: {platform!r}. 쓸 수 있는 값은 {', '.join(PLATFORMS)}이다.")
 
 
 def allowed_majors(current: int) -> tuple[int, int, int]:
