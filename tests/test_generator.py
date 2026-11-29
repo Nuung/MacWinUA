@@ -818,6 +818,27 @@ def test_generator_rejects_negative_cache_ttl() -> None:
         assert "cache_ttl" in str(caught.value), f"어느 인자가 잘못됐는지 알리지 않음: {caught.value}"
 
 
+@pytest.mark.parametrize(
+    ("arguments", "received"),
+    [
+        pytest.param({"cache_ttl": 3600}, "3600 (int)", id="ttl-int"),
+        pytest.param({"cache_ttl": "24h"}, "'24h' (str)", id="ttl-str"),
+        pytest.param({"cache_dir": 1}, "1 (int)", id="dir-int"),
+        pytest.param({"cache_dir": b"cache"}, "b'cache' (bytes)", id="dir-bytes"),
+    ],
+)
+def test_generator_rejects_cache_arguments_of_wrong_type(arguments: dict[str, Any], received: str) -> None:
+    """캐시 유효 기간은 `timedelta`만, 캐시 디렉터리는 문자열이나 경로만 받는다. 다른 타입이면 만들 때 까닭을 알리며 거부한다."""
+    (name,) = arguments
+    for offline in (False, True):
+        with pytest.raises(_chrome.UAError) as caught:
+            _generator.HeaderGenerator(offline=offline, **arguments)
+
+        assert_korean_value_error(caught.value)
+        assert name in str(caught.value), f"어느 인자가 잘못됐는지 알리지 않음: {caught.value}"
+        assert received in str(caught.value), f"받은 값과 그 타입을 알리지 않음: {caught.value}"
+
+
 @pytest.mark.usefixtures("online")
 def test_r012_generator_first_call_does_not_wait_for_slow_api(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

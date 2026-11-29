@@ -37,11 +37,17 @@ class HeaderGenerator:
         얻은 메이저는 `cache_dir`의 캐시 파일에도 적어 다른 인스턴스와 프로세스가 함께 쓴다.
         `cache_dir`를 주지 않으면 운영체제의 사용자 캐시 디렉터리 아래 `macwinua`를 쓴다.
         `cache_ttl`이 0이면 부를 때마다 API에 묻고, 음수면 `UAError`를 낸다.
+        `cache_ttl`이 `timedelta`가 아니거나 `cache_dir`가 문자열도 경로도 아니어도 `UAError`를 낸다.
         만들 때는 어느 쪽이든 네트워크와 파일을 쓰지 않는다.
         """
+        if not isinstance(cache_ttl, datetime.timedelta):
+            raise _chrome.UAError(f"cache_ttl은 datetime.timedelta여야 한다: {cache_ttl!r} ({type(cache_ttl).__name__})")
         if cache_ttl < datetime.timedelta(0):
             raise _chrome.UAError(f"cache_ttl은 0 이상이어야 한다: {cache_ttl!r}")
-        directory = None if cache_dir is None else pathlib.Path(cache_dir)
+        try:
+            directory = None if cache_dir is None else pathlib.Path(cache_dir)
+        except TypeError:
+            raise _chrome.UAError(f"cache_dir는 문자열이나 경로여야 한다: {cache_dir!r} ({type(cache_dir).__name__})") from None
         # 메이저를 물어볼 출처를 믿을 만한 순서로 둔다. 오프라인이면 비어 있어 내장 일정만 쓴다.
         self._sources: tuple[_chrome.MajorSource, ...] = () if offline else (_adapters.LiveMajorSource(directory, cache_ttl),)
 
