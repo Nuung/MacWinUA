@@ -1,10 +1,42 @@
-"""여러 시험이 함께 쓰는 저장소 경로와 설정 읽기 도우미."""
+"""여러 시험이 함께 쓰는 보호막과 저장소 경로, 설정 읽기 도우미."""
 
+import ipaddress
 import pathlib
+import socket
 import tomllib
 from typing import Any
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+class NetworkGuardError(RuntimeError):
+    """시험이 루프백 밖으로 연결하려 할 때 보호막이 내는 오류."""
+
+
+def is_loopback_address(address: Any) -> bool:
+    """소켓 주소가 `(호스트, 포트, ...)` 꼴이고 호스트가 루프백 IP이면 참이다."""
+    if not isinstance(address, tuple):
+        return False
+    try:
+        return ipaddress.ip_address(address[0]).is_loopback
+    except ValueError:
+        return False
+
+
+@pytest.fixture(autouse=True)
+def offline_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """모든 시험을 오프라인 환경 변수를 켠 채로 돌리고, 루프백 밖으로 나가는 연결을 막는다."""
+    monkeypatch.setenv("MACWINUA_OFFLINE", "1")
+    real_connect = socket.socket.connect
+
+    def guarded_connect(self: socket.socket, address: Any) -> None:
+        if not is_loopback_address(address):
+            raise NetworkGuardError(f"시험이 루프백이 아닌 주소로 연결하려 함: {address!r}")
+        real_connect(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
 
 
 def load_pyproject() -> dict[str, Any]:
