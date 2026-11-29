@@ -163,6 +163,31 @@ def test_r056_example_survives_major_change_between_calls(monkeypatch: pytest.Mo
         pytest.fail(f"예시가 두 호출 사이에 메이저가 바뀌자 UAError로 멈춤: {error}")
 
 
+@pytest.mark.usefixtures("isolated_home")
+def test_r048_readme_example_survives_major_change_between_calls() -> None:
+    """R-048: README 예시는 블록의 첫 호출 뒤에 오늘의 메이저가 바뀌어도 `UAError`로 멈추지 않고 끝까지 돈다.
+
+    블록마다 앞에 시계를 거는 준비 코드를 붙여 이어 돌린다. 시계는 블록의 첫 호출에 2026-12-13(오늘의 메이저 158)을,
+    그 뒤에는 2026-12-14(159)를 낸다. 시계를 한 번만 걸면 첫 블록이 앞날을 써 버려 뒤 블록은 바뀐 날만 본다.
+    네트워크와 파일 사건도 없어야 한다.
+    """
+    day_before = MAJOR_CHANGE_DAY - datetime.timedelta(days=1)
+    majors = [_generator._SCHEDULE.current_major(day) for day in (day_before, MAJOR_CHANGE_DAY)]
+    assert majors == [158, 159], f"내장 일정에서 {day_before}와 {MAJOR_CHANGE_DAY}의 메이저가 158과 159가 아님: {majors}"
+    clock = (
+        "import datetime\n"
+        "from macwinua import _generator\n"
+        f"_days = iter([{day_before!r}])\n"
+        f"_generator._today = lambda: next(_days, {MAJOR_CHANGE_DAY!r})\n"
+    )
+    blocks = python_blocks(README.read_text(encoding="utf-8"))
+    assert blocks, "README에 Python 예시가 없음"
+
+    result = run_audited("\n".join(clock + block for block in blocks))
+
+    assert_ran_without_io(result)
+
+
 def test_readme_has_no_fixed_major_literal() -> None:
     """README는 Chrome 메이저를 숫자로 박아 쓰지 않는다.
 
