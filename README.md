@@ -179,11 +179,12 @@ MACWINUA_OFFLINE=1 python app.py
 
 ```python
 from datetime import timedelta
+from pathlib import Path
 
 from macwinua import HeaderGenerator
 
 offline = HeaderGenerator(offline=True)
-shared = HeaderGenerator(cache_dir="/var/tmp/my-app", cache_ttl=timedelta(hours=6))
+shared = HeaderGenerator(cache_dir=Path.home() / ".my-app" / "cache", cache_ttl=timedelta(hours=6))
 refresh = HeaderGenerator(cache_ttl=timedelta(0))
 print(offline.user_agent("mac"))
 ```
@@ -198,6 +199,7 @@ print(offline.user_agent("mac"))
 
 - `cache_dir`에는 파일이 아니라 디렉터리를 준다. 상대 경로를 주면 현재 디렉터리를 기준으로 그대로 쓴다. 빈 문자열이거나 문자열도 경로도 아니면 `UAError`다.
 - 캐시 디렉터리를 새로 만들 때는 나만 쓸 수 있게(0700) 만든다(Windows에서는 CVE-2024-4030 수정이 든 Python, 곧 3.11.10 이상의 3.11과 3.12.4 이상에서만 이 권한이 걸린다). 캐시 파일은 4 KiB까지의 일반 파일만 읽고, POSIX에서는 링크를 따라가지 않는다(Windows에는 이 막음이 없다).
+- 이미 있는 디렉터리는 그대로 쓴다. 라이브러리는 이미 있는 디렉터리의 소유자와 권한을 보지 않으므로, `/tmp`나 `/var/tmp` 아래처럼 남이 먼저 만들 수 있는 곳 말고 홈 아래 같은 나만 쓰는 곳을 준다.
 - `cache_ttl`은 `timedelta`이고 기본 24시간이다. `timedelta(0)`이면 그 인스턴스는 부를 때마다 API에 묻는다. 음수이거나 `timedelta`가 아니면 `UAError`다.
 - 0.5가 쓰던 `~/.macwinua/`는 1.0이 쓰지 않으므로 지워도 된다.
 

@@ -303,6 +303,13 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
             (),
             id="cache-location",
         ),
+        # 라이브러리는 이미 있는 캐시 디렉터리를 그대로 쓴다. 남이 먼저 만들 수 있는 공용 디렉터리를 예로 들지 않는다.
+        pytest.param(
+            "README.md#캐시",
+            (r"이미 있는 디렉터리의 소유자와 권한을 보지 않", r"나만 쓰는 곳"),
+            ('cache_dir="/tmp', 'cache_dir="/var/tmp'),
+            id="cache-dir-owned-by-user",
+        ),
         pytest.param(
             "README.md",
             (r"10분 동안 API에 다시 묻지 않", r"`cache_ttl=timedelta\(0\)`보다 앞선다"),
