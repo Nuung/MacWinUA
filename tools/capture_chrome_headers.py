@@ -5,6 +5,10 @@
 Chrome은 127.0.0.1을 신뢰하는 출처로 보므로 Client Hints와 `Sec-Fetch-*`가
 HTTPS와 같게 나온다.
 
+임시 프로필을 줘도 macOS의 Chrome은 사용자 쪽의
+`~/Library/Application Support/Google/Chrome/Crashpad/settings.dat`를 고친다.
+사용자의 프로필 폴더는 건드리지 않는다.
+
 쓰는 법:
     uv run python tools/capture_chrome_headers.py --out tests/data/ --mode headed
 """
@@ -30,6 +34,8 @@ CHROME_BINARY = CHROME_APP / "Contents" / "MacOS" / "Google Chrome"
 # 기록에는 실제 임시 경로 대신 이 표시를 남긴다.
 PROFILE_PLACEHOLDER = "<임시 프로필>"
 PAGE = b"<!doctype html><title>capture</title>"
+# Chrome이 첫 요청을 보낼 때까지 기다리는 시간(초).
+CAPTURE_TIMEOUT_SECONDS = 30.0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -45,7 +51,8 @@ class _RecordingHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         """`GET /`이면 요청을 적고, 어느 경로든 같은 쪽을 돌려준다."""
-        if self.path == "/" and isinstance(self.server, RecordingServer):
+        assert isinstance(self.server, RecordingServer), "기록 서버가 아닌 서버에 붙은 처리기"
+        if self.path == "/":
             self.server.record(CapturedRequest(self.requestline, list(self.headers.items())))
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -153,7 +160,7 @@ def stop(process: subprocess.Popen[bytes]) -> None:
         process.wait()
 
 
-def capture(mode: Mode, timeout: float = 30.0) -> dict[str, Any]:
+def capture(mode: Mode) -> dict[str, Any]:
     """임시 프로필의 Chrome으로 루프백 서버를 한 번 열어 요청을 받아 적는다."""
     with (
         RecordingServer() as server,
@@ -166,11 +173,11 @@ def capture(mode: Mode, timeout: float = 30.0) -> dict[str, Any]:
             stderr=subprocess.DEVNULL,
         )
         try:
-            request = server.wait(timeout)
+            request = server.wait(CAPTURE_TIMEOUT_SECONDS)
         finally:
             stop(process)
     if request is None:
-        raise SystemExit(f"Chrome의 요청을 {timeout:g}초 안에 받지 못함")
+        raise SystemExit(f"Chrome의 요청을 {CAPTURE_TIMEOUT_SECONDS:g}초 안에 받지 못함")
     return build_record(
         request,
         chrome_version=installed_chrome_version(),
@@ -180,12 +187,12 @@ def capture(mode: Mode, timeout: float = 30.0) -> dict[str, Any]:
     )
 
 
-def main(argv: list[str] | None = None) -> int:
+def main() -> int:
     """명령줄 인자를 읽어 캡처하고 결과 파일 경로를 알린다."""
     parser = argparse.ArgumentParser(description="실제 Chrome이 루프백 서버에 보낸 요청 헤더를 받아 적는다.")
     parser.add_argument("--out", type=pathlib.Path, required=True, help="결과 JSON을 둘 디렉터리")
     parser.add_argument("--mode", choices=["headless", "headed"], required=True, help="Chrome을 띄우는 방식")
-    options = parser.parse_args(argv)
+    options = parser.parse_args()
 
     record = capture(options.mode)
     options.out.mkdir(parents=True, exist_ok=True)

@@ -4,7 +4,7 @@
 
 ## 기준
 
-- 기준 커밋: `3762618`(0.5.250826). 「위치」 칸의 파일과 줄 번호는 이 커밋의 것이다.
+- 기준 커밋: `3762618`(0.5.250826). 발견 회차가 「초기」인 행의 「위치」 칸은 이 커밋의 파일과 줄 번호다.
 - 확인일을 따로 적지 않은 근거는 2026-11-29에 확인했다.
 
 ### 심각도
@@ -24,7 +24,7 @@
 |---|---|
 | 번호 | `R-`과 숫자 세 자리. 한번 붙인 번호는 다시 쓰지 않는다. |
 | 심각도 | 위 네 단계 가운데 하나 |
-| 위치 | 기준 커밋의 `파일:줄`. 파일이 없어서 생긴 결함은 있어야 할 자리를 적는다. |
+| 위치 | 기준 커밋의 `파일:줄`. 검토 회차에서 찾은 행은 그 회차의 기준 커밋(「검토 회차」 표)을 기준으로 한다. 파일이 없어서 생긴 결함은 있어야 할 자리를 적는다. |
 | 설명 | 무엇이 틀렸는지 |
 | 근거 | 틀렸다고 본 이유. 외부 사실은 URL을 적는다. |
 | 처리 | 닫힌 행은 「고침: 커밋. 증거: 회귀 증거」 또는 「안 고침: 이유」. 열린 행은 「예정: 붙일 회귀 증거」. |
@@ -101,6 +101,8 @@
 
 Chrome은 127.0.0.1을 신뢰하는 출처로 본다. 그래서 평문 HTTP인데도 `br`, `zstd`, Client Hints, `Sec-Fetch-*`가 나왔고, HTTPS 캡처는 따로 하지 않았다. `Accept-Language`는 시스템 언어(한국어)를 따르므로 `--accept-lang=en-US,en`으로 맞췄다. `--lang`은 이 헤더를 바꾸지 않는다.
 
+임시 `--user-data-dir`를 줘도 macOS의 Chrome은 `~/Library/Application Support/Google/Chrome/Crashpad/settings.dat`를 고친다. 캡처 도구가 사용자 쪽에서 바꾸는 파일은 이것 하나이고, 사용자의 프로필 폴더는 건드리지 않는다.
+
 ### HTTP/1.1, 창이 있는 Chrome (기준)
 
 서버가 받은 순서와 대소문자 그대로다.
@@ -137,9 +139,11 @@ HTTP/2 캡처는 NetLog의 `HTTP_TRANSACTION_HTTP2_SEND_REQUEST_HEADERS` 이벤�
 - HTTP/2에서는 요청 줄과 `Host` 대신 유사 헤더 `:method`, `:authority`, `:scheme`, `:path`가 맨 앞에 오고 `Connection`이 없다.
 - HTTP/2 캡처에는 `accept`와 `sec-fetch-site` 사이에 헤더 11개가 더 있다: `sec-ch-ua-arch`, `sec-ch-ua-platform-version`, `sec-ch-ua-model`, `sec-ch-ua-bitness`, `sec-ch-ua-wow64`, `sec-ch-ua-full-version-list`, `x-browser-channel`, `x-browser-year`, `x-browser-validation`, `x-browser-copyright`, `x-sec-ch-ua-not-a-border`. 두 캡처는 프로토콜과 접속한 호스트가 함께 다르므로, 이 11개가 어느 쪽 때문인지는 이 자료만으로 가를 수 없다. Google이 가진 호스트에 가는 요청에만 붙는 것으로 보고 라이브러리는 내지 않는다(추정).
 
+HTTP/2 자료에는 이 맥의 macOS 버전(`sec-ch-ua-platform-version`의 `"27.2.1"`)과 `x-browser-validation` 값이 받은 그대로 있다. 둘 다 UA와 macOS 버전이 같으면 누구에게나 같은 값이고 기기를 가리는 값이 아니어서 자리표시로 바꾸지 않았다. 새 프로필로 다시 캡처해 같은 값이 나오는 것을 확인했다.
+
 ### HTTP/2 캡처 명령
 
-Chrome을 띄운 뒤 8초 기다렸다가 그 프로세스에만 SIGINT를 보내고, 4초 뒤에 NetLog를 읽었다. 원본 NetLog와 임시 프로필은 헤더를 뽑은 뒤 지웠고 저장소에 넣지 않았다. 첫 명령이 Chrome을 띄우고, 그 아래 스크립트가 NetLog 파일, 호스트 이름, 받은 시각, Chrome 인자를 차례로 받아 기록을 표준 출력에 쓴다.
+Chrome을 띄운 뒤 8초 기다렸다가 그 프로세스에만 SIGINT를 보내고, 4초 뒤에 NetLog를 읽었다. 원본 NetLog와 임시 프로필은 헤더를 뽑은 뒤 지웠고 저장소에 넣지 않았다. 첫 명령이 Chrome을 띄우고, 그 아래 스크립트가 NetLog 파일, 호스트 이름, 받은 시각, Chrome 인자를 차례로 받아 기록을 표준 출력에 쓴다. 지울 이름의 `x-client-data`는 캡처 뒤에 더했다. 받은 요청에는 이 헤더가 없어서 자료는 달라지지 않는다.
 
 ```bash
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
@@ -156,7 +160,7 @@ import json
 import sys
 
 EVENT = "HTTP_TRANSACTION_HTTP2_SEND_REQUEST_HEADERS"
-SECRET_NAMES = {"cookie", "authorization", "proxy-authorization"}
+SECRET_NAMES = {"cookie", "authorization", "proxy-authorization", "x-client-data"}
 
 
 def main(net_log_path: str, authority: str, captured_at: str, *arguments: str) -> None:
@@ -249,9 +253,16 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 
 저장소 규칙을 글자 그대로 따를 수 없었던 곳과 그 이유를 적는다. 개발 도구 내부 경고를 무시하는 설정과, 결함 수정에서 API 수준 시험을 먼저 쓰지 못한 순서 예외가 여기에 온다.
 
+- 커밋 분류: 패키지나 도구의 동작을 더하거나 바꾸면 `behavioral:`이다. 자료와 문서를 더하거나 지금 코드에서 통과하는 검사만 더하면 `structural:`이다. 이 대장처럼 문서와 그 형식 시험을 처음 함께 들인 커밋은 실패하는 시험을 먼저 본 TDD 단위라서 `behavioral:`로 두었다.
+- `tools/capture_chrome_headers.py`에서 Chrome을 띄우는 부분(`capture`, `stop`, `main`)은 자동 시험이 Chrome을 띄우지 않으므로 실제 실행으로만 확인했다.
+
 ## 검토 회차
 
 독립 검토를 한 차례 돌 때마다 한 행을 더한다.
+
+- 「기준 커밋」은 그 회차의 리뷰어가 본 커밋이다.
+- 「지적 수」는 「새 결함 수」, 「중복 수」, 「결함 아님 수」의 합이다. 중복은 결함 표에 이미 있는 행과 같은 지적이다.
+- 「중단」은 「아니오」 또는 「예」다. 새 결함이 남았는데도 다음 회차를 돌지 않고 멈춘 회차에만 「예」를 적는다.
 
 | 회차 | 날짜 | 리뷰어 | 기준 커밋 | 지적 수 | 새 결함 수 | 중복 수 | 결함 아님 수 | 중단 |
 |---|---|---|---|---|---|---|---|---|

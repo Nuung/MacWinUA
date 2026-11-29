@@ -2,17 +2,20 @@
 
 import re
 
+import pytest
+
 from tests.conftest import ROOT, load_pyproject, pyproject_value
 
 LEDGER = ROOT / "docs" / "review-1.0.0.md"
 COLUMNS = ["번호", "심각도", "위치", "설명", "근거", "처리", "발견 회차", "상태"]
 SEVERITIES = {"치명", "높음", "중간", "낮음"}
 STATUSES = {"열림", "닫힘"}
+COMMIT_HASH = re.compile(r"`[0-9a-f]{7,40}`")
 
 
 def split_cells(line: str) -> list[str]:
-    """표의 한 줄을 칸으로 나눈다. 역슬래시로 막은 세로줄은 칸을 나누지 않는다."""
-    return [cell.strip() for cell in re.split(r"(?<!\\)\|", line.strip()[1:-1])]
+    """표의 한 줄을 칸으로 나눈다."""
+    return [cell.strip() for cell in line.strip()[1:-1].split("|")]
 
 
 def ledger_table() -> tuple[list[str], list[list[str]]]:
@@ -54,6 +57,15 @@ def test_ledger_rows_are_well_formed() -> None:
         if cells["상태"] not in STATUSES:
             violations.append(f"{number}: 상태가 「열림」이나 「닫힘」이 아님: {cells['상태']}")
         violations.extend(f"{number}: 「{name}」 칸이 비어 있음" for name in ("위치", "설명") if not cells[name])
+        if cells["상태"] == "닫힘" and cells["처리"].startswith("고침:"):
+            # 「고침:」과 「증거:」 사이에는 백틱으로 감싼 커밋 해시를 쉼표로 이어 적는다.
+            fixed_by = cells["처리"].removeprefix("고침:").partition("증거:")[0].strip().removesuffix(".")
+            commits = [commit.strip() for commit in fixed_by.split(",")]
+            violations.extend(
+                f"{number}: 「고침:」 값이 커밋 해시 꼴이 아님: {commit}"
+                for commit in commits
+                if COMMIT_HASH.fullmatch(commit) is None
+            )
 
     assert not violations, "결함 대장 형식 위반:\n" + "\n".join(violations)
 
@@ -86,6 +98,18 @@ def evidence_violation(evidence: str, test_names: set[str]) -> str | None:
     # 그 밖은 문서 위치로 본다. 줄 번호가 붙어 있으면 뗀다.
     path = re.sub(r":[\d,\s-]+$", "", evidence)
     return None if (ROOT / path).is_file() else f"저장소에 없는 문서 위치: {evidence}"
+
+
+@pytest.mark.parametrize(
+    ("evidence", "violation"),
+    [
+        pytest.param("ruff PLC0415", None, id="enabled-rule"),
+        pytest.param("ruff ZZZ999", "pyproject.toml에서 켜지 않은 규칙: ruff ZZZ999", id="missing-rule"),
+    ],
+)
+def test_ruff_evidence_must_name_enabled_rule(evidence: str, violation: str | None) -> None:
+    """도구 규칙 코드 증거는 pyproject.toml에서 켠 규칙이면 통과하고, 켜지 않은 규칙이면 위반이다."""
+    assert evidence_violation(evidence, set()) == violation, f"증거 「{evidence}」의 판정이 기대와 다름"
 
 
 def test_closed_rows_cite_existing_regression_evidence() -> None:
