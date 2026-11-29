@@ -345,6 +345,54 @@ def test_generator_rejects_extra_header_with_line_break(extra_headers: dict[str,
 
 
 @pytest.mark.parametrize(
+    "extra_headers",
+    [
+        pytest.param({"X-Request-Id:": "abc"}, id="name-colon"),
+        pytest.param({"X Request Id": "abc"}, id="name-space"),
+        pytest.param({"X(Request)Id": "abc"}, id="name-delimiter"),
+        pytest.param({"X-Request-Id\x0b": "abc"}, id="name-vertical-tab"),
+        pytest.param({"X-Request-Id\x0c": "abc"}, id="name-form-feed"),
+        pytest.param({"X-Request-Id\x7f": "abc"}, id="name-delete"),
+        # token은 ASCII 글자만이다. 한글도 글자와 숫자로 치는 검사로는 걸러지지 않는다.
+        pytest.param({"X-요청": "abc"}, id="name-non-ascii"),
+        pytest.param({"X-Request-Id": "abc\x0bdef"}, id="value-vertical-tab"),
+        pytest.param({"X-Request-Id": "abc\x0cdef"}, id="value-form-feed"),
+        pytest.param({"X-Request-Id": "abc\x1bdef"}, id="value-escape"),
+        pytest.param({"X-Request-Id": "abc\x7f"}, id="value-delete"),
+    ],
+)
+def test_generator_rejects_extra_header_with_non_token_name_or_control_character_in_value(
+    extra_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """추가 헤더의 이름은 HTTP가 정한 token 글자만 받고, 값에는 탭 말고 제어 문자가 없어야 한다.
+
+    이름에 콜론이나 공백이 끼면 받는 쪽이 헤더 줄을 다르게 자르고, 제어 문자는 받는 쪽마다 다르게 읽는다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    with pytest.raises(_chrome.UAError) as caught:
+        generator.get_headers("mac", extra_headers=extra_headers)
+
+    assert_korean_value_error(caught.value)
+    assert "extra_headers" in str(caught.value), f"어느 인자가 잘못됐는지 알리지 않음: {caught.value}"
+
+
+def test_generator_accepts_extra_header_with_every_token_character_and_tab_in_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    """token에 드는 글자는 문장 부호까지 모두 이름에 쓸 수 있고, 값 안의 탭과 공백은 그대로 둔다.
+
+    이름에 쓴 문장 부호 열다섯 개는 RFC 9110의 `tchar` 정의에서 옮겼다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+    name = "!#$%&'*+-.^_`|~09AZaz"
+
+    headers = generator.get_headers("mac", extra_headers={name: "a\tb c"})
+
+    assert headers.get(name) == "a\tb c", f"token 글자로 된 이름과 탭이 든 값을 그대로 내지 않음: {headers}"
+
+
+@pytest.mark.parametrize(
     ("today", "major"),
     [
         # 표본 안의 날짜다. 기대값은 그날 실제로 다수였던 메이저다(Version History API의 배포 비율 이력).
