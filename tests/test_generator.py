@@ -253,6 +253,8 @@ def test_generator_extra_header_with_empty_value_removes_it(blank: str, monkeypa
     "extra_headers",
     [
         pytest.param([("X-Request-Id", "abc")], id="not-mapping"),
+        # 비어 있어 거짓으로 읽히는 값도 매핑이 아니면 거부한다. 주지 않은 것으로 보는 값은 `None`뿐이다.
+        pytest.param([], id="empty-not-mapping"),
         pytest.param({1: "abc"}, id="non-str-name"),
         pytest.param({"X-Request-Id": 1}, id="non-str-value"),
         pytest.param({"": "abc"}, id="empty-name"),
