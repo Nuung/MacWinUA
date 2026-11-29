@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from macwinua import _release_schedule
-from tests._support import DASH_FIXTURE, HANGUL
+from tests._support import DASH_FIXTURE, HANGUL, CannedResponse, FakeVersionHistoryApi
 from tools import update_release_data
 
 # 도구가 내야 하는 모듈 글을 손으로 적었다. 서식은 ruff format이 내는 꼴이다.
@@ -53,26 +53,26 @@ def test_generated_module_is_deterministic() -> None:
     assert second == first, "같은 입력인데 두 번째로 만든 글이 다름"
 
 
+@pytest.mark.usefixtures("fake_api")
 def test_main_writes_module_from_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`--from-file`을 주면 Dash에 묻지 않고 그 파일의 일정으로 출력 모듈을 다시 쓴다."""
+    """`--from-file`을 주면 Dash에 묻지 않고 그 파일의 일정으로 출력 모듈을 다시 쓴다.
+
+    날짜는 2026-11-29로 고정한다. 가짜 API가 내는 그날의 실제 응답은 다수 메이저가 158이고 그날의 추정도 158이다.
+    """
     output = tmp_path / "_release_schedule.py"
     output.write_text("# 앞서 만든 내용\n", encoding="utf-8")
     monkeypatch.setattr(update_release_data, "OUTPUT", output)
+    monkeypatch.setattr(update_release_data, "_today", lambda: datetime.date(2026, 11, 29))
     monkeypatch.setattr(sys, "argv", ["update_release_data.py", "--from-file", str(DASH_FIXTURE)])
-    started_on = datetime.datetime.now(datetime.UTC).date()
 
     exit_code = update_release_data.main()
 
-    finished_on = datetime.datetime.now(datetime.UTC).date()
     assert exit_code == 0, f"종료 코드가 0이 아님: {exit_code}"
     lines = output.read_text(encoding="utf-8").splitlines()
-    # 만든 날짜는 도구를 돌린 UTC 날짜다. 자정을 넘기며 돌아도 되게 앞뒤 날짜를 모두 받는다.
     generated = [line for line in lines if line.startswith("GENERATED_ON")]
-    assert generated in ([f"GENERATED_ON = {started_on!r}"], [f"GENERATED_ON = {finished_on!r}"]), (
-        f"만든 날짜 줄이 도구를 돌린 날짜가 아님: {generated}"
-    )
+    assert generated == ["GENERATED_ON = datetime.date(2026, 11, 29)"], f"만든 날짜 줄이 도구를 돌린 날짜가 아님: {generated}"
     entries = [line for line in lines if line.startswith("    (")]
     assert len(entries) == 50, f"고정 자료의 마일스톤 50개를 모두 쓰지 않음: {len(entries)}개"
     assert entries[0] == "    (149, datetime.date(2026, 6, 2)),", f"첫 항목이 다름: {entries[0]}"
@@ -114,6 +114,57 @@ def test_main_refuses_to_write_invalid_schedule(
     assert kept == "# 앞서 만든 내용\n", f"잘못된 일정으로 출력 모듈을 다시 씀:\n{kept}"
     error = capsys.readouterr().err
     assert HANGUL.search(error), f"쓰지 않은 까닭을 stderr에 한국어로 알리지 않음: {error!r}"
+
+
+@pytest.mark.parametrize(
+    ("live_majors", "exit_code"),
+    [
+        pytest.param([158], 0, id="0-ok"),
+        pytest.param([157], 0, id="1-ok"),
+        pytest.param([159], 0, id="1-ahead-ok"),
+        pytest.param([156], 1, id="2-fail"),
+        pytest.param([160], 1, id="2-ahead-fail"),
+        # 배포 중인 release가 없으면 다수 메이저를 정할 수 없어 견줄 값이 없다.
+        pytest.param([], 1, id="undecided-fail"),
+    ],
+)
+def test_update_release_data_exit_code_by_estimate_gap(
+    live_majors: list[int],
+    exit_code: int,
+    fake_api: FakeVersionHistoryApi,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """새 일정으로 어림한 오늘의 메이저가 API의 다수 메이저와 1 넘게 벌어지면 실패로 끝나고 출력 모듈을 건드리지 않는다.
+
+    날짜는 2026-11-29로 고정한다. Dash 고정 자료에서 158의 stable 날짜가 11-17이고 159가 12-08이라, 손으로 센 추정은 158이다.
+    가짜 API는 한 메이저가 모든 사용자에게 배포 중이라고 답한다. 차이는 위아래 어느 쪽이든 같게 본다.
+    """
+    releases = [{"version": f"{major}.0.1.1", "fraction": 1, "fractionGroup": "1", "pinnable": False} for major in live_majors]
+    fake_api.responses = [CannedResponse(json.dumps({"releases": releases, "nextPageToken": ""}).encode())]
+    output = tmp_path / "_release_schedule.py"
+    output.write_text("# 앞서 만든 내용\n", encoding="utf-8")
+    monkeypatch.setattr(update_release_data, "OUTPUT", output)
+    monkeypatch.setattr(update_release_data, "_today", lambda: datetime.date(2026, 11, 29))
+    monkeypatch.setattr(sys, "argv", ["update_release_data.py", "--from-file", str(DASH_FIXTURE)])
+
+    actual_exit_code = update_release_data.main()
+
+    assert len(fake_api.requests) == 1, f"API에 다수 메이저를 한 번 묻지 않음: 요청 {len(fake_api.requests)}번"
+    assert actual_exit_code == exit_code, (
+        f"API의 배포 중 메이저가 {live_majors}이고 추정이 158일 때 종료 코드가 다름: {actual_exit_code}"
+    )
+    written = output.read_text(encoding="utf-8")
+    error = capsys.readouterr().err
+    if exit_code == 0:
+        assert "GENERATED_ON = datetime.date(2026, 11, 29)" in written, (
+            f"차이가 1 이내인데 출력 모듈을 다시 쓰지 않음:\n{written}"
+        )
+        assert error == "", f"차이가 1 이내인데 stderr에 출력이 있음: {error!r}"
+    else:
+        assert written == "# 앞서 만든 내용\n", f"추정을 믿을 수 없는데 출력 모듈을 다시 씀:\n{written}"
+        assert HANGUL.search(error) and "158" in error, f"멈춘 까닭과 추정값을 stderr에 한국어로 알리지 않음: {error!r}"
 
 
 def test_embedded_schedule_is_sorted_and_contiguous() -> None:

@@ -1,5 +1,7 @@
 """Chromium Dash의 Chrome 출시 일정으로 패키지에 넣을 일정 모듈을 만든다.
 
+쓰기 전에 새 일정으로 어림한 오늘의 메이저를 Version History API의 다수 메이저와 견주어, 1 넘게 벌어지면 쓰지 않고 멈춘다.
+
 쓰는 법:
     uv run python tools/update_release_data.py
     uv run python tools/update_release_data.py --from-file tests/data/chromiumdash-schedule-2026-11-29.json
@@ -14,10 +16,14 @@ import sys
 import urllib.request
 from typing import Any
 
+from macwinua import _adapters, _chrome
+
 DASH_URL = "https://chromiumdash.appspot.com/fetch_milestone_schedule?offset=-10&n=50"
 OUTPUT = pathlib.Path(__file__).resolve().parent.parent / "macwinua" / "_release_schedule.py"
 # Dash 응답을 기다리는 시간(초).
 FETCH_TIMEOUT_SECONDS = 30.0
+# 새 일정으로 어림한 오늘의 메이저와 API의 다수 메이저가 이보다 크게 벌어지면 일정을 쓰지 않는다.
+MAX_ESTIMATE_GAP = 1
 
 
 def _today() -> datetime.date:
@@ -42,6 +48,20 @@ def schedule_violations(schedule: list[tuple[int, datetime.date]]) -> list[str]:
         for (major, stable_date), (next_major, next_date) in itertools.pairwise(schedule)
         if next_major != major + 1 or next_date <= stable_date
     ]
+
+
+def estimate_gap_violation(schedule: list[tuple[int, datetime.date]], today: datetime.date) -> str | None:
+    """새 일정으로 어림한 오늘의 메이저를 Version History API의 다수 메이저와 견준다.
+
+    둘이 1 넘게 벌어지거나 API 응답으로 다수 메이저를 정할 수 없으면 사유를 돌려준다. 문제가 없으면 `None`이다.
+    """
+    estimate = _chrome.ReleaseSchedule(tuple(schedule), today).current_major(today)
+    live = _chrome.dominant_major(_adapters.fetch_serving_releases())
+    if live is None:
+        return f"API 응답으로 다수 메이저를 정하지 못해 {today}의 추정 메이저 {estimate}와 견줄 수 없음"
+    if abs(live - estimate) > MAX_ESTIMATE_GAP:
+        return f"{today}의 추정 메이저 {estimate}와 API의 다수 메이저 {live}의 차이가 {MAX_ESTIMATE_GAP}을 넘음"
+    return None
 
 
 def render_module(schedule: list[tuple[int, datetime.date]], *, generated_on: datetime.date) -> str:
@@ -71,7 +91,10 @@ def load_payload(from_file: pathlib.Path | None) -> dict[str, Any]:
 
 
 def main() -> int:
-    """명령줄 인자를 읽어 일정 모듈을 다시 쓰고 담은 범위를 알린다. 일정이 잘못됐으면 쓰지 않고 실패로 끝낸다."""
+    """명령줄 인자를 읽어 일정 모듈을 다시 쓰고 담은 범위를 알린다.
+
+    일정이 잘못됐거나 그 일정의 추정이 API의 다수 메이저와 크게 다르면 쓰지 않고 실패로 끝낸다.
+    """
     parser = argparse.ArgumentParser(description="Chromium Dash의 Chrome 출시 일정으로 패키지에 넣을 일정 모듈을 만든다.")
     parser.add_argument("--from-file", type=pathlib.Path, help="Dash에서 받는 대신 읽을 JSON 파일")
     options = parser.parse_args()
@@ -82,7 +105,12 @@ def main() -> int:
     if violations:
         print("일정이 잘못되어 다시 쓰지 않음:\n" + "\n".join(violations), file=sys.stderr)
         return 1
-    OUTPUT.write_text(render_module(schedule, generated_on=_today()), encoding="utf-8")
+    today = _today()
+    gap_violation = estimate_gap_violation(schedule, today)
+    if gap_violation is not None:
+        print(f"새 일정의 추정을 믿을 수 없어 다시 쓰지 않음: {gap_violation}", file=sys.stderr)
+        return 1
+    OUTPUT.write_text(render_module(schedule, generated_on=today), encoding="utf-8")
     print(f"다시 씀: {OUTPUT} ({schedule[0][0]}부터 {schedule[-1][0]}까지 {len(schedule)}개)")
     return 0
 
