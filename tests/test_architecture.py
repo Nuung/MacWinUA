@@ -1,6 +1,7 @@
 """코드가 지켜야 하는 규칙 가운데 린트와 타입 검사가 보지 못하는 것을 확인한다."""
 
 import ast
+import importlib.resources
 import importlib.util
 import io
 import pathlib
@@ -189,3 +190,10 @@ def test_r005_package_has_no_legacy_modules_or_data() -> None:
 
     data_files = sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / PACKAGE).rglob("*.json"))
     assert not data_files, f"패키지 안에 JSON 자료 파일이 있음: {data_files}"
+
+
+def test_r031_package_has_py_typed_marker() -> None:
+    """R-031: 패키지에 타입 표시 파일 `py.typed`가 있다. 없으면 사용자의 타입 검사기가 이 패키지의 타입 주석을 읽지 않는다."""
+    marker = importlib.resources.files(PACKAGE).joinpath("py.typed")
+
+    assert marker.is_file(), f"패키지 안에 py.typed가 없음: {marker}"
