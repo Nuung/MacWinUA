@@ -67,8 +67,6 @@ ignore = []
 quote-style = "double"
 indent-style = "space"
 line-ending = "auto"
-# ruff는 Markdown 안의 Python 코드 블록도 서식을 맞춘다. README는 전면 개정 전까지 옛 내용 그대로 둔다.
-exclude = ["README.md"]
 
 [tool.mypy]
 files = ["macwinua", "tests", "tools"]
