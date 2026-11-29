@@ -88,7 +88,7 @@ def merge_headers(base: Mapping[str, str], extra: Mapping[str, str]) -> dict[str
     """기본 헤더에 추가 헤더를 얹은 새 사전을 돌려준다. 이름은 대소문자 없이 견준다.
 
     같은 이름이 있으면 그 자리에서 추가 헤더의 이름과 값으로 바꾸고, 없으면 끝에 붙인다.
-    추가 헤더의 값이 빈 문자열이면 그 이름의 헤더를 뺀다. 값이 빈 헤더는 내지 않는다.
+    추가 헤더의 값이 빈 문자열이거나 공백뿐이면 그 이름의 헤더를 뺀다. 그런 값의 헤더는 내지 않는다.
     """
     merged = list(base.items())
     for name, value in extra.items():
@@ -97,7 +97,7 @@ def merge_headers(base: Mapping[str, str], extra: Mapping[str, str]) -> dict[str
             merged[positions[0]] = (name, value)
         else:
             merged.append((name, value))
-    return {name: value for name, value in merged if value}
+    return {name: value for name, value in merged if value.strip()}
 
 
 # 새 메이저는 stable 날짜부터 조금씩 풀려 엿새쯤 뒤에 다수가 된다. 154부터 158까지 다섯 번의 배포 비율 이력에서 쟀다.
@@ -152,3 +152,21 @@ def check_version(version: object, current: int) -> int:
     if version not in allowed:
         raise UAError(f"쓸 수 없는 version이다: {version!r}. 지금 쓸 수 있는 값은 {', '.join(map(str, allowed))}이다.")
     return version
+
+
+def check_extra_headers(extra_headers: object) -> Mapping[str, str]:
+    """요청한 추가 헤더가 이름과 값이 문자열인 매핑이면 그대로 돌려주고, 아니면 까닭을 알리는 `UAError`를 낸다.
+
+    이름은 비어 있거나 공백뿐이면 안 된다. 비어 있거나 공백뿐인 값은 그 이름의 헤더를 빼라는 뜻이라 받는다.
+    """
+    if not isinstance(extra_headers, Mapping):
+        kind = type(extra_headers).__name__
+        raise UAError(f"extra_headers는 이름과 값이 문자열인 매핑이어야 한다: {extra_headers!r} ({kind})")
+    for name, value in extra_headers.items():
+        if not isinstance(name, str):
+            raise UAError(f"extra_headers의 이름은 문자열이어야 한다: {name!r} ({type(name).__name__})")
+        if not name.strip():
+            raise UAError(f"extra_headers의 이름은 비어 있거나 공백뿐이면 안 된다: {name!r}")
+        if not isinstance(value, str):
+            raise UAError(f"extra_headers에서 {name!r}의 값은 문자열이어야 한다: {value!r} ({type(value).__name__})")
+    return extra_headers

@@ -219,12 +219,20 @@ def test_r029_generator_extra_headers_replace_case_insensitively(monkeypatch: py
     assert headers["User-Agent"] == MAC_USER_AGENT_158, f"건드리지 않은 헤더가 바뀜: {headers['User-Agent']}"
 
 
-def test_generator_extra_header_with_empty_value_removes_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    """추가 헤더의 값이 빈 문자열이면 그 이름의 헤더를 뺀다. 빈 값 헤더는 새 이름이어도 내지 않는다."""
+@pytest.mark.parametrize(
+    "blank",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("  ", id="spaces"),
+        pytest.param("\t", id="tab"),
+    ],
+)
+def test_generator_extra_header_with_empty_value_removes_it(blank: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """추가 헤더의 값이 빈 문자열이거나 공백뿐이면 그 이름의 헤더를 뺀다. 그런 값의 헤더는 새 이름이어도 내지 않는다."""
     pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
     generator = _generator.HeaderGenerator(offline=True)
 
-    headers = generator.get_headers("mac", extra_headers={"priority": "", "X-Empty": "", "sec-fetch-user": ""})
+    headers = generator.get_headers("mac", extra_headers={"priority": blank, "X-Empty": blank, "sec-fetch-user": blank})
 
     assert list(headers) == [
         "sec-ch-ua",
@@ -238,7 +246,29 @@ def test_generator_extra_header_with_empty_value_removes_it(monkeypatch: pytest.
         "Sec-Fetch-Dest",
         "Accept-Encoding",
         "Accept-Language",
-    ], f"빈 값을 준 헤더가 빠지지 않았거나 다른 헤더가 달라짐: {list(headers)}"
+    ], f"빈 값이나 공백뿐인 값을 준 헤더가 빠지지 않았거나 다른 헤더가 달라짐: {list(headers)}"
+
+
+@pytest.mark.parametrize(
+    "extra_headers",
+    [
+        pytest.param([("X-Request-Id", "abc")], id="not-mapping"),
+        pytest.param({1: "abc"}, id="non-str-name"),
+        pytest.param({"X-Request-Id": 1}, id="non-str-value"),
+        pytest.param({"": "abc"}, id="empty-name"),
+        pytest.param({" \t": "abc"}, id="blank-name"),
+    ],
+)
+def test_generator_rejects_malformed_extra_headers(extra_headers: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """추가 헤더는 이름과 값이 문자열인 매핑만 받는다. 매핑이 아니거나, 이름이나 값이 문자열이 아니거나, 이름이 비면 거부한다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    with pytest.raises(_chrome.UAError) as caught:
+        generator.get_headers("mac", extra_headers=extra_headers)
+
+    assert_korean_value_error(caught.value)
+    assert "extra_headers" in str(caught.value), f"어느 인자가 잘못됐는지 알리지 않음: {caught.value}"
 
 
 @pytest.mark.parametrize(

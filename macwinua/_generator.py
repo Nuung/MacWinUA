@@ -43,10 +43,12 @@ class HeaderGenerator:
         `platform`을 주지 않으면 mac과 win 가운데 하나를 고른다.
         `version`을 주지 않으면 오늘의 메이저를 쓴다. 현재 메이저와 그 아래 둘만 받는다.
         `extra_headers`는 이름의 대소문자를 가리지 않고 얹는다. 같은 이름은 그 자리에서 바뀌고 새 이름은 끝에 붙는다.
-        값을 빈 문자열로 주면 그 이름의 헤더를 뺀다.
+        값을 빈 문자열이나 공백뿐인 문자열로 주면 그 이름의 헤더를 뺀다.
+        매핑이 아니거나, 이름이나 값이 문자열이 아니거나, 이름이 비어 있으면 `UAError`를 낸다.
         """
         headers = _chrome.navigation_headers(self._requested_platform(platform), self._requested_major(version))
-        return _chrome.merge_headers(headers, extra_headers or {})
+        extra: Mapping[str, str] = {} if extra_headers is None else _chrome.check_extra_headers(extra_headers)
+        return _chrome.merge_headers(headers, extra)
 
     def _requested_platform(self, platform: _chrome.Platform | None) -> _chrome.Platform:
         """요청한 플랫폼을 확인해 돌려준다. 주지 않았으면 받는 플랫폼 가운데 하나를 고른다."""
