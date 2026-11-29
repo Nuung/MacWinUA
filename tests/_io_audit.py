@@ -13,6 +13,7 @@ import sys
 assert "macwinua" not in sys.modules, "감사 훅을 걸기 전에 macwinua가 이미 import되어 있음"
 
 # 네트워크로 나가거나 파일 시스템을 바꾸는 감사 사건이다. `os.replace`는 `os.rename` 사건으로 온다.
+# 파일의 권한, 시각, 길이를 바꾸는 일과 링크 만들기, 디렉터리 지우기도 파일 쓰기로 본다.
 WATCHED_EVENTS = frozenset(
     {
         "socket.connect",
@@ -23,6 +24,12 @@ WATCHED_EVENTS = frozenset(
         "os.mkdir",
         "os.rename",
         "os.remove",
+        "os.rmdir",
+        "os.chmod",
+        "os.utime",
+        "os.truncate",
+        "os.symlink",
+        "os.link",
         "tempfile.mkstemp",
     }
 )
