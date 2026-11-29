@@ -316,17 +316,18 @@ def test_reads_release_major_at_range_edges(major: int) -> None:
 
 
 class FixedLive:
-    """늘 같은 답을 내고, 물어 온 날짜를 적어 두는 온라인 조회."""
+    """늘 같은 답을 내고, 물어 온 횟수를 세는 온라인 조회."""
 
     def __init__(self, major: int | None) -> None:
         self.major = major
-        self.asked: list[datetime.date] = []
+        self.asked = 0
 
-    def __call__(self, today: datetime.date) -> int | None:
-        self.asked.append(today)
+    def __call__(self) -> int | None:
+        self.asked += 1
         return self.major
 
 
+# R-066: 온라인 조회가 쓰지 않는 날짜를 받았고, 시험이 오늘 날짜로 물었는지를 고정했다.
 def test_pick_major_uses_first_available_source() -> None:
     """온라인 조회가 답을 내면 그 메이저를 쓰고, 모른다고 하거나 조회가 없으면 출시 일정으로 어림한다."""
     # 작은 일정표에서 101은 01-22에 stable이 되어 01-28부터 다수다. 01-30의 추정은 101이다.
@@ -338,7 +339,7 @@ def test_pick_major_uses_first_available_source() -> None:
     offline = _chrome.pick_major(today, None, SMALL_SCHEDULE)
 
     assert picked == 105, f"온라인 조회가 낸 105가 아님: {picked}"
-    assert known.asked == [today], f"온라인 조회에 오늘 날짜로 한 번 묻지 않음: {known.asked}"
+    assert known.asked == 1, f"온라인 조회에 한 번 묻지 않음: {known.asked}번"
     assert estimated == 101, f"온라인 조회가 모를 때 일정의 추정 101이 아님: {estimated}"
-    assert unknown.asked == [today], f"모른다고 한 온라인 조회에 오늘 날짜로 한 번 묻지 않음: {unknown.asked}"
+    assert unknown.asked == 1, f"모른다고 한 온라인 조회에 한 번 묻지 않음: {unknown.asked}번"
     assert offline == 101, f"온라인 조회가 없을 때 일정의 추정 101이 아님: {offline}"

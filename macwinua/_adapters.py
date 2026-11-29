@@ -287,8 +287,8 @@ class LiveMajorSource:
         self._fetch: _Fetch | None = None
         _LIVE_SOURCES.add(self)
 
-    def current_major(self, today: datetime.date) -> int | None:
-        """지금 가장 많은 사용자가 받는 메이저를 돌려준다. API가 지금 상태를 알려 주므로 날짜는 쓰지 않는다.
+    def current_major(self) -> int | None:
+        """지금 가장 많은 사용자가 받는 메이저를 돌려준다.
 
         기억해 둔 메이저의 유효 기간이 남았으면 그것을 돌려주고, 아니면 파일 캐시와 API에서 새로 얻는다.
         새로 얻는 일은 뒤에서 도는 조회 스레드가 하고, 호출은 마감까지만 기다린다.

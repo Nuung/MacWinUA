@@ -20,8 +20,6 @@ from macwinua import _adapters, _chrome, _generator
 from tests._support import HANGUL, RELEASES_PATH, ROOT, CannedResponse, FakeVersionHistoryApi
 
 FIRST_PAGE_TARGET = f"{RELEASES_PATH}?filter=endtime=none&pageSize=100"
-# 온라인 출처는 API가 알려 주는 지금 상태를 쓰므로 날짜를 보지 않는다. 자리를 채우는 값이다.
-ANY_DAY = datetime.date(2026, 11, 20)
 # 캐시의 받은 시각과 견줄 「지금」으로 고정하는 순간이다.
 NOW = datetime.datetime(2026, 11, 20, 12, 0, tzinfo=datetime.UTC)
 ONE_DAY = datetime.timedelta(hours=24)
@@ -186,9 +184,9 @@ def test_r009_reads_cache_once(monkeypatch: pytest.MonkeyPatch, tmp_path: pathli
     monkeypatch.setattr(os, "open", counting_open)
     source = _adapters.LiveMajorSource(tmp_path, ONE_DAY)
 
-    first = source.current_major(ANY_DAY)
+    first = source.current_major()
     reads_in_first_call = list(reads)
-    second = source.current_major(ANY_DAY)
+    second = source.current_major()
 
     assert (first, second) == (156, 156), f"한 시간 전에 받은 캐시의 메이저 156을 쓰지 않음: {first}, {second}"
     assert reads_in_first_call == [cache_file], f"첫 호출이 캐시 파일을 한 번 읽지 않음: {reads_in_first_call}"
@@ -208,7 +206,7 @@ def test_reads_cache_file_of_exactly_four_kibibytes(
     (tmp_path / "chrome-stable-major.json").write_bytes(content)
     source = _adapters.LiveMajorSource(tmp_path, ONE_DAY)
 
-    major = source.current_major(ANY_DAY)
+    major = source.current_major()
 
     assert len(content) == 4096, f"시험 캐시 내용이 4096바이트가 아님: {len(content)}바이트"
     assert major == 156, f"꼭 4 KiB인 캐시의 메이저 156을 쓰지 않음: {major}"
@@ -227,7 +225,7 @@ def test_cache_write_failure_does_not_raise(
     caplog.set_level(logging.DEBUG, logger="macwinua")
     source = _adapters.LiveMajorSource(blocker / "cache", ONE_DAY)
 
-    major = source.current_major(ANY_DAY)
+    major = source.current_major()
 
     assert major == 158, f"캐시를 쓰지 못했을 때 API의 다수 메이저 158을 돌려주지 않음: {major}"
     assert len(fake_api.requests) == 1, f"API에 한 번 묻지 않음: 요청 {len(fake_api.requests)}번"
@@ -347,7 +345,7 @@ def test_source_skips_file_cache_when_default_cache_dir_is_unknown(
     monkeypatch.setattr(_adapters, "default_cache_dir", lambda platform: None)
     source = _adapters.LiveMajorSource(None, ONE_DAY)
 
-    major = source.current_major(ANY_DAY)
+    major = source.current_major()
 
     assert major == 158, f"파일 캐시를 쓸 수 없을 때 API의 다수 메이저 158을 돌려주지 않음: {major}"
 
@@ -364,14 +362,14 @@ def test_after_fork_hook_resets_fetch_state(fake_api: FakeVersionHistoryApi, mon
     fake_api.gate.clear()
     source = _adapters.LiveMajorSource(None, ONE_DAY)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
-    before_fork = source.current_major(ANY_DAY)
+    before_fork = source.current_major()
     fetch_in_progress = fake_api.wait_for_requests(1)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
     # 다른 스레드가 락을 쥔 순간에 fork된 자식에서는 그 락을 풀어 줄 스레드가 없다.
     inherited_lock = source._lock
     assert inherited_lock.acquire(timeout=5.0), "출처의 락을 쥐지 못함"
     answers: list[int | None] = []
-    call = threading.Thread(target=lambda: answers.append(source.current_major(ANY_DAY)), daemon=True)
+    call = threading.Thread(target=lambda: answers.append(source.current_major()), daemon=True)
     try:
         _adapters._reset_after_fork()
         call.start()

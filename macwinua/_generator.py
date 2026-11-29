@@ -53,7 +53,7 @@ class HeaderGenerator:
         if cache_dir == "":
             raise _chrome.UAError("cache_dir는 빈 문자열이면 안 된다. 기본 캐시 디렉터리를 쓰려면 주지 않거나 None을 준다.")
         # 메이저를 물어볼 온라인 조회다. 오프라인이면 없어서 내장 일정만 쓴다.
-        self._live: Callable[[datetime.date], int | None] | None = (
+        self._live: Callable[[], int | None] | None = (
             None if offline else _adapters.LiveMajorSource(directory, cache_ttl).current_major
         )
 
@@ -91,7 +91,6 @@ class HeaderGenerator:
     def _requested_platform(self, platform: _chrome.Platform | None) -> _chrome.Platform:
         """요청한 플랫폼을 확인해 돌려준다. 주지 않았으면 받는 플랫폼 가운데 하나를 고른다."""
         if platform is None:
-            # 고르는 함수도 부를 때마다 모듈 전역에서 찾는다.
             return _choose_platform(_chrome.PLATFORMS)
         return _chrome.check_platform(platform)
 

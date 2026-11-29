@@ -209,12 +209,12 @@ def dominant_major(releases: Iterable[ServingRelease]) -> int | None:
     return major if total > 0 else None
 
 
-def pick_major(today: datetime.date, live: Callable[[datetime.date], int | None] | None, schedule: ReleaseSchedule) -> int:
+def pick_major(today: datetime.date, live: Callable[[], int | None] | None, schedule: ReleaseSchedule) -> int:
     """온라인 조회를 받았으면 먼저 물어 그 답의 메이저를 돌려준다. 조회가 없거나 모른다고 하면 출시 일정으로 어림한다.
 
-    `live`는 오늘 날짜를 받아 사용자 다수가 쓰는 메이저를 알려 주고, 모르면 `None`을 돌려주는 함수다. 일정은 늘 답을 낸다.
+    `live`는 지금 사용자 다수가 쓰는 메이저를 알려 주고, 모르면 `None`을 돌려주는 함수다. 일정은 늘 답을 낸다.
     """
-    major = None if live is None else live(today)
+    major = None if live is None else live()
     return schedule.current_major(today) if major is None else major
 
 
