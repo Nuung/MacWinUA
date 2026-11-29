@@ -10,7 +10,7 @@ import sys
 import pytest
 
 from macwinua import _adapters, _release_schedule
-from tests._support import DASH_FIXTURE, HANGUL, CannedResponse, FakeVersionHistoryApi
+from tests._support import DASH_FIXTURE, HANGUL, RELEASES_PATH, SERVING_FIXTURE, CannedResponse, FakeVersionHistoryApi
 from tools import update_release_data
 
 # 도구가 내야 하는 모듈 글을 손으로 적었다. 서식은 ruff format이 내는 꼴이다.
@@ -54,6 +54,25 @@ def test_generated_module_is_deterministic() -> None:
     assert second == first, "같은 입력인데 두 번째로 만든 글이 다름"
 
 
+class DisguisedMajor(int):
+    """값은 정수이지만 글자로 바꾸면 다른 글이 나오는 메이저. 만든 모듈에 그 글이 끼면 정수 리터럴이 아니게 된다."""
+
+    def __str__(self) -> str:
+        return "__import__('os')"
+
+
+def test_generated_module_writes_majors_as_plain_integers() -> None:
+    """만든 모듈에는 메이저를 정수 리터럴로만 쓴다. 정수의 하위 타입이 글자로 다르게 바뀌어도 그 글을 옮기지 않는다."""
+    schedule: list[tuple[int, datetime.date]] = [
+        (DisguisedMajor(158), datetime.date(2026, 11, 17)),
+        (DisguisedMajor(159), datetime.date(2026, 12, 8)),
+    ]
+
+    rendered = update_release_data.render_module(schedule, generated_on=datetime.date(2026, 11, 29))
+
+    assert rendered == EXPECTED_MODULE, f"메이저를 정수 리터럴로 쓰지 않음:\n{rendered}"
+
+
 @pytest.mark.usefixtures("fake_api")
 def test_main_writes_module_from_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
@@ -91,10 +110,13 @@ def test_main_writes_module_from_file(
         pytest.param([(158, "2026-11-17"), (159, "2026-11-17")], id="same-date"),
         # 날짜는 늘지만 159가 없다.
         pytest.param([(158, "2026-11-17"), (160, "2027-01-05")], id="missing-major"),
+        pytest.param([("158", "2026-11-17"), (159, "2026-12-08")], id="mstone-is-a-string"),
+        # 불 값은 정수의 하위 타입이라 True 다음 2는 1씩 느는 것처럼 보인다.
+        pytest.param([(True, "2026-11-17"), (2, "2026-12-08")], id="mstone-is-a-bool"),
     ],
 )
 def test_main_refuses_to_write_invalid_schedule(
-    milestones: list[tuple[int, str]],
+    milestones: list[tuple[object, str]],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
@@ -169,6 +191,37 @@ def test_update_release_data_exit_code_by_estimate_gap(
     else:
         assert written == "# 앞서 만든 내용\n", f"추정을 믿을 수 없는데 출력 모듈을 다시 씀:\n{written}"
         assert HANGUL.search(error) and "158" in error, f"멈춘 까닭과 추정값을 stderr에 한국어로 알리지 않음: {error!r}"
+
+
+def test_main_refuses_dash_response_over_one_mebibyte(
+    fake_api: FakeVersionHistoryApi,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Dash 응답은 1 MiB까지만 읽는다. 넘으면 실패로 끝나고 출력 모듈을 건드리지 않으며 API에도 묻지 않는다.
+
+    Dash 주소를 가짜 API로 돌린다. 첫 응답은 받아 둔 Dash 일정 뒤에 공백을 1 MiB 붙인, 내용은 멀쩡한 본문이다.
+    """
+    fake_api.responses = [
+        CannedResponse(DASH_FIXTURE.read_bytes() + b" " * (1024 * 1024)),
+        CannedResponse(SERVING_FIXTURE.read_bytes()),
+    ]
+    monkeypatch.setattr(update_release_data, "DASH_URL", fake_api.base_url + RELEASES_PATH)
+    output = tmp_path / "_release_schedule.py"
+    output.write_text("# 앞서 만든 내용\n", encoding="utf-8")
+    monkeypatch.setattr(update_release_data, "OUTPUT", output)
+    monkeypatch.setattr(update_release_data, "_today", lambda: datetime.date(2026, 11, 29))
+    monkeypatch.setattr(sys, "argv", ["update_release_data.py"])
+
+    exit_code = update_release_data.main()
+
+    assert exit_code == 1, f"Dash 응답이 1 MiB를 넘는데 종료 코드가 1이 아님: {exit_code}"
+    kept = output.read_text(encoding="utf-8")
+    assert kept == "# 앞서 만든 내용\n", f"너무 큰 Dash 응답으로 출력 모듈을 다시 씀:\n{kept}"
+    assert len(fake_api.requests) == 1, f"Dash에서 멈추지 않고 API에도 물음: 요청 {len(fake_api.requests)}번"
+    error = capsys.readouterr().err
+    assert HANGUL.search(error) and "Dash" in error, f"멈춘 까닭을 stderr에 한국어로 알리지 않음: {error!r}"
 
 
 def closed_loopback_url() -> str:

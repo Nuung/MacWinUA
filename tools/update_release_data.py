@@ -23,6 +23,8 @@ DASH_URL = "https://chromiumdash.appspot.com/fetch_milestone_schedule?offset=-10
 OUTPUT = pathlib.Path(__file__).resolve().parent.parent / "macwinua" / "_release_schedule.py"
 # Dash 응답을 기다리는 시간(초).
 FETCH_TIMEOUT_SECONDS = 30.0
+# Dash 응답은 이 바이트 수까지만 읽고, 넘으면 쓰지 않고 멈춘다. 2026-11-29에 받은 응답은 6 KiB쯤이었다.
+MAX_DASH_RESPONSE_BYTES = 1024 * 1024
 
 
 def _today() -> datetime.date:
@@ -31,11 +33,15 @@ def _today() -> datetime.date:
 
 
 def extract_schedule(payload: dict[str, Any]) -> list[tuple[int, datetime.date]]:
-    """Dash 응답의 마일스톤마다 메이저 번호와 stable 날짜만 뽑는다."""
-    return [
-        (milestone["mstone"], datetime.datetime.fromisoformat(milestone["stable_date"]).date())
-        for milestone in payload["mstones"]
-    ]
+    """Dash 응답의 마일스톤마다 메이저 번호와 stable 날짜만 뽑는다. 메이저가 정수가 아니면 `ValueError`를 낸다."""
+    schedule: list[tuple[int, datetime.date]] = []
+    for milestone in payload["mstones"]:
+        major = milestone["mstone"]
+        # 불 값은 정수의 하위 타입이라 따로 거른다.
+        if isinstance(major, bool) or not isinstance(major, int):
+            raise ValueError(f"Dash 자료의 mstone이 정수가 아님: {major!r} ({type(major).__name__})")
+        schedule.append((major, datetime.datetime.fromisoformat(milestone["stable_date"]).date()))
+    return schedule
 
 
 def schedule_violations(schedule: list[tuple[int, datetime.date]]) -> list[str]:
@@ -71,19 +77,24 @@ def render_module(schedule: list[tuple[int, datetime.date]], *, generated_on: da
         "",
         f"GENERATED_ON = {generated_on!r}",
         "SCHEDULE: tuple[tuple[int, datetime.date], ...] = (",
-        *(f"    ({major}, {stable_date!r})," for major, stable_date in schedule),
+        # 정수의 하위 타입이 글자로 다르게 바뀌어도 만든 모듈에는 정수 리터럴만 쓴다.
+        *(f"    ({int(major)}, {stable_date!r})," for major, stable_date in schedule),
         ")",
     ]
     return "\n".join(lines) + "\n"
 
 
 def load_payload(from_file: pathlib.Path | None) -> dict[str, Any]:
-    """파일을 받으면 그 파일을 읽고, 아니면 Dash에서 일정을 받는다."""
+    """파일을 받으면 그 파일을 읽고, 아니면 Dash에서 일정을 받는다. Dash 응답이 1 MiB를 넘으면 `ValueError`를 낸다."""
     if from_file is not None:
         text = from_file.read_text(encoding="utf-8")
     else:
         with urllib.request.urlopen(DASH_URL, timeout=FETCH_TIMEOUT_SECONDS) as response:
-            text = response.read().decode("utf-8")
+            # 상한보다 한 바이트 더 읽어 보아, 그만큼 읽히면 본문이 상한을 넘은 것이다.
+            body = response.read(MAX_DASH_RESPONSE_BYTES + 1)
+        if len(body) > MAX_DASH_RESPONSE_BYTES:
+            raise ValueError(f"Dash 응답 본문이 상한 {MAX_DASH_RESPONSE_BYTES}바이트를 넘음")
+        text = body.decode("utf-8")
     payload: dict[str, Any] = json.loads(text)
     return payload
 
@@ -91,13 +102,18 @@ def load_payload(from_file: pathlib.Path | None) -> dict[str, Any]:
 def main() -> int:
     """명령줄 인자를 읽어 일정 모듈을 다시 쓰고 담은 범위와 견준 두 메이저를 알린다.
 
-    일정이 잘못됐거나, API에 닿지 못했거나, 그 일정의 추정이 API의 다수 메이저와 크게 다르면 쓰지 않고 실패로 끝낸다.
+    Dash 자료를 읽을 수 없거나, 일정이 잘못됐거나, API에 닿지 못했거나,
+    그 일정의 추정이 API의 다수 메이저와 크게 다르면 쓰지 않고 실패로 끝낸다.
     """
     parser = argparse.ArgumentParser(description="Chromium Dash의 Chrome 출시 일정으로 패키지에 넣을 일정 모듈을 만든다.")
     parser.add_argument("--from-file", type=pathlib.Path, help="Dash에서 받는 대신 읽을 JSON 파일")
     options = parser.parse_args()
 
-    schedule = extract_schedule(load_payload(options.from_file))
+    try:
+        schedule = extract_schedule(load_payload(options.from_file))
+    except ValueError as error:
+        print(f"Dash 자료를 읽을 수 없어 다시 쓰지 않음: {error}", file=sys.stderr)
+        return 1
     # 패키지는 날짜로 이분 탐색하므로, 비었거나 순서가 어긋난 일정은 쓰기 전에 막는다.
     violations = schedule_violations(schedule)
     if violations:
