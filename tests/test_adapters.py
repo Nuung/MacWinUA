@@ -5,13 +5,18 @@ import datetime
 import importlib.metadata
 import json
 import logging
+import os
 import pathlib
+import subprocess
+import sys
 import threading
+import urllib.request
+from typing import Any
 
 import pytest
 
 from macwinua import _adapters, _chrome, _generator
-from tests._support import HANGUL, RELEASES_PATH, CannedResponse, FakeVersionHistoryApi
+from tests._support import HANGUL, RELEASES_PATH, ROOT, CannedResponse, FakeVersionHistoryApi
 
 FIRST_PAGE_TARGET = f"{RELEASES_PATH}?filter=endtime=none&pageSize=100"
 # 온라인 출처는 API가 알려 주는 지금 상태를 쓰므로 날짜를 보지 않는다. 자리를 채우는 값이다.
@@ -19,6 +24,17 @@ ANY_DAY = datetime.date(2026, 11, 20)
 # 캐시의 받은 시각과 견줄 「지금」으로 고정하는 순간이다.
 NOW = datetime.datetime(2026, 11, 20, 12, 0, tzinfo=datetime.UTC)
 ONE_DAY = datetime.timedelta(hours=24)
+# 새 프로세스에서 fork 뒤 함수 등록을 가로챈 채 바깥 층을 import하고, 재설정 함수가 자식 쪽에 등록됐는지 찍는다.
+# 표준 라이브러리 모듈도 import될 때 자기 함수를 등록하므로, 받은 등록 가운데 재설정 함수를 담은 것이 있는지만 본다.
+FORK_HOOK_PROBE = """
+import os
+
+registered = []
+os.register_at_fork = lambda **hooks: registered.append(hooks)
+import macwinua._adapters as adapters
+
+print(any(hooks == {"after_in_child": adapters._reset_after_fork} for hooks in registered))
+"""
 
 
 def page(major: int, next_page_token: str) -> CannedResponse:
@@ -99,6 +115,43 @@ def test_accepts_response_body_of_exactly_one_mebibyte(fake_api: FakeVersionHist
     assert len(fake_api.responses[0].body) == 1024 * 1024, f"시험 본문이 1 MiB가 아님: {len(fake_api.responses[0].body)}바이트"
     collected = [release.major for release in releases]
     assert collected == [158], f"꼭 1 MiB인 본문의 release를 읽지 않음: {collected}"
+
+
+def test_api_request_socket_timeout_is_two_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """API 요청의 연결과 읽기는 각각 2초를 넘기면 그만둔다. 다른 시험은 이 값을 바꿔 끼우고 돌아서 여기서 따로 본다.
+
+    요청을 실제로 보내지 않게, 요청을 여는 자리를 가짜로 바꿔 받은 시간 제한만 적고 연결 실패를 낸다.
+    """
+    received: list[object] = []
+
+    def refuse_and_record(self: urllib.request.OpenerDirector, fullurl: Any, data: Any = None, timeout: Any = None) -> Any:
+        received.append(timeout)
+        raise OSError("요청을 보내지 않게 해 둠")
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", refuse_and_record)
+
+    with pytest.raises(OSError):
+        _adapters.fetch_serving_releases()
+
+    assert received == [2.0], f"API 요청의 소켓 시간 제한이 2.0초가 아님: {received}"
+
+
+def test_adapters_registers_fork_reset_on_import() -> None:
+    """바깥 층은 import될 때 fork로 생긴 자식 프로세스에서 돌 재설정 함수를 운영체제에 등록한다.
+
+    등록이 빠지면 조회 중에 fork된 자식이 풀리지 않을 락을 기다린다. 등록은 한 번 하면 되돌릴 수 없어 새 프로세스에서 본다.
+    """
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", FORK_HOOK_PROBE],
+        cwd=ROOT,
+        env=dict(os.environ),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert result.returncode == 0, f"탐침이 실패로 끝남(종료 코드 {result.returncode}):\n{result.stdout}{result.stderr}"
+    assert result.stdout.strip() == "True", f"import될 때 fork 뒤 재설정 함수를 등록하지 않음: {result.stdout!r}"
 
 
 def test_fetch_deadline_is_two_seconds() -> None:

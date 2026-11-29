@@ -109,8 +109,8 @@ _RELEASE_CADENCE = datetime.timedelta(days=14)
 # 일정을 받아 둔 날부터 이 기간 안에는 일정표가 실제 출시와 맞아 추정이 1 넘게 틀리지 않는다고 본다.
 # 일정표 끝까지로 잡으면 먼 앞날의 예상 날짜까지 믿게 되므로 받아 둔 날에서 가까운 기간으로 좁힌다.
 _SCHEDULE_TRUSTED_FOR = datetime.timedelta(days=180)
-# 그 기간에 다른 출처의 메이저가 추정과 이보다 크게 다르면 그 출처를 믿지 않는다.
-_MAX_TRUSTED_GAP = 1
+# 그 기간에 다른 출처의 메이저가 추정과 이보다 크게 다르면 그 출처를 믿지 않는다. 일정 갱신 도구도 이 기준을 쓴다.
+MAX_TRUSTED_GAP = 1
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -142,7 +142,7 @@ class ReleaseSchedule:
         받아 둔 날보다 앞선 날짜나 기간이 지난 날짜에는 일정이 맞는다고 볼 근거가 없어 다른 출처를 그대로 믿는다.
         """
         fresh = self._generated_on <= today <= self._generated_on + _SCHEDULE_TRUSTED_FOR
-        return fresh and abs(major - self.current_major(today)) > _MAX_TRUSTED_GAP
+        return fresh and abs(major - self.current_major(today)) > MAX_TRUSTED_GAP
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

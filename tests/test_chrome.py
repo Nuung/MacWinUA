@@ -281,6 +281,8 @@ def test_dominant_major_edge_cases(entries: list[dict[str, Any]], expected: int 
         pytest.param({"fraction": 1, "fractionGroup": "1", "pinnable": False}, id="version-missing"),
         pytest.param({"version": 158, "fractionGroup": "1", "pinnable": False}, id="version-not-a-string"),
         pytest.param(entry("stable.0.1.1"), id="version-without-major"),
+        # 전각 숫자도 `isdigit()`은 숫자로 읽고 `int()`도 받는다. 메이저는 ASCII 숫자만 받는다.
+        pytest.param(entry("\uff11\uff15\uff18.0.1.2"), id="version-with-fullwidth-digits"),
         pytest.param(entry("158.0.1.1", fraction="0.5"), id="fraction-is-a-string"),
         pytest.param(entry("158.0.1.1", fraction=True), id="fraction-is-a-bool"),
         pytest.param(entry("158.0.1.1", fraction=-0.5), id="fraction-below-zero"),

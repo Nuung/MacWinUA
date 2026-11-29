@@ -1038,18 +1038,29 @@ def test_generator_zero_ttl_refetches_on_success(
 def test_generator_falls_back_when_thread_cannot_start(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """조회 스레드를 띄울 수 없어도 예외를 내지 않고 일정 추정을 쓴다. 스레드를 더 만들 수 없는 프로세스에서도 헤더는 나온다."""
+    """조회 스레드를 띄울 수 없어도 예외를 내지 않고 일정 추정을 쓴다. 스레드를 더 만들 수 없는 프로세스에서도 헤더는 나온다.
+
+    띄우지 못한 조회를 기다릴 것으로 남겨 두지 않으므로, 둘째 호출도 마감까지 기다리지 않고 바로 돌아온다.
+    마감은 길게 둔 채 호출을 시험의 스레드에서 돌려, 호출이 무언가를 기다리면 상한 있는 join에서 드러나게 한다.
+    """
     pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
     caplog.set_level(logging.DEBUG, logger="macwinua")
+    real_start = threading.Thread.start
 
-    def refuse_to_start(self: threading.Thread) -> None:
-        raise RuntimeError("can't start new thread")
+    def refuse_to_start_fetch_thread(self: threading.Thread) -> None:
+        if self.name == FETCH_THREAD_NAME:
+            raise RuntimeError("can't start new thread")
+        real_start(self)
 
-    monkeypatch.setattr(threading.Thread, "start", refuse_to_start)
+    monkeypatch.setattr(threading.Thread, "start", refuse_to_start_fetch_thread)
     generator = _generator.HeaderGenerator()
+    user_agents: list[str] = []
+    calls = threading.Thread(target=lambda: user_agents.extend(generator.user_agent("mac") for _ in range(2)), daemon=True)
 
-    user_agents = [generator.user_agent("mac"), generator.user_agent("mac")]
+    calls.start()
+    calls.join(JOIN_TIMEOUT_SECONDS)
 
+    assert not calls.is_alive(), f"스레드를 띄우지 못한 뒤의 호출이 {JOIN_TIMEOUT_SECONDS}초 안에 돌아오지 않음"
     assert user_agents == [MAC_USER_AGENT_157] * 2, f"스레드를 띄울 수 없을 때 일정 추정 157을 내지 않음: {user_agents}"
     assert not fake_api.requests, f"조회 스레드가 없는데 API에 요청이 감: {len(fake_api.requests)}번"
     assert caplog.records, "스레드를 띄우지 못한 까닭을 로그로 남기지 않음"
@@ -1153,6 +1164,7 @@ def test_generator_offline_env_makes_no_request(
 
     변수는 부를 때마다 읽는다. 인스턴스를 만든 뒤에 켜도 먹고, 끄면 다시 API에 묻는다.
     다시 켜면 그사이 API에서 얻어 기억하고 캐시에 적어 둔 158이 있어도 쓰지 않고 일정 추정 157을 낸다.
+    반대로 변수를 켠 채 만든 인스턴스도, 부를 때 꺼져 있으면 API에 묻는다.
     """
     pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
     generator = _generator.HeaderGenerator(cache_dir=tmp_path)
@@ -1165,13 +1177,21 @@ def test_generator_offline_env_makes_no_request(
     online_again = generator.user_agent("mac")
     monkeypatch.setenv("MACWINUA_OFFLINE", "1")
     offline_again = generator.user_agent("mac")
+    requests_before_made_offline = len(fake_api.requests)
+    made_offline = _generator.HeaderGenerator(cache_dir=tmp_path / "made-offline")
+    monkeypatch.delenv("MACWINUA_OFFLINE")
+    online_after_made_offline = made_offline.user_agent("mac")
 
     assert offline == MAC_USER_AGENT_157, f"오프라인 변수를 켰을 때 2026-11-20의 일정 추정 157이 아님: {offline}"
     assert requests_while_offline == 0, f"오프라인 변수를 켰는데 API에 요청이 감: {requests_while_offline}번"
     assert not files_while_offline, f"오프라인 변수를 켰는데 캐시 파일이나 디렉터리가 생김: {files_while_offline}"
     assert online_again == MAC_USER_AGENT_158, f"변수를 끈 뒤에 API의 다수 메이저 158을 쓰지 않음: {online_again}"
     assert offline_again == MAC_USER_AGENT_157, f"변수를 다시 켰는데 기억해 둔 API 값을 씀: {offline_again}"
-    assert len(fake_api.requests) == 1, f"변수를 끈 동안의 한 번 말고도 API에 요청이 감: {len(fake_api.requests)}번"
+    assert requests_before_made_offline == 1, f"변수를 끈 동안의 한 번 말고도 API에 요청이 감: {requests_before_made_offline}번"
+    assert online_after_made_offline == MAC_USER_AGENT_158, (
+        f"변수를 켠 채 만든 인스턴스가 꺼진 뒤 부를 때 API의 158을 쓰지 않음: {online_after_made_offline}"
+    )
+    assert len(fake_api.requests) == 2, f"변수를 켠 채 만든 인스턴스가 꺼진 뒤 API에 한 번 묻지 않음: {len(fake_api.requests)}번"
 
 
 def test_generator_uses_current_date_at_each_call(monkeypatch: pytest.MonkeyPatch) -> None:

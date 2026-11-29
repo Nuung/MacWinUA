@@ -22,8 +22,6 @@ DASH_URL = "https://chromiumdash.appspot.com/fetch_milestone_schedule?offset=-10
 OUTPUT = pathlib.Path(__file__).resolve().parent.parent / "macwinua" / "_release_schedule.py"
 # Dash 응답을 기다리는 시간(초).
 FETCH_TIMEOUT_SECONDS = 30.0
-# 새 일정으로 어림한 오늘의 메이저와 API의 다수 메이저가 이보다 크게 벌어지면 일정을 쓰지 않는다.
-MAX_ESTIMATE_GAP = 1
 
 
 def _today() -> datetime.date:
@@ -59,8 +57,9 @@ def estimate_gap_violation(schedule: list[tuple[int, datetime.date]], today: dat
     live = _chrome.dominant_major(_adapters.fetch_serving_releases())
     if live is None:
         return f"API 응답으로 다수 메이저를 정하지 못해 {today}의 추정 메이저 {estimate}와 견줄 수 없음"
-    if abs(live - estimate) > MAX_ESTIMATE_GAP:
-        return f"{today}의 추정 메이저 {estimate}와 API의 다수 메이저 {live}의 차이가 {MAX_ESTIMATE_GAP}을 넘음"
+    # 패키지가 온라인 값을 믿지 않는 기준과 같은 기준으로 견준다.
+    if abs(live - estimate) > _chrome.MAX_TRUSTED_GAP:
+        return f"{today}의 추정 메이저 {estimate}와 API의 다수 메이저 {live}의 차이가 {_chrome.MAX_TRUSTED_GAP}을 넘음"
     return None
 
 
