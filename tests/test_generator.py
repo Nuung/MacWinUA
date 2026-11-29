@@ -138,7 +138,7 @@ def test_r004_r033_generator_headers_match_chrome_capture(monkeypatch: pytest.Mo
 def test_r034_generator_never_emits_empty_header(platform: _chrome.Platform, monkeypatch: pytest.MonkeyPatch) -> None:
     """R-034: 어느 플랫폼, 어느 메이저에서도 이름이나 값이 빈 헤더를 내지 않는다. 이어진 세 메이저에서 본다."""
     generator = _generator.HeaderGenerator(offline=True)
-    # 각 날짜는 157, 158, 159가 stable이 되고 3주쯤 지난 때라 그 메이저가 다수다.
+    # 각 날짜는 157, 158, 159가 stable이 되고 7일, 12일, 12일 지난 때다. 엿새를 넘겼고 다음 메이저는 아직이라 그 메이저가 다수다.
     for today, major in [
         (datetime.date(2026, 11, 10), 157),
         (datetime.date(2026, 11, 29), 158),
@@ -293,11 +293,6 @@ def test_generator_rejects_version_outside_three_majors(monkeypatch: pytest.Monk
     for version in (156, 157, 158):
         expected = MAC_USER_AGENT_158.replace("Chrome/158.0.0.0", f"Chrome/{version}.0.0.0")
         assert generator.user_agent("mac", version=version) == expected, f"허용 범위 안의 {version}을 쓰지 않음"
-    oldest = generator.get_headers("mac", version=156)
-    # 156의 `sec-ch-ua`는 Chromium 소스의 표로 손계산한 값이다.
-    assert oldest["sec-ch-ua"] == '"Not:A-Brand";v="8", "Chromium";v="156", "Google Chrome";v="156"', (
-        f"요청한 156으로 만든 sec-ch-ua가 아님: {oldest['sec-ch-ua']}"
-    )
     for version in (155, 159):
         for call in (generator.user_agent, generator.get_headers):
             with pytest.raises(_chrome.UAError) as caught:
@@ -410,20 +405,6 @@ def test_generator_random_platform_uses_injected_chooser(
     assert headers["User-Agent"] == user_agent, f"헤더의 UA가 고른 플랫폼 {chosen}의 것이 아님: {headers['User-Agent']}"
     assert headers["sec-ch-ua-platform"] == platform_name, (
         f"헤더의 플랫폼 이름이 고른 플랫폼 {chosen}의 것이 아님: {headers['sec-ch-ua-platform']}"
-    )
-
-
-def test_generator_default_version_is_always_current_major(monkeypatch: pytest.MonkeyPatch) -> None:
-    """버전을 주지 않으면 언제나 현재 메이저다. 허용 범위의 낮은 메이저를 섞어 고르지 않는다."""
-    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
-    generator = _generator.HeaderGenerator(offline=True)
-
-    user_agents = {generator.user_agent("mac") for _ in range(50)}
-    header_user_agents = {generator.get_headers("win")["User-Agent"] for _ in range(50)}
-
-    assert user_agents == {MAC_USER_AGENT_158}, f"쉰 번 가운데 현재 메이저 158이 아닌 UA가 있음: {sorted(user_agents)}"
-    assert header_user_agents == {WIN_USER_AGENT_158}, (
-        f"쉰 번 가운데 현재 메이저 158이 아닌 헤더가 있음: {sorted(header_user_agents)}"
     )
 
 

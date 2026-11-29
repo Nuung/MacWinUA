@@ -4,6 +4,7 @@ import datetime
 import itertools
 import json
 import pathlib
+import sys
 
 import pytest
 
@@ -59,7 +60,7 @@ def test_main_writes_module_from_file(
     output = tmp_path / "_release_schedule.py"
     output.write_text("# 앞서 만든 내용\n", encoding="utf-8")
     monkeypatch.setattr(update_release_data, "OUTPUT", output)
-    monkeypatch.setattr("sys.argv", ["update_release_data.py", "--from-file", str(DASH_FIXTURE)])
+    monkeypatch.setattr(sys, "argv", ["update_release_data.py", "--from-file", str(DASH_FIXTURE)])
     started_on = datetime.datetime.now(datetime.UTC).date()
 
     exit_code = update_release_data.main()

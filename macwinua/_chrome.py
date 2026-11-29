@@ -1,30 +1,31 @@
-"""Chrome이 보내는 값의 규칙. 네트워크, 파일, 시계를 쓰지 않는다."""
+"""Chrome이 보내는 값의 규칙과 요청 인자(플랫폼, 버전, 추가 헤더)를 받는 규칙. 네트워크, 파일, 시계를 쓰지 않는다."""
 
 import bisect
 import dataclasses
 import datetime
 from collections.abc import Mapping
-from typing import Literal
+from typing import Literal, get_args
 
 Platform = Literal["mac", "win"]
-PLATFORMS: tuple[Platform, ...] = ("mac", "win")
+PLATFORMS: tuple[Platform, ...] = get_args(Platform)
 
 
 class UAError(ValueError):
     """요청 인자가 잘못됐을 때 내는 오류."""
 
 
-# Chromium은 운영체제 버전과 상관없이 플랫폼마다 고정된 토큰을 보낸다(`GetUnifiedPlatform`).
+# 플랫폼마다 달라지는 값은 이 표 하나에 둔다. 앞은 UA의 플랫폼 토큰이고 뒤는 `sec-ch-ua-platform`에 들어가는 이름이다.
+# Chromium은 운영체제 버전과 상관없이 플랫폼마다 고정된 토큰을 보낸다(`GetUnifiedPlatform`, `GetPlatformForUAMetadata`).
 # https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/components/embedder_support/user_agent_utils.cc
-_PLATFORM_TOKENS: dict[Platform, str] = {
-    "mac": "Macintosh; Intel Mac OS X 10_15_7",
-    "win": "Windows NT 10.0; Win64; x64",
+_PLATFORM_VALUES: dict[Platform, tuple[str, str]] = {
+    "mac": ("Macintosh; Intel Mac OS X 10_15_7", '"macOS"'),
+    "win": ("Windows NT 10.0; Win64; x64", '"Windows"'),
 }
 
 
 def user_agent(platform: Platform, major: int) -> str:
     """플랫폼과 메이저에 맞는 User-Agent 값을 돌려준다. 부 버전 아래는 Chrome처럼 0으로 채운다."""
-    token = _PLATFORM_TOKENS[platform]
+    token, _ = _PLATFORM_VALUES[platform]
     return f"Mozilla/5.0 ({token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
 
 
@@ -52,8 +53,6 @@ def sec_ch_ua(major: int) -> str:
     return ", ".join(f'"{name}";v="{version}"' for name, version in ordered)
 
 
-# `sec-ch-ua-platform`에 들어가는 플랫폼 이름이다(`user_agent_utils.cc`의 `GetPlatformForUAMetadata`).
-_CLIENT_HINT_PLATFORMS: dict[Platform, str] = {"mac": '"macOS"', "win": '"Windows"'}
 # 탐색 요청의 `Accept` 값이다(`kFrameAcceptHeaderValueWithJxl`에 서명 교환 접미사를 붙인 것).
 # https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/content/common/content_constants_internal.h
 _NAVIGATION_ACCEPT = (
@@ -67,10 +66,11 @@ def navigation_headers(platform: Platform, major: int) -> dict[str, str]:
 
     이름의 대소문자는 HTTP/1.1로 보낼 때의 꼴이고, 맨 끝의 `Priority`는 HTTP/2에서만 나간다.
     """
+    _, client_hint_platform = _PLATFORM_VALUES[platform]
     return {
         "sec-ch-ua": sec_ch_ua(major),
         "sec-ch-ua-mobile": "?0",
-        "sec-ch-ua-platform": _CLIENT_HINT_PLATFORMS[platform],
+        "sec-ch-ua-platform": client_hint_platform,
         "Upgrade-Insecure-Requests": "1",
         "User-Agent": user_agent(platform, major),
         "Accept": _NAVIGATION_ACCEPT,
