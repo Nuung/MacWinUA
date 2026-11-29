@@ -6,7 +6,12 @@ import json
 import logging
 import os
 import pathlib
+import signal
+import sys
+import threading
+import time
 import types
+import urllib.request
 from collections.abc import Sequence
 from typing import Any, Self
 
@@ -15,11 +20,13 @@ import pytest
 from macwinua import _adapters, _chrome, _generator
 from tests._support import (
     DASH_FIXTURE,
+    FETCH_THREAD_NAME,
     HANGUL,
     ROOT,
     SERVING_FIXTURE,
     CannedResponse,
     FakeVersionHistoryApi,
+    join_fetch_threads,
     load_pyproject,
     pyproject_value,
 )
@@ -75,6 +82,8 @@ WRONG_TOKEN_TYPE_BODY = json.dumps(
     }
 ).encode()
 SERVING_BODY = SERVING_FIXTURE.read_bytes()
+# 시험이 띄운 스레드가 끝나기를 기다리는 상한(초)이다. 라이브러리가 멈추면 시험도 멈추지 않고 여기서 실패한다.
+JOIN_TIMEOUT_SECONDS = 5.0
 # 읽을 수 있는 응답 뒤에 공백을 1 MiB 붙여, 내용은 멀쩡하지만 크기가 상한을 넘는 본문이다.
 TOO_LARGE_BODY = SERVING_BODY + b" " * (1024 * 1024)
 # 여는 대괄호만 십만 겹 이어진 본문이다. JSON 해석기가 겹친 만큼 깊이 들어가다 `RecursionError`를 낸다.
@@ -773,6 +782,275 @@ def test_generator_rejects_negative_cache_ttl() -> None:
 
         assert_korean_value_error(caught.value)
         assert "cache_ttl" in str(caught.value), f"어느 인자가 잘못됐는지 알리지 않음: {caught.value}"
+
+
+@pytest.mark.usefixtures("online")
+def test_r012_generator_first_call_does_not_wait_for_slow_api(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """R-012: API가 늦게 답해도 호출은 마감까지만 기다리고 일정 추정으로 돌아온다. 조회는 뒤에서 계속한다.
+
+    가짜 API는 게이트가 닫혀 있어 답하지 않는다. 마감을 0으로 두어 시간을 재지 않고 본다.
+    추정값이 돌아온 때에 조회 스레드가 아직 살아 있으면, 호출이 조회가 끝나기를 기다리지 않은 것이다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
+    fake_api.gate.clear()
+    caplog.set_level(logging.DEBUG, logger="macwinua")
+
+    user_agent = _generator.HeaderGenerator().user_agent("mac")
+    still_fetching = [thread for thread in threading.enumerate() if thread.name == FETCH_THREAD_NAME and thread.is_alive()]
+
+    assert user_agent == MAC_USER_AGENT_157, f"API가 답하지 않을 때 2026-11-20의 일정 추정 157이 아님: {user_agent}"
+    assert still_fetching, "호출이 돌아온 때에 뒤에서 도는 조회 스레드가 없음"
+    explained = [message for message in caplog.messages if "마감" in message and HANGUL.search(message)]
+    assert explained, f"마감을 넘겨 추정을 쓴다는 것을 로그로 남기지 않음: {caplog.messages}"
+    loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
+    assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
+
+
+@pytest.mark.usefixtures("online")
+def test_generator_concurrent_calls_share_one_fetch(fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch) -> None:
+    """여러 스레드가 한 생성기를 함께 불러도 API 조회는 한 번만 돈다. 나머지 호출은 그 조회가 끝나기를 기다려 같은 값을 쓴다.
+
+    스레드 여덟 개를 한꺼번에 출발시키고, 조회 하나가 가짜 API에 닿아 게이트에 막힌 뒤에 게이트를 연다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    real_fetch = _adapters.fetch_serving_releases
+    fetches: list[int] = []
+
+    def counting_fetch() -> list[_chrome.ServingRelease]:
+        fetches.append(1)
+        return real_fetch()
+
+    monkeypatch.setattr(_adapters, "fetch_serving_releases", counting_fetch)
+    fake_api.gate.clear()
+    generator = _generator.HeaderGenerator()
+    barrier = threading.Barrier(8)
+    user_agents: list[str] = []
+
+    def call() -> None:
+        barrier.wait(JOIN_TIMEOUT_SECONDS)
+        user_agents.append(generator.user_agent("mac"))
+
+    callers = [threading.Thread(target=call, daemon=True) for _ in range(8)]
+    for caller in callers:
+        caller.start()
+    reached_api = fake_api.wait_for_requests(1)
+    fake_api.gate.set()
+    for caller in callers:
+        caller.join(JOIN_TIMEOUT_SECONDS)
+
+    assert reached_api, "어느 호출의 조회도 가짜 API에 닿지 않음"
+    assert not any(caller.is_alive() for caller in callers), "게이트를 열었는데 돌아오지 않은 호출이 있음"
+    assert len(fetches) == 1, f"동시에 온 호출 여덟 개가 조회 하나를 나눠 쓰지 않음: 조회 {len(fetches)}번"
+    assert user_agents == [MAC_USER_AGENT_158] * 8, f"모든 호출이 API의 다수 메이저 158을 얻지 않음: {user_agents}"
+
+
+@pytest.mark.usefixtures("online")
+def test_r011_r027_instances_do_not_block_each_other(fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch) -> None:
+    """R-011, R-027: 한 인스턴스의 호출이 API를 기다리는 동안에도 다른 인스턴스의 호출은 막히지 않고 답을 얻는다.
+
+    가짜 API는 첫 요청만 게이트로 막고 그다음 요청에는 바로 답한다. 마감이 길어 첫 인스턴스의 호출은 게이트에 묶여 있다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    fake_api.responses = [CannedResponse(SERVING_BODY), CannedResponse(SERVING_BODY, ignores_gate=True)]
+    fake_api.gate.clear()
+    waiting, free = _generator.HeaderGenerator(), _generator.HeaderGenerator()
+    user_agents: dict[str, str] = {}
+    waiting_call = threading.Thread(target=lambda: user_agents.update(waiting=waiting.user_agent("mac")), daemon=True)
+    free_call = threading.Thread(target=lambda: user_agents.update(free=free.user_agent("mac")), daemon=True)
+
+    waiting_call.start()
+    first_request_arrived = fake_api.wait_for_requests(1)
+    free_call.start()
+    free_call.join(JOIN_TIMEOUT_SECONDS)
+    answered_while_other_waits = dict(user_agents)
+    other_still_waiting = waiting_call.is_alive()
+    fake_api.gate.set()
+    waiting_call.join(JOIN_TIMEOUT_SECONDS)
+
+    assert first_request_arrived, "첫 인스턴스의 요청이 가짜 API에 닿지 않음"
+    assert answered_while_other_waits == {"free": MAC_USER_AGENT_158}, (
+        f"다른 인스턴스가 API를 기다리는 동안 둘째 인스턴스가 API 값 158을 얻지 못함: {answered_while_other_waits}"
+    )
+    assert other_still_waiting, "둘째 인스턴스가 답을 얻은 때에 첫 인스턴스의 호출이 이미 끝나 있어, 막힘을 보지 못함"
+    assert user_agents.get("waiting") == MAC_USER_AGENT_158, f"게이트를 연 뒤 첫 인스턴스가 158을 얻지 못함: {user_agents}"
+
+
+@pytest.mark.usefixtures("online")
+def test_generator_uses_late_fetch_result_without_new_request(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """마감을 넘겨 추정값을 낸 뒤에 조회가 끝나면, 다음 호출은 API에 다시 묻지 않고 늦게 온 그 값을 쓴다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
+    fake_api.gate.clear()
+    generator = _generator.HeaderGenerator()
+
+    before_answer = generator.user_agent("mac")
+    fake_api.gate.set()
+    unfinished = join_fetch_threads()
+    after_answer = generator.user_agent("mac")
+
+    assert before_answer == MAC_USER_AGENT_157, f"API가 답하기 전의 호출이 일정 추정 157을 내지 않음: {before_answer}"
+    assert not unfinished, f"게이트를 열었는데 조회 스레드가 끝나지 않음: {unfinished}"
+    assert after_answer == MAC_USER_AGENT_158, f"늦게 온 API 값 158을 다음 호출이 쓰지 않음: {after_answer}"
+    assert len(fake_api.requests) == 1, f"늦게 온 값을 두고 API에 다시 물음: 요청 {len(fake_api.requests)}번"
+
+
+@pytest.mark.usefixtures("online")
+def test_generator_suppresses_retry_for_ten_minutes(fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch) -> None:
+    """조회가 실패하면 그 뒤 10분 동안은 API에 다시 묻지 않고 일정 추정을 쓴다. 10분이 지나면 다시 묻는다.
+
+    유효 기간이 0이라 호출마다 묻게 되어 있어도 실패 뒤의 이 억제가 앞선다. 네트워크가 없는 곳에서 호출마다 기다리지 않는다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    clock = [CACHE_NOW]
+    monkeypatch.setattr(_adapters, "_now", lambda: clock[0])
+    fake_api.responses = [CannedResponse(b'{"error": {"code": 500, "status": "INTERNAL"}}', status=500)]
+    generator = _generator.HeaderGenerator(cache_ttl=datetime.timedelta(0))
+    user_agents: list[str] = []
+    counts: list[int] = []
+
+    for elapsed in (datetime.timedelta(0), datetime.timedelta(minutes=9, seconds=59), datetime.timedelta(minutes=10)):
+        clock[0] = CACHE_NOW + elapsed
+        user_agents.append(generator.user_agent("mac"))
+        unfinished = join_fetch_threads()
+        assert not unfinished, f"조회 스레드가 끝나지 않음: {unfinished}"
+        counts.append(len(fake_api.requests))
+
+    assert user_agents == [MAC_USER_AGENT_157] * 3, f"API가 실패하는 동안 일정 추정 157을 내지 않음: {user_agents}"
+    assert counts == [1, 1, 2], f"요청 수가 실패한 때 1, 9분 59초 뒤에도 1, 10분 뒤에 2가 아님: {counts}"
+
+
+@pytest.mark.usefixtures("online")
+def test_generator_zero_ttl_refetches_on_success(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """유효 기간이 0이면 조회가 성공하고 있어도 부를 때마다 API에 다시 묻는다. 방금 기억한 값도 방금 쓴 파일 캐시도 쓰지 않는다.
+
+    시계를 멈춰 두어, 얻은 바로 그 순간에도 유효 기간 0은 이미 지난 것으로 치는지 본다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    monkeypatch.setattr(_adapters, "_now", lambda: CACHE_NOW)
+    generator = _generator.HeaderGenerator(cache_dir=tmp_path, cache_ttl=datetime.timedelta(0))
+
+    user_agents = [generator.user_agent("mac") for _ in range(3)]
+
+    assert user_agents == [MAC_USER_AGENT_158] * 3, f"호출마다 API의 다수 메이저 158을 내지 않음: {user_agents}"
+    assert len(fake_api.requests) == 3, f"유효 기간이 0인데 호출 세 번에 요청이 세 번이 아님: {len(fake_api.requests)}번"
+
+
+@pytest.mark.usefixtures("online")
+def test_generator_falls_back_when_thread_cannot_start(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """조회 스레드를 띄울 수 없어도 예외를 내지 않고 일정 추정을 쓴다. 스레드를 더 만들 수 없는 프로세스에서도 헤더는 나온다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    caplog.set_level(logging.DEBUG, logger="macwinua")
+
+    def refuse_to_start(self: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, "start", refuse_to_start)
+    generator = _generator.HeaderGenerator()
+
+    user_agents = [generator.user_agent("mac"), generator.user_agent("mac")]
+
+    assert user_agents == [MAC_USER_AGENT_157] * 2, f"스레드를 띄울 수 없을 때 일정 추정 157을 내지 않음: {user_agents}"
+    assert not fake_api.requests, f"조회 스레드가 없는데 API에 요청이 감: {len(fake_api.requests)}번"
+    assert caplog.records, "스레드를 띄우지 못한 까닭을 로그로 남기지 않음"
+    loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
+    assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
+    not_korean = [record.getMessage() for record in caplog.records if not HANGUL.search(record.getMessage())]
+    assert not not_korean, f"한글이 없는 로그 메시지가 있음: {not_korean}"
+
+
+@pytest.mark.usefixtures("online")
+def test_generator_recovers_when_fetch_thread_raises_unexpected_error(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """조회 스레드에서 예상하지 못한 오류가 나도 호출은 일정 추정으로 돌아오고, 그 조회가 다음 호출을 붙잡아 두지 않는다.
+
+    연결이 네트워크 오류가 아닌 `RuntimeError`를 한 번 낸다. 억제 시간 10분이 지난 뒤의 호출은 새로 물어 API 값을 얻는다.
+    스레드 밖으로 나간 오류는 stderr에 찍히므로, 그런 오류가 없어야 하고 로그도 DEBUG뿐이어야 한다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    clock = [CACHE_NOW]
+    monkeypatch.setattr(_adapters, "_now", lambda: clock[0])
+    caplog.set_level(logging.DEBUG, logger="macwinua")
+    real_urlopen = urllib.request.urlopen
+    raised: list[str] = []
+
+    def urlopen_failing_once(*args: Any, **kwargs: Any) -> Any:
+        if not raised:
+            raised.append("연결하다 예상하지 못한 오류가 남")
+            raise RuntimeError(raised[0])
+        return real_urlopen(*args, **kwargs)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen_failing_once)
+    generator = _generator.HeaderGenerator()
+
+    during_error = generator.user_agent("mac")
+    unfinished = join_fetch_threads()
+    clock[0] = CACHE_NOW + datetime.timedelta(minutes=10)
+    after_error = generator.user_agent("mac")
+
+    assert raised, "연결이 오류를 내는 경로를 지나지 않음"
+    assert during_error == MAC_USER_AGENT_157, f"조회 스레드에서 오류가 났을 때 일정 추정 157을 내지 않음: {during_error}"
+    assert not unfinished, f"오류가 난 조회 스레드가 끝나지 않음: {unfinished}"
+    assert after_error == MAC_USER_AGENT_158, f"오류가 지나간 뒤의 호출이 새로 물어 API 값 158을 얻지 못함: {after_error}"
+    loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
+    assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="스레드가 도는 프로세스의 fork는 리눅스에서만 탈 없이 시험할 수 있음")
+@pytest.mark.filterwarnings("ignore:.*use of fork:DeprecationWarning")
+@pytest.mark.usefixtures("online")
+def test_generator_survives_fork_during_fetch(fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch) -> None:
+    """조회가 뒤에서 도는 동안 fork된 자식에서도 생성기는 멈추지 않고 답을 낸다.
+
+    부모의 조회는 게이트에 막혀 있다. 자식에는 그 조회 스레드가 없으므로, 자식의 호출은 새 조회를 띄워야 답을 얻는다.
+    가짜 API는 첫 요청만 막고 그다음 요청에는 바로 답한다. 자식은 얻은 값이 API의 158이면 0으로 끝난다.
+    macOS에서는 스레드가 도는 프로세스를 fork하면 자식이 시스템 라이브러리 안에서 죽을 수 있어 리눅스에서만 돌린다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    fake_api.responses = [CannedResponse(SERVING_BODY), CannedResponse(SERVING_BODY, ignores_gate=True)]
+    fake_api.gate.clear()
+    generator = _generator.HeaderGenerator()
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
+    before_fork = generator.user_agent("mac")
+    fetch_in_progress = fake_api.wait_for_requests(1)
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
+
+    child = os.fork()
+    if child == 0:
+        # 자식은 어떤 경우에도 시험 실행기로 돌아가지 않고 여기서 끝낸다.
+        code = 1
+        try:
+            if generator.user_agent("mac") == MAC_USER_AGENT_158:
+                code = 0
+        finally:
+            os._exit(code)
+    status = None
+    give_up_at = time.monotonic() + 30.0
+    while status is None and time.monotonic() < give_up_at:
+        finished, wait_status = os.waitpid(child, os.WNOHANG)
+        if finished == child:
+            status = wait_status
+        else:
+            time.sleep(0.05)
+    if status is None:
+        os.kill(child, signal.SIGKILL)
+        os.waitpid(child, 0)
+
+    assert before_fork == MAC_USER_AGENT_157, f"게이트에 막힌 조회가 마감 0에 답을 냄: {before_fork}"
+    assert fetch_in_progress, "부모의 조회가 가짜 API에 닿지 않아 조회 중에 fork하지 못함"
+    assert status is not None, "자식이 30초 안에 끝나지 않아 강제로 끝냄. 자식의 호출이 멈춘 것임"
+    assert os.waitstatus_to_exitcode(status) == 0, (
+        f"자식에서 생성기가 API의 158을 내지 못함: 종료 코드 {os.waitstatus_to_exitcode(status)}"
+    )
 
 
 def test_generator_uses_current_date_at_each_call(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -18,6 +18,8 @@ SERVING_FIXTURE = ROOT / "tests" / "data" / "versionhistory-win64-serving-2026-1
 RELEASES_PATH = "/v1/chrome/platforms/win64/channels/stable/versions/all/releases"
 # 가짜 API의 처리기가 게이트가 열리기를 기다리는 상한(초)이다. 시험이 게이트를 열지 않아도 멈추지 않게 한다.
 GATE_TIMEOUT_SECONDS = 10.0
+# 라이브러리가 뒤에서 API에 묻는 조회 스레드에 붙이는 이름이다.
+FETCH_THREAD_NAME = "macwinua-fetch"
 HANGUL = re.compile(r"[가-힣]")
 
 
@@ -27,11 +29,15 @@ class NetworkGuardError(RuntimeError):
 
 @dataclasses.dataclass(frozen=True)
 class CannedResponse:
-    """가짜 API가 요청 하나에 내는 응답. `declared_length`를 본문보다 길게 적으면 받는 쪽에는 응답이 도중에 끊긴 것으로 보인다."""
+    """가짜 API가 요청 하나에 내는 응답. `declared_length`를 본문보다 길게 적으면 받는 쪽에는 응답이 도중에 끊긴 것으로 보인다.
+
+    `ignores_gate`가 참이면 게이트가 닫혀 있어도 기다리지 않고 바로 낸다.
+    """
 
     body: bytes
     status: int = 200
     declared_length: int | None = None
+    ignores_gate: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -53,7 +59,7 @@ class _FakeApiHandler(http.server.BaseHTTPRequestHandler):
         assert isinstance(self.server, FakeVersionHistoryApi), "가짜 API가 아닌 서버에 붙은 처리기"
         headers = {name.lower(): value for name, value in self.headers.items()}
         response = self.server.receive(ReceivedRequest(self.path, headers))
-        if not self.server.gate.wait(GATE_TIMEOUT_SECONDS):
+        if not response.ignores_gate and not self.server.gate.wait(GATE_TIMEOUT_SECONDS):
             self.server.gate_timed_out = True
         self.send_response(response.status)
         self.send_header("Content-Type", "application/json; charset=UTF-8")
@@ -71,7 +77,7 @@ class FakeVersionHistoryApi(http.server.ThreadingHTTPServer):
 
     받은 요청을 순서대로 적어 두고, 배포 중 release 경로로 온 요청에는 `responses`를 앞에서부터 하나씩 낸다.
     하나가 남으면 그것을 되풀이한다. 처음에는 2026-11-29의 실제 응답 하나가 들어 있다. 다른 경로에는 404를 낸다.
-    `gate`를 닫아 두면 처리기가 응답을 내기 전에 멈춰 기다린다.
+    `gate`를 닫아 두면 처리기가 응답을 내기 전에 멈춰 기다린다. `ignores_gate`인 응답은 기다리지 않는다.
     """
 
     # `server_close()`가 처리기 스레드가 끝나기를 기다리게 한다. 시험이 끝난 뒤 소켓을 쥔 스레드가 남지 않는다.
@@ -85,6 +91,7 @@ class FakeVersionHistoryApi(http.server.ThreadingHTTPServer):
         self.gate.set()
         self.gate_timed_out = False
         self._lock = threading.Lock()
+        self._arrived = threading.Condition(self._lock)
         self._thread = threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         self._thread.start()
 
@@ -97,11 +104,17 @@ class FakeVersionHistoryApi(http.server.ThreadingHTTPServer):
         """요청을 적고 그 요청에 낼 응답을 돌려준다."""
         with self._lock:
             self.requests.append(request)
+            self._arrived.notify_all()
             if request.target.partition("?")[0] != RELEASES_PATH:
                 return CannedResponse(b'{"error": {"code": 404, "status": "NOT_FOUND"}}', status=404)
             if len(self.responses) > 1:
                 return self.responses.pop(0)
             return self.responses[0]
+
+    def wait_for_requests(self, count: int) -> bool:
+        """받은 요청이 `count`개가 될 때까지 기다린다. 상한 안에 차지 않으면 거짓을 돌려준다."""
+        with self._arrived:
+            return self._arrived.wait_for(lambda: len(self.requests) >= count, GATE_TIMEOUT_SECONDS)
 
     def stop(self) -> None:
         """막혀 있는 처리기를 풀고 서버를 닫는다. 처리기 스레드가 모두 끝난 뒤에 돌아온다."""
@@ -109,6 +122,14 @@ class FakeVersionHistoryApi(http.server.ThreadingHTTPServer):
         self.shutdown()
         self._thread.join()
         self.server_close()
+
+
+def join_fetch_threads() -> list[threading.Thread]:
+    """라이브러리의 조회 스레드가 모두 끝나기를 기다린다. 상한 안에 끝나지 않은 스레드를 돌려준다."""
+    threads = [thread for thread in threading.enumerate() if thread.name == FETCH_THREAD_NAME]
+    for thread in threads:
+        thread.join(GATE_TIMEOUT_SECONDS)
+    return [thread for thread in threads if thread.is_alive()]
 
 
 def load_pyproject() -> dict[str, Any]:

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from macwinua import _adapters
-from tests._support import GATE_TIMEOUT_SECONDS, FakeVersionHistoryApi, NetworkGuardError
+from tests._support import GATE_TIMEOUT_SECONDS, FakeVersionHistoryApi, NetworkGuardError, join_fetch_threads
 
 # 표준 라이브러리는 프록시 변수를 대문자와 소문자 이름으로 모두 읽는다.
 PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
@@ -56,7 +56,17 @@ def offline_guard(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
 
 
 @pytest.fixture
-def online(monkeypatch: pytest.MonkeyPatch) -> None:
+def unhurried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """라이브러리가 기다리다 그만두는 두 시간 제한을 가짜 API의 게이트 상한보다 길게 늘린다.
+
+    조회 결과를 쓰는 시험이 컴퓨터가 잠깐 느려졌다고 추정값으로 빠지지 않게 한다. 기다림의 끝은 게이트가 정한다.
+    """
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
+    monkeypatch.setattr(_adapters, "_SOCKET_TIMEOUT_SECONDS", 60.0)
+
+
+@pytest.fixture
+def online(monkeypatch: pytest.MonkeyPatch, unhurried: None) -> None:
     """보호막이 켜 둔 오프라인 환경 변수를 지운다. 온라인 경로를 타야 하는 시험이 청한다."""
     monkeypatch.delenv("MACWINUA_OFFLINE")
 
@@ -65,7 +75,8 @@ def online(monkeypatch: pytest.MonkeyPatch) -> None:
 def fake_api(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeVersionHistoryApi]:
     """루프백에 가짜 Version History API를 띄우고 라이브러리가 그쪽으로 묻게 한다.
 
-    끝나면 막혀 있는 처리기를 풀고 서버를 닫은 뒤, 닫지 않은 소켓이 있으면 경고가 나게 쓰레기 수집을 돌린다.
+    끝나면 막혀 있는 처리기를 풀고 서버를 닫은 뒤, 라이브러리가 뒤에서 돌리던 조회 스레드가 끝나기를 기다린다.
+    그다음 닫지 않은 소켓이 있으면 경고가 나게 쓰레기 수집을 돌린다. 다음 시험으로 넘어가는 조회 스레드는 없다.
     """
     api = FakeVersionHistoryApi()
     monkeypatch.setattr(_adapters, "API_BASE_URL", api.base_url)
@@ -73,5 +84,7 @@ def fake_api(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeVersionHistoryApi]
         yield api
     finally:
         api.stop()
+        unfinished = join_fetch_threads()
         gc.collect()
     assert not api.gate_timed_out, f"가짜 API의 게이트가 {GATE_TIMEOUT_SECONDS}초 안에 열리지 않아 상한으로 풀림"
+    assert not unfinished, f"서버를 닫은 뒤에도 끝나지 않은 조회 스레드가 있음: {unfinished}"

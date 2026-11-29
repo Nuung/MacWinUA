@@ -1,9 +1,11 @@
 """패키지 밖과 닿는 부분(API 조회, 로그 설정)을 확인한다. `live` 표식 시험만 실제 API를 부른다."""
 
+import dataclasses
 import datetime
 import json
 import logging
 import pathlib
+import threading
 
 import pytest
 
@@ -70,6 +72,11 @@ def test_follows_next_page_token_up_to_five_pages(
     assert collected == majors, f"물은 쪽의 release를 차례로 모으지 않음: {collected}"
 
 
+def test_fetch_deadline_is_two_seconds() -> None:
+    """메이저를 묻는 호출이 API를 기다려 주는 마감은 2초다. 다른 시험은 이 값을 바꿔 끼우고 돌아서 여기서 따로 본다."""
+    assert _adapters._FETCH_DEADLINE_SECONDS == 2.0, f"조회 마감이 2.0초가 아님: {_adapters._FETCH_DEADLINE_SECONDS}"
+
+
 def test_r009_reads_cache_once(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """R-009: 메이저를 한 번 정하는 동안 캐시 파일은 한 번만 읽는다. 읽은 값은 기억해 두어 다음 호출에서도 다시 읽지 않는다."""
     monkeypatch.setattr(_adapters, "_now", lambda: NOW)
@@ -114,6 +121,38 @@ def test_cache_write_failure_does_not_raise(
     assert explained, f"캐시를 쓰지 못한 까닭을 로그로 남기지 않음: {caplog.messages}"
     loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
     assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
+
+
+@pytest.mark.usefixtures("unhurried")
+def test_after_fork_hook_resets_fetch_state(fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch) -> None:
+    """fork 뒤 자식에서 도는 재설정 함수는 살아 있는 출처의 락을 풀린 새 락으로 바꾸고 진행 중이던 조회 표시를 지운다.
+
+    fork는 부른 스레드만 자식으로 옮긴다. 다른 스레드가 쥐고 있던 락과 진행 중 표시는 그대로 복제되어,
+    재설정이 없으면 자식의 호출이 풀리지 않을 락이나 끝나지 않을 조회를 기다린다.
+    실제로 fork하지 않고 그 상태를 만든 뒤 재설정 함수를 불러, 그 뒤의 호출이 새 조회를 띄워 답을 얻는지 본다.
+    """
+    fake_api.responses = [page(158, ""), dataclasses.replace(page(158, ""), ignores_gate=True)]
+    fake_api.gate.clear()
+    source = _adapters.LiveMajorSource(None, ONE_DAY)
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
+    before_fork = source.current_major(ANY_DAY)
+    fetch_in_progress = fake_api.wait_for_requests(1)
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
+    # 다른 스레드가 락을 쥔 순간에 fork된 자식에서는 그 락을 풀어 줄 스레드가 없다.
+    inherited_lock = source._lock
+    assert inherited_lock.acquire(timeout=5.0), "출처의 락을 쥐지 못함"
+    answers: list[int | None] = []
+    call = threading.Thread(target=lambda: answers.append(source.current_major(ANY_DAY)), daemon=True)
+    try:
+        _adapters._reset_after_fork()
+        call.start()
+        call.join(5.0)
+    finally:
+        inherited_lock.release()
+
+    assert before_fork is None, f"게이트에 막힌 조회가 마감 0에 답을 냄: {before_fork}"
+    assert fetch_in_progress, "첫 조회가 가짜 API에 닿지 않아 진행 중인 상태를 만들지 못함"
+    assert answers == [158], f"재설정 뒤의 호출이 새 조회를 띄워 API의 158을 얻지 못함: {answers}"
 
 
 @pytest.mark.live

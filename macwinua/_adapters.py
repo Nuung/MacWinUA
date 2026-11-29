@@ -1,4 +1,7 @@
-"""패키지 밖 세계와 닿는 부분. Version History API에 물어 지금 배포 중인 Chrome release를 알아 온다."""
+"""패키지 밖 세계와 닿는 부분. Version History API에 물어 지금 배포 중인 Chrome release를 알아 오고 파일 캐시에 적어 둔다.
+
+API에 묻는 일은 뒤에서 도는 스레드가 맡는다. 부르는 쪽은 정해 둔 마감까지만 기다린다.
+"""
 
 import dataclasses
 import datetime
@@ -9,8 +12,10 @@ import logging
 import os
 import pathlib
 import tempfile
+import threading
 import urllib.parse
 import urllib.request
+import weakref
 from typing import Any, Self
 
 from macwinua import _chrome
@@ -26,6 +31,12 @@ API_BASE_URL = "https://versionhistory.googleapis.com"
 _RELEASES_QUERY = "/v1/chrome/platforms/win64/channels/stable/versions/all/releases?filter=endtime=none&pageSize=100"
 # 연결과 읽기가 각각 이 시간(초)을 넘기면 그만둔다.
 _SOCKET_TIMEOUT_SECONDS = 2.0
+# 메이저를 묻는 호출이 조회를 기다려 주는 시간(초)이다. 넘기면 조회는 뒤에서 계속하고 호출은 일정 추정으로 돌아간다.
+# 연결 앞의 이름 조회에는 소켓 시간 제한이 듣지 않아, 호출 쪽이 기다리는 시간은 이 마감으로 따로 묶는다.
+_FETCH_DEADLINE_SECONDS = 2.0
+_FETCH_THREAD_NAME = "macwinua-fetch"
+# 조회가 실패하면 이 시간 동안은 API에 다시 묻지 않는다. 네트워크가 없는 곳에서 호출마다 마감까지 기다리지 않게 한다.
+_RETRY_AFTER = datetime.timedelta(minutes=10)
 # API 요청의 User-Agent에 적어, API를 운영하는 쪽이 요청을 보낸 프로그램을 찾아볼 수 있게 한다.
 _REPOSITORY_URL = "https://github.com/Nuung/MacWinUA"
 # 응답이 여러 쪽으로 나뉘어 오면 이만큼까지만 따라간다. 2026-11-29에 잰 응답은 release 8개가 한 쪽에 다 들어 있었다.
@@ -150,10 +161,19 @@ def _write_cache(path: pathlib.Path, fetched: _FetchedMajor) -> None:
         _LOGGER.debug("캐시 파일을 쓰지 못했다: %r", error)
 
 
+@dataclasses.dataclass(slots=True)
+class _Fetch:
+    """뒤에서 도는 조회 하나. 끝나면 `done`이 켜지고, 메이저를 얻었으면 `fetched`에 담긴다."""
+
+    done: threading.Event = dataclasses.field(default_factory=threading.Event)
+    fetched: _FetchedMajor | None = None
+
+
 class LiveMajorSource:
     """Version History API의 배포 비율로 오늘의 Chrome 메이저를 알려 주는 출처.
 
     얻은 메이저는 유효 기간 동안 기억해 두고 파일 캐시에도 적어, 그동안은 API에 다시 묻지 않는다.
+    락과 조회 상태는 인스턴스마다 따로 가진다. 한 인스턴스가 API를 기다려도 다른 인스턴스는 막히지 않는다.
     """
 
     def __init__(self, cache_dir: pathlib.Path | None, cache_ttl: datetime.timedelta) -> None:
@@ -163,22 +183,65 @@ class LiveMajorSource:
         """
         self._cache_file = None if cache_dir is None else cache_dir / _CACHE_FILE_NAME
         self._cache_ttl = cache_ttl
+        # 아래 상태는 호출하는 스레드와 조회 스레드가 함께 쓰므로 락을 쥐고 읽고 쓴다. 락을 쥔 채로 기다리지는 않는다.
+        self._lock = threading.Lock()
         self._memo: _FetchedMajor | None = None
+        self._fetch: _Fetch | None = None
+        # 조회가 실패한 뒤 이 시각이 되기 전에는 다시 묻지 않는다.
+        self._retry_at: datetime.datetime | None = None
+        _LIVE_SOURCES.add(self)
 
     def current_major(self, today: datetime.date) -> int | None:
         """지금 가장 많은 사용자가 받는 메이저를 돌려준다. API가 지금 상태를 알려 주므로 날짜는 쓰지 않는다.
 
         기억해 둔 메이저의 유효 기간이 남았으면 그것을 돌려주고, 아니면 파일 캐시와 API에서 새로 얻는다.
-        얻지 못하면 예외를 내지 않고 `None`을 돌려준다.
+        새로 얻는 일은 뒤에서 도는 조회 스레드가 하고, 호출은 마감까지만 기다린다.
+        마감 안에 얻지 못하면 예외를 내지 않고 `None`을 돌려준다. 조회는 뒤에서 끝까지 가고 얻은 값은 다음 호출이 쓴다.
+        조회가 실패하면 그 뒤 10분 동안은 유효 기간이 0이어도 다시 묻지 않고 `None`을 돌려준다.
         """
-        now = _now()
-        if self._memo is not None and self._memo.is_fresh(now, self._cache_ttl):
-            return self._memo.major
-        fetched = self._load(now)
-        if fetched is None:
+        with self._lock:
+            now = _now()
+            if self._memo is not None and self._memo.is_fresh(now, self._cache_ttl):
+                return self._memo.major
+            # 이미 도는 조회가 있으면 새로 띄우지 않고 그 조회를 함께 기다린다.
+            if self._fetch is None:
+                if self._retry_at is not None and now < self._retry_at:
+                    return None
+                fetch = _Fetch()
+                thread = threading.Thread(target=self._run_fetch, args=(fetch, now), name=_FETCH_THREAD_NAME, daemon=True)
+                try:
+                    thread.start()
+                except RuntimeError as error:
+                    # 스레드를 더 만들 수 없는 프로세스이거나 인터프리터가 끝나는 중이다.
+                    _LOGGER.debug("조회 스레드를 띄우지 못해 일정 추정에 맡긴다: %r", error)
+                    return None
+                self._fetch = fetch
+            fetch = self._fetch
+        if not fetch.done.wait(_FETCH_DEADLINE_SECONDS):
+            _LOGGER.debug("Version History API가 마감 %s초 안에 답하지 않아 일정 추정에 맡긴다", _FETCH_DEADLINE_SECONDS)
             return None
-        self._memo = fetched
-        return fetched.major
+        return None if fetch.fetched is None else fetch.fetched.major
+
+    def _run_fetch(self, fetch: _Fetch, now: datetime.datetime) -> None:
+        """조회 스레드가 하는 일이다. 메이저를 얻어 기억해 두고, 조회가 끝났음을 기다리는 호출에 알린다.
+
+        얻지 못했으면 한동안 다시 묻지 않게 다음에 물을 시각을 적어 둔다.
+        어떤 오류가 나도 스레드 밖으로 내보내지 않고, 진행 중 표시를 지워 다음 호출이 이 조회를 기다리지 않게 한다.
+        """
+        try:
+            fetch.fetched = self._load(now)
+        except Exception as error:
+            # 예상한 실패는 안에서 이미 걸렀다. 여기서 놓치면 스레드가 죽으면서 오류를 stderr에 찍는다.
+            _LOGGER.debug("메이저를 조회하다 예상하지 못한 오류가 났다: %r", error)
+        finally:
+            with self._lock:
+                if fetch.fetched is None:
+                    self._retry_at = _now() + _RETRY_AFTER
+                else:
+                    self._memo = fetch.fetched
+                    self._retry_at = None
+                self._fetch = None
+            fetch.done.set()
 
     def _load(self, now: datetime.datetime) -> _FetchedMajor | None:
         """유효 기간이 남은 파일 캐시가 있으면 그것을, 없으면 API에 물어 얻은 메이저를 돌려준다. 파일은 한 번만 읽는다.
@@ -204,3 +267,27 @@ class LiveMajorSource:
         if self._cache_file is not None:
             _write_cache(self._cache_file, fetched)
         return fetched
+
+    def reset_after_fork(self) -> None:
+        """fork로 생긴 자식 프로세스에서 락을 새로 만들고 진행 중 표시를 지운다. 기억해 둔 메이저는 그대로 둔다."""
+        self._lock = threading.Lock()
+        self._fetch = None
+
+
+# 살아 있는 출처들이다. 약한 참조로 들고 있어 출처가 버려지는 것을 막지 않는다.
+_LIVE_SOURCES: weakref.WeakSet[LiveMajorSource] = weakref.WeakSet()
+
+
+def _reset_after_fork() -> None:
+    """fork로 생긴 자식 프로세스에서 살아 있는 출처마다 락과 조회 상태를 다시 만든다.
+
+    fork는 부른 스레드만 자식으로 옮긴다. 조회 스레드는 자식에 없는데 그 스레드가 쥔 락과 진행 중 표시는 그대로
+    복제되어, 그대로 두면 자식의 호출이 풀리지 않을 락이나 끝나지 않을 조회를 기다리게 된다.
+    """
+    for source in list(_LIVE_SOURCES):
+        source.reset_after_fork()
+
+
+# fork가 없는 운영체제(Windows)에는 이 함수도 없다.
+if hasattr(os, "register_at_fork"):  # pragma: no branch
+    os.register_at_fork(after_in_child=_reset_after_fork)
