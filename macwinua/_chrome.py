@@ -8,6 +8,11 @@ from typing import Literal
 
 Platform = Literal["mac", "win"]
 
+
+class UAError(ValueError):
+    """요청 인자가 잘못됐을 때 내는 오류."""
+
+
 # Chromium은 운영체제 버전과 상관없이 플랫폼마다 고정된 토큰을 보낸다(`GetUnifiedPlatform`).
 # https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/components/embedder_support/user_agent_utils.cc
 _PLATFORM_TOKENS: dict[Platform, str] = {
@@ -122,3 +127,28 @@ class ReleaseSchedule:
         if latest == len(self._entries) - 1:
             return major + (effective - stable_date) // _RELEASE_CADENCE
         return major
+
+
+def check_platform(platform: object) -> Platform:
+    """요청한 플랫폼이 `mac`이나 `win`이면 그대로 돌려주고, 아니면 받는 값을 알리는 `UAError`를 낸다."""
+    known: Platform
+    for known in _PLATFORM_TOKENS:
+        if platform == known:
+            return known
+    raise UAError(f"쓸 수 없는 platform이다: {platform!r}. 쓸 수 있는 값은 {', '.join(_PLATFORM_TOKENS)}이다.")
+
+
+def allowed_majors(current: int) -> tuple[int, int, int]:
+    """현재 메이저가 주어졌을 때 요청할 수 있는 메이저를 돌려준다. 현재 메이저와 그 아래 둘이다."""
+    return (current, current - 1, current - 2)
+
+
+def check_version(version: object, current: int) -> int:
+    """요청한 버전이 정수이고 허용 범위 안이면 그대로 돌려주고, 아니면 까닭을 알리는 `UAError`를 낸다."""
+    # 불 값은 정수의 하위 타입이라 따로 거른다.
+    if isinstance(version, bool) or not isinstance(version, int):
+        raise UAError(f"version은 정수여야 한다: {version!r}")
+    allowed = allowed_majors(current)
+    if version not in allowed:
+        raise UAError(f"쓸 수 없는 version이다: {version!r}. 지금 쓸 수 있는 값은 {', '.join(map(str, allowed))}이다.")
+    return version

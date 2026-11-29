@@ -22,18 +22,31 @@ class HeaderGenerator:
         온라인 경로가 아직 없어 지금은 어느 값이든 그렇게 동작한다.
         """
 
-    def user_agent(self, platform: _chrome.Platform) -> str:
-        """오늘의 Chrome 메이저로 만든 User-Agent 값을 돌려준다."""
-        return _chrome.user_agent(platform, self._current_major())
+    def user_agent(self, platform: _chrome.Platform | None = None, version: int | None = None) -> str:
+        """Chrome 메이저에 맞는 User-Agent 값을 돌려준다. `version`을 주지 않으면 오늘의 메이저를 쓴다."""
+        return _chrome.user_agent(_chrome.check_platform(platform), self._requested_major(version))
 
-    def get_headers(self, platform: _chrome.Platform, extra_headers: Mapping[str, str] | None = None) -> dict[str, str]:
-        """오늘의 Chrome 메이저로 만든 최상위 탐색 헤더를 Chrome이 보내는 순서대로 돌려준다.
+    def get_headers(
+        self,
+        platform: _chrome.Platform | None = None,
+        version: int | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> dict[str, str]:
+        """Chrome 메이저에 맞는 최상위 탐색 헤더를 Chrome이 보내는 순서대로 돌려준다.
 
+        `version`을 주지 않으면 오늘의 메이저를 쓴다. 현재 메이저와 그 아래 둘만 받는다.
         `extra_headers`는 이름의 대소문자를 가리지 않고 얹는다. 같은 이름은 그 자리에서 바뀌고 새 이름은 끝에 붙는다.
         값을 빈 문자열로 주면 그 이름의 헤더를 뺀다.
         """
-        headers = _chrome.navigation_headers(platform, self._current_major())
+        headers = _chrome.navigation_headers(_chrome.check_platform(platform), self._requested_major(version))
         return _chrome.merge_headers(headers, extra_headers or {})
+
+    def _requested_major(self, version: int | None) -> int:
+        """요청한 버전을 확인해 돌려준다. 주지 않았으면 오늘의 메이저다."""
+        current = self._current_major()
+        if version is None:
+            return current
+        return _chrome.check_version(version, current)
 
     def _current_major(self) -> int:
         """오늘의 Chrome 메이저를 돌려준다."""

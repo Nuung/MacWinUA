@@ -1,9 +1,11 @@
 """HeaderGenerator를 사용자가 부르는 대로 불러 출력이 실제 Chrome과 같은지 확인한다."""
 
 import datetime
+import inspect
 import json
+import re
 import types
-from typing import Self
+from typing import Any, Self
 
 import pytest
 
@@ -65,6 +67,15 @@ class KoreaCalendar(datetime.date):
     def today(cls) -> Self:
         local = FROZEN_INSTANT.astimezone(KOREA_TIME)
         return cls(local.year, local.month, local.day)
+
+
+HANGUL = re.compile(r"[가-힣]")
+
+
+def assert_korean_value_error(error: BaseException) -> None:
+    """잘못된 인자를 알리는 오류는 `ValueError`로도 잡히고 메시지가 한국어여야 한다."""
+    assert isinstance(error, ValueError), f"오류가 ValueError가 아님: {type(error).__mro__}"
+    assert HANGUL.search(str(error)), f"오류 메시지에 한글이 없음: {error}"
 
 
 def pin_schedule_and_date(monkeypatch: pytest.MonkeyPatch, today: datetime.date) -> None:
@@ -276,6 +287,102 @@ def test_generator_uses_current_date_at_each_call(monkeypatch: pytest.MonkeyPatc
 
     assert "Chrome/157.0.0.0" in before, f"2026-11-20의 메이저가 다름(기대 157): {before}"
     assert "Chrome/158.0.0.0" in after, f"날짜가 2026-11-24로 바뀐 뒤의 메이저가 다름(기대 158): {after}"
+
+
+def test_generator_rejects_version_outside_three_majors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """버전은 현재 메이저와 그 아래 둘만 받는다. 2026-11-29에는 158, 157, 156이고, 그 밖은 쓸 수 있는 값을 알리며 거부한다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    for version in (156, 157, 158):
+        expected = MAC_USER_AGENT_158.replace("Chrome/158.0.0.0", f"Chrome/{version}.0.0.0")
+        assert generator.user_agent("mac", version=version) == expected, f"허용 범위 안의 {version}을 쓰지 않음"
+    oldest = generator.get_headers("mac", version=156)
+    # 156의 `sec-ch-ua`는 Chromium 소스의 표로 손계산한 값이다.
+    assert oldest["sec-ch-ua"] == '"Not:A-Brand";v="8", "Chromium";v="156", "Google Chrome";v="156"', (
+        f"요청한 156으로 만든 sec-ch-ua가 아님: {oldest['sec-ch-ua']}"
+    )
+    for version in (155, 159):
+        for call in (generator.user_agent, generator.get_headers):
+            with pytest.raises(_chrome.UAError) as caught:
+                call("mac", version=version)
+            assert_korean_value_error(caught.value)
+            message = str(caught.value)
+            assert all(allowed in message for allowed in ("156", "157", "158")), f"쓸 수 있는 값을 알리지 않음: {message}"
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        pytest.param("158", id="str"),
+        pytest.param(158.0, id="float"),
+        pytest.param(True, id="bool"),
+    ],
+)
+def test_generator_rejects_non_int_version(version: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """버전은 정수만 받는다. 숫자로 읽히는 문자열, 값이 같은 실수, 불 값도 정수여야 한다고 알리며 거부한다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    for call in (generator.user_agent, generator.get_headers):
+        with pytest.raises(_chrome.UAError) as caught:
+            call("mac", version=version)
+        assert_korean_value_error(caught.value)
+        assert "정수" in str(caught.value), f"정수여야 한다고 알리지 않음: {caught.value}"
+
+
+@pytest.mark.parametrize(
+    "platform",
+    [
+        pytest.param("linux", id="other-os"),
+        pytest.param("Mac", id="wrong-case"),
+        pytest.param("", id="empty"),
+        pytest.param(["mac"], id="list"),
+    ],
+)
+def test_generator_rejects_unknown_platform(platform: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """플랫폼은 `mac`과 `win`만 받는다. 그 밖의 값은 받는 값을 알리며 거부한다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    for call in (generator.user_agent, generator.get_headers):
+        with pytest.raises(_chrome.UAError) as caught:
+            call(platform)
+        assert_korean_value_error(caught.value)
+        message = str(caught.value)
+        assert "mac" in message and "win" in message, f"받는 값을 알리지 않음: {message}"
+
+
+@pytest.mark.parametrize(
+    ("method", "contract"),
+    [
+        pytest.param(
+            "get_headers",
+            [
+                ("self", inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.empty),
+                ("platform", inspect.Parameter.POSITIONAL_OR_KEYWORD, None),
+                ("version", inspect.Parameter.POSITIONAL_OR_KEYWORD, None),
+                ("extra_headers", inspect.Parameter.POSITIONAL_OR_KEYWORD, None),
+            ],
+            id="get_headers",
+        ),
+        pytest.param(
+            "user_agent",
+            [
+                ("self", inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.empty),
+                ("platform", inspect.Parameter.POSITIONAL_OR_KEYWORD, None),
+                ("version", inspect.Parameter.POSITIONAL_OR_KEYWORD, None),
+            ],
+            id="user_agent",
+        ),
+    ],
+)
+def test_r007_public_method_signatures_match_1_0_contract(method: str, contract: list[tuple[str, Any, Any]]) -> None:
+    """R-007: 공개 메서드는 `*args`와 `**kwargs` 없이 이름 있는 매개변수만 받는다. 이름, 종류, 기본값이 1.0 계약과 같다."""
+    parameters = inspect.signature(getattr(_generator.HeaderGenerator, method)).parameters.values()
+
+    actual = [(parameter.name, parameter.kind, parameter.default) for parameter in parameters]
+    assert actual == contract, f"{method}의 매개변수가 계약과 다름: {actual}"
 
 
 def test_today_is_utc_date(monkeypatch: pytest.MonkeyPatch) -> None:

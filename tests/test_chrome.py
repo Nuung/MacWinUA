@@ -130,3 +130,10 @@ def test_release_schedule_lag_boundary_day() -> None:
 
     assert fifth_day == 100, f"101이 stable이 되고 닷새째의 추정이 100이 아님: {fifth_day}"
     assert sixth_day == 101, f"101이 stable이 되고 엿새째의 추정이 101이 아님: {sixth_day}"
+
+
+def test_allowed_majors_are_current_and_two_below() -> None:
+    """요청할 수 있는 메이저는 현재 메이저와 그 아래 둘, 모두 셋이다."""
+    allowed = _chrome.allowed_majors(158)
+
+    assert sorted(allowed) == [156, 157, 158], f"158일 때 허용 메이저가 156, 157, 158이 아님: {allowed}"
