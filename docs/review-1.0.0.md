@@ -255,6 +255,8 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 
 - 커밋 분류: 패키지나 도구의 동작을 더하거나 바꾸면 `behavioral:`이다. 자료와 문서를 더하거나 지금 코드에서 통과하는 검사만 더하면 `structural:`이다. 이 대장처럼 문서와 그 형식 시험을 처음 함께 들인 커밋은 실패하는 시험을 먼저 본 TDD 단위라서 `behavioral:`로 두었다.
 - `tools/capture_chrome_headers.py`에서 Chrome을 띄우는 부분(`capture`, `stop`, `main`)은 자동 시험이 Chrome을 띄우지 않으므로 실제 실행으로만 확인했다.
+- `tools/update_release_data.py`가 Chromium Dash에서 일정을 받는 경로는 자동 시험이 네트워크를 쓰지 않으므로 실제 실행으로만 확인했다. 파일에서 읽는 경로(`--from-file`)는 자동 시험이 본다.
+- PEP 740 attestations는 1.0에 넣지 않는다. `uv publish`는 attestation을 만들지 않고 이미 만든 것을 올리기만 한다. 만들려면 세 번째 액션을 들이거나 `id-token: write` 권한이 있는 작업 안에 서명 도구를 설치해야 해서, 액션과 의존을 최소로 두는 방침과 부딪힌다. 1.0 뒤에 다시 본다.
 
 ## 검토 회차
 

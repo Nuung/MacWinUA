@@ -408,6 +408,18 @@ def test_generator_random_platform_uses_injected_chooser(
     )
 
 
+def test_generator_default_chooser_picks_known_platform(monkeypatch: pytest.MonkeyPatch) -> None:
+    """고르는 함수를 바꿔 끼우지 않아도 플랫폼 없는 호출은 mac이나 win의 값만 낸다. 기본으로 쓰는 고르기를 실제로 부른다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    user_agents = {generator.user_agent() for _ in range(20)}
+
+    assert user_agents <= {MAC_USER_AGENT_158, WIN_USER_AGENT_158}, (
+        f"기본 고르기로 얻은 UA 가운데 mac이나 win의 것이 아닌 값이 있음: {sorted(user_agents)}"
+    )
+
+
 def test_today_is_utc_date(monkeypatch: pytest.MonkeyPatch) -> None:
     """오늘 날짜는 컴퓨터의 지역 날짜가 아니라 UTC 날짜다. 한국의 새벽은 UTC로 아직 전날이다."""
     frozen = types.SimpleNamespace(datetime=KoreaClock, date=KoreaCalendar, UTC=datetime.UTC)

@@ -14,6 +14,14 @@ SMALL_SCHEDULE = _chrome.ReleaseSchedule(
         (102, datetime.date(2030, 2, 5)),
     )
 )
+# 끝 간격만 네 주인 일정표다. 연말처럼 간격이 두 주보다 길 때 끝 항목 앞에서 이어 세지 않는지 본다.
+UNEVEN_SCHEDULE = _chrome.ReleaseSchedule(
+    (
+        (100, datetime.date(2030, 1, 8)),
+        (101, datetime.date(2030, 1, 22)),
+        (102, datetime.date(2030, 2, 19)),
+    )
+)
 
 
 @pytest.mark.parametrize(
@@ -38,6 +46,17 @@ def test_grease_brand_matches_chromium_unittest_vectors() -> None:
     # Chromium 시험은 제품 브랜드 자리에 "Totally A Brand"를 넣는다. 여기서는 그 자리가 Google Chrome이다.
     assert _chrome.sec_ch_ua(84) == '"Not;A=Brand";v="8", "Chromium";v="84", "Google Chrome";v="84"', (
         f"씨앗 84의 브랜드 셋 목록이 다름: {_chrome.sec_ch_ua(84)}"
+    )
+
+
+def test_grease_brand_uses_first_table_character_at_major_154() -> None:
+    """메이저가 11의 배수이면 GREASE 문자표의 첫 칸(공백)과 둘째 칸(여는 괄호)을 쓴다. 154로 손계산했다.
+
+    154를 11로 나눈 나머지는 0, 3으로 나눈 나머지는 1(버전 99), 6으로 나눈 나머지는 4(GREASE 브랜드가 맨 뒤)다.
+    """
+    assert _chrome.grease_brand(154) == ("Not A(Brand", "99"), f"메이저 154의 GREASE 브랜드가 다름: {_chrome.grease_brand(154)}"
+    assert _chrome.sec_ch_ua(154) == '"Chromium";v="154", "Google Chrome";v="154", "Not A(Brand";v="99"', (
+        f"메이저 154의 sec-ch-ua가 손계산과 다름: {_chrome.sec_ch_ua(154)}"
     )
 
 
@@ -96,6 +115,17 @@ def test_merge_headers_ignores_case() -> None:
     assert base == {"User-Agent": "기본 UA", "Accept": "*/*", "Priority": "u=0, i"}, f"받은 기본 헤더를 고침: {base}"
 
 
+def test_merge_headers_collapses_extra_names_differing_only_in_case() -> None:
+    """추가 헤더 안에 대소문자만 다른 이름이 둘이면 뒤의 것 하나만 남는다. 기본 헤더에 없는 이름이어도 그렇다."""
+    base = {"Accept": "*/*"}
+
+    merged = _chrome.merge_headers(base, {"accept": "text/html", "X-Token": "첫째", "ACCEPT": "image/avif", "x-token": "둘째"})
+
+    assert list(merged.items()) == [("ACCEPT", "image/avif"), ("x-token", "둘째")], (
+        f"대소문자만 다른 추가 헤더가 뒤의 것 하나로 남지 않음: {list(merged.items())}"
+    )
+
+
 def test_release_schedule_estimate_before_first_entry() -> None:
     """일정표의 첫 메이저가 다수가 되기 전 날짜에는 그 바로 앞 메이저를 돌려준다. 더 앞으로 거슬러 세지는 않는다."""
     day_before_majority = SMALL_SCHEDULE.current_major(datetime.date(2030, 1, 13))
@@ -119,6 +149,23 @@ def test_release_schedule_estimate_before_first_entry() -> None:
 def test_release_schedule_extrapolates_14_days_past_end(today: datetime.date, major: int) -> None:
     """일정표가 끝난 뒤의 날짜에는 끝 메이저에서 두 주마다 하나씩 올려 센다."""
     estimated = SMALL_SCHEDULE.current_major(today)
+
+    assert estimated == major, f"{today}의 추정이 다름(기대 {major}): {estimated}"
+
+
+@pytest.mark.parametrize(
+    ("today", "major"),
+    [
+        # 101은 01-22에, 끝 메이저 102는 네 주 뒤인 02-19에 stable이 된다. 102가 다수가 되는 날은 엿새 뒤인 02-25다.
+        pytest.param(datetime.date(2030, 2, 11), 101, id="14-days-into-long-gap"),
+        pytest.param(datetime.date(2030, 2, 24), 101, id="day-before-last-entry-majority"),
+        pytest.param(datetime.date(2030, 2, 25), 102, id="last-entry-majority-day"),
+        pytest.param(datetime.date(2030, 3, 11), 103, id="14-days-past-last-entry"),
+    ],
+)
+def test_release_schedule_extrapolates_only_from_last_entry(today: datetime.date, major: int) -> None:
+    """두 주 주기로 이어 세는 것은 끝 항목이 다수가 된 뒤부터다. 그 앞의 긴 간격에서는 일정표의 메이저를 그대로 쓴다."""
+    estimated = UNEVEN_SCHEDULE.current_major(today)
 
     assert estimated == major, f"{today}의 추정이 다름(기대 {major}): {estimated}"
 
