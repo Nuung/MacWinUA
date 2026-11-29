@@ -146,7 +146,8 @@ def test_legacy_exclusion_list_is_consistent() -> None:
         for path in LEGACY_FILES
         if path.startswith(mypy_roots)
     }
-    overrides = pyproject_value(pyproject, "tool", "mypy", "overrides")
+    # 예외로 둘 옛 파일이 없으면 예외 절 자체를 두지 않는다.
+    overrides = pyproject_value(pyproject, "tool", "mypy").get("overrides", [])
     ignored_modules = {module for override in overrides if override.get("ignore_errors") for module in override["module"]}
     assert ignored_modules == expected_modules, (
         f"mypy 예외 목록이 옛 파일 목록과 다름: {sorted(ignored_modules ^ expected_modules)}"
