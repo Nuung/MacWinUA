@@ -56,7 +56,11 @@ from macwinua import UAError, ua
 
 user_agent = ua.user_agent("mac")
 current = int(user_agent.split("Chrome/")[1].split(".")[0])
-older = ua.get_headers("mac", version=current - 2)
+try:
+    older = ua.get_headers("mac", version=current - 2)
+except UAError:
+    # 두 호출 사이에 오늘의 메이저가 바뀌었다. 버전을 주지 않고 오늘의 메이저로 받는다.
+    older = ua.get_headers("mac")
 
 try:
     ua.get_headers("mac", version=current + 1)
@@ -66,6 +70,7 @@ except UAError as error:
 
 - `version`을 줘도 허용 범위를 보려면 오늘의 메이저가 필요해서, 온라인 첫 호출은 최대 2초를 기다릴 수 있다. 기다리지 않으려면 `offline=True`를 쓴다.
 - 온라인 값과 오프라인 추정은 1 차이 날 수 있어서, 같은 `version=<메이저-2>`가 네트워크 상태에 따라 받아지기도 하고 `UAError`가 되기도 한다.
+- 두 호출 사이에 오늘의 메이저가 바뀌면(UTC 날짜가 바뀌거나, 늦게 끝난 온라인 조회가 값을 바꾸면) 앞에서 구한 메이저로 계산한 `version`도 `UAError`가 된다. 그래서 예시는 계산한 버전을 주는 호출을 `except UAError`로 감싼다.
 
 ### 추가 헤더
 
