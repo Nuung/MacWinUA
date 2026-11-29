@@ -78,7 +78,8 @@ strict = true
 [tool.pytest]
 strict = true
 testpaths = ["tests"]
-addopts = ["-ra", "-m", "not live"]
+# 시험 모듈을 읽는 동안 거는 보호막을 conftest보다 먼저 싣는다.
+addopts = ["-ra", "-m", "not live", "-p", "tests._collection_guard"]
 markers = ["live: 실제 Google API와 Chromium Dash를 부르는 테스트(기본 제외)"]
 filterwarnings = ["error"]
 pythonpath = ["."]

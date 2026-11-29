@@ -10,10 +10,6 @@ import pytest
 
 from tests._support import PROXY_VARIABLES, ROOT, NetworkGuardError
 
-# 모듈을 읽을 때는 아직 보호막이 걸리기 전이라 원래 함수다.
-REAL_CONNECT = socket.socket.connect
-REAL_GETADDRINFO = socket.getaddrinfo
-
 
 @pytest.fixture(scope="module", autouse=True)
 def planted_proxy_env() -> Iterator[None]:
@@ -77,6 +73,30 @@ def test_guard_violation_swallowed_in_thread_fails_the_test() -> None:
     assert "192.0.2.1" in result.stdout, f"실패 메시지가 막은 주소를 알리지 않음:\n{result.stdout}"
 
 
+def test_guard_is_active_while_test_modules_are_imported() -> None:
+    """시험 모듈을 읽는 동안에도 오프라인 환경 변수가 켜져 있고 루프백 밖 연결과 이름 조회가 막힌다.
+
+    시험마다 거는 보호막 고정물이 걸리기 전의 일이다.
+
+    패키지나 시험 모듈이 import될 때 온라인 조회를 하는 코드가 끼어도, 실제 API에 닿거나 사용자 홈에 캐시를 쓰지 않게 한다.
+    탐침 시험이 모듈을 읽는 때의 상태를 적어 두고, 그 상태를 새 pytest 프로세스에서 확인한다.
+    오프라인 환경 변수는 물려주지 않는다. 물려주면 보호막이 없어도 탐침이 그 변수를 본다.
+    """
+    environment = {name: value for name, value in os.environ.items() if name != "MACWINUA_OFFLINE"}
+
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", "pytest", "-p", "no:cacheprovider", "-q", "tests/import_guard_probe.py"],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, f"모듈을 읽는 동안 보호막이 걸려 있지 않음:\n{result.stdout}{result.stderr}"
+    assert "1 passed" in result.stdout, f"탐침 시험 하나가 통과한 꼴이 아님:\n{result.stdout}"
+
+
 def test_offline_env_is_set_for_every_test() -> None:
     """시험은 따로 청하지 않아도 오프라인 환경 변수가 켜진 채로 돈다."""
     assert os.environ.get("MACWINUA_OFFLINE") == "1", f"MACWINUA_OFFLINE이 1이 아님: {os.environ.get('MACWINUA_OFFLINE')!r}"
@@ -93,8 +113,9 @@ def test_proxy_env_is_cleared_for_every_test() -> None:
 def test_live_probe_runs_without_guard() -> None:
     """`live` 표식이 붙은 시험은 실제 네트워크를 써야 하므로 보호막도 오프라인 환경 변수도 걸리지 않는다."""
     assert "MACWINUA_OFFLINE" not in os.environ, f"live 시험에 MACWINUA_OFFLINE이 있음: {os.environ['MACWINUA_OFFLINE']!r}"
-    assert socket.socket.connect is REAL_CONNECT, "live 시험의 socket.connect가 보호막으로 바뀌어 있음"
-    assert socket.getaddrinfo is REAL_GETADDRINFO, "live 시험의 getaddrinfo가 보호막으로 바뀌어 있음"
+    # 원래 `connect`는 C로 된 부모 클래스에 있고 `getaddrinfo`는 socket 모듈의 함수다. 보호막은 둘을 시험 도우미의 함수로 바꾼다.
+    assert "connect" not in vars(socket.socket), "live 시험의 socket.connect가 보호막으로 바뀌어 있음"
+    assert socket.getaddrinfo.__module__ == "socket", "live 시험의 getaddrinfo가 보호막으로 바뀌어 있음"
 
 
 def test_live_marked_tests_are_not_guarded() -> None:
