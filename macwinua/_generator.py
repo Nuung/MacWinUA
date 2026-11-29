@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from macwinua import _adapters, _chrome, _release_schedule
 
-_SCHEDULE = _chrome.ReleaseSchedule(_release_schedule.SCHEDULE)
+_SCHEDULE = _chrome.ReleaseSchedule(_release_schedule.SCHEDULE, _release_schedule.GENERATED_ON)
 # 플랫폼을 주지 않았을 때 후보 가운데 하나를 고르는 함수다. 시험이 바꿔 끼울 수 있게 모듈 전역에 둔다.
 _choose_platform: Callable[[Sequence[_chrome.Platform]], _chrome.Platform] = random.choice
 

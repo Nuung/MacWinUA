@@ -110,9 +110,10 @@ _RELEASE_CADENCE = datetime.timedelta(days=14)
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ReleaseSchedule:
-    """Chrome stable 출시 일정. 메이저와 stable 날짜의 쌍을 날짜가 이른 것부터 가진다."""
+    """Chrome stable 출시 일정. 메이저와 stable 날짜의 쌍을 날짜가 이른 것부터 가지고, 그 일정을 받아 둔 날짜를 함께 가진다."""
 
     _entries: tuple[tuple[int, datetime.date], ...]
+    _generated_on: datetime.date
 
     def current_major(self, today: datetime.date) -> int:
         """오늘 사용자 다수가 쓰는 메이저를 어림한다. stable이 되고 엿새가 지난 메이저 가운데 가장 늦은 것이다.

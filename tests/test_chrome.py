@@ -9,13 +9,14 @@ import pytest
 from macwinua import _chrome
 from tests._support import SERVING_FIXTURE
 
-# 손으로 만든 작은 일정표다. 세 메이저가 두 주 간격으로 화요일에 stable이 된다.
+# 손으로 만든 작은 일정표다. 세 메이저가 두 주 간격으로 화요일에 stable이 된다. 받아 둔 날짜는 2030-01-01로 친다.
 SMALL_SCHEDULE = _chrome.ReleaseSchedule(
     (
         (100, datetime.date(2030, 1, 8)),
         (101, datetime.date(2030, 1, 22)),
         (102, datetime.date(2030, 2, 5)),
-    )
+    ),
+    datetime.date(2030, 1, 1),
 )
 # 끝 간격만 네 주인 일정표다. 연말처럼 간격이 두 주보다 길 때 끝 항목 앞에서 이어 세지 않는지 본다.
 UNEVEN_SCHEDULE = _chrome.ReleaseSchedule(
@@ -23,7 +24,8 @@ UNEVEN_SCHEDULE = _chrome.ReleaseSchedule(
         (100, datetime.date(2030, 1, 8)),
         (101, datetime.date(2030, 1, 22)),
         (102, datetime.date(2030, 2, 19)),
-    )
+    ),
+    datetime.date(2030, 1, 1),
 )
 
 

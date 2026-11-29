@@ -75,9 +75,9 @@ def assert_korean_value_error(error: BaseException) -> None:
 
 
 def pin_schedule_and_date(monkeypatch: pytest.MonkeyPatch, today: datetime.date) -> None:
-    """일정과 날짜를 고정한다. 일정은 내장 자료가 아니라 저장소에 둔 Dash 고정 자료다."""
+    """일정과 날짜를 고정한다. 일정은 내장 자료가 아니라 저장소에 둔 Dash 고정 자료이고, 받아 둔 날짜는 2026-11-29다."""
     payload = json.loads(DASH_FIXTURE.read_text(encoding="utf-8"))
-    schedule = _chrome.ReleaseSchedule(tuple(update_release_data.extract_schedule(payload)))
+    schedule = _chrome.ReleaseSchedule(tuple(update_release_data.extract_schedule(payload)), datetime.date(2026, 11, 29))
     monkeypatch.setattr(_generator, "_SCHEDULE", schedule)
     monkeypatch.setattr(_generator, "_today", lambda: today)
 
