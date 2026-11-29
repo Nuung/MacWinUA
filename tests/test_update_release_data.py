@@ -139,6 +139,28 @@ def test_main_refuses_to_write_invalid_schedule(
     assert HANGUL.search(error), f"쓰지 않은 까닭을 stderr에 한국어로 알리지 않음: {error!r}"
 
 
+def test_main_fails_when_from_file_is_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--from-file`로 없는 파일을 주면 traceback 없이 실패로 끝나고 출력 모듈을 건드리지 않는다.
+
+    읽지 못한 파일은 stderr에 한국어 사유와 함께 알린다.
+    """
+    missing = tmp_path / "missing-schedule.json"
+    output = tmp_path / "_release_schedule.py"
+    output.write_text("# 앞서 만든 내용\n", encoding="utf-8")
+    monkeypatch.setattr(update_release_data, "OUTPUT", output)
+    monkeypatch.setattr(sys, "argv", ["update_release_data.py", "--from-file", str(missing)])
+
+    exit_code = update_release_data.main()
+
+    assert exit_code == 1, f"없는 파일을 줬는데 종료 코드가 1이 아님: {exit_code}"
+    kept = output.read_text(encoding="utf-8")
+    assert kept == "# 앞서 만든 내용\n", f"일정을 읽지 못했는데 출력 모듈을 다시 씀:\n{kept}"
+    error = capsys.readouterr().err
+    assert HANGUL.search(error) and missing.name in error, f"읽지 못한 파일을 stderr에 한국어로 알리지 않음: {error!r}"
+
+
 @pytest.mark.parametrize(
     ("live_majors", "exit_code"),
     [
@@ -277,6 +299,8 @@ def test_update_release_data_fails_when_api_is_unreachable(
         # 응답 대신 Dash 주소를 아무도 듣지 않는 포트로 돌려, 연결 자체가 거부되게 한다.
         pytest.param(None, id="connection-refused"),
         pytest.param(CannedResponse(b"<html>Internal Server Error</html>", status=500), id="http-500"),
+        # chunked로 받던 본문이 마지막 조각 없이 끊긴다. `http.client.IncompleteRead`는 `OSError`가 아니다.
+        pytest.param(CannedResponse(DASH_FIXTURE.read_bytes(), chunked_without_end=True), id="cut-mid-chunked-response"),
     ],
 )
 def test_update_release_data_fails_when_dash_is_unreachable(

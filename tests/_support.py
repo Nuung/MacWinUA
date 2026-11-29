@@ -77,6 +77,8 @@ class CannedResponse:
     """가짜 API가 요청 하나에 내는 응답. `declared_length`를 본문보다 길게 적으면 받는 쪽에는 응답이 도중에 끊긴 것으로 보인다.
 
     `ignores_gate`가 참이면 게이트가 닫혀 있어도 기다리지 않고 바로 낸다. `location`을 주면 그 값을 `Location` 헤더로 낸다.
+    `chunked_without_end`가 참이면 본문을 chunked 전송의 조각 하나로 보내고 마지막 조각 없이 연결을 닫는다.
+    받는 쪽 `http.client`는 이것을 `IncompleteRead`로 알린다.
     """
 
     body: bytes
@@ -84,6 +86,7 @@ class CannedResponse:
     declared_length: int | None = None
     ignores_gate: bool = False
     location: str | None = None
+    chunked_without_end: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -109,12 +112,19 @@ class _FakeApiHandler(http.server.BaseHTTPRequestHandler):
             self.server.gate_timed_out = True
         self.send_response(response.status)
         self.send_header("Content-Type", "application/json; charset=UTF-8")
-        length = len(response.body) if response.declared_length is None else response.declared_length
-        self.send_header("Content-Length", str(length))
+        if response.chunked_without_end:
+            self.send_header("Transfer-Encoding", "chunked")
+        else:
+            length = len(response.body) if response.declared_length is None else response.declared_length
+            self.send_header("Content-Length", str(length))
         if response.location is not None:
             self.send_header("Location", response.location)
         self.end_headers()
-        self.wfile.write(response.body)
+        if response.chunked_without_end:
+            # 조각 크기 줄과 본문만 보낸다. 조각을 끝내는 줄바꿈과 크기 0인 마지막 조각이 없다.
+            self.wfile.write(f"{len(response.body):x}\r\n".encode() + response.body)
+        else:
+            self.wfile.write(response.body)
 
     def log_message(self, format: str, *args: Any) -> None:
         """요청마다 stderr에 찍는 기본 로그를 끈다."""
