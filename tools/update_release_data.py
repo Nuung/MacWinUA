@@ -7,6 +7,7 @@
 
 import argparse
 import datetime
+import itertools
 import json
 import pathlib
 import sys
@@ -24,6 +25,17 @@ def extract_schedule(payload: dict[str, Any]) -> list[tuple[int, datetime.date]]
     return [
         (milestone["mstone"], datetime.datetime.fromisoformat(milestone["stable_date"]).date())
         for milestone in payload["mstones"]
+    ]
+
+
+def schedule_violations(schedule: list[tuple[int, datetime.date]]) -> list[str]:
+    """일정이 비었거나, 메이저가 1씩 늘지 않거나, 날짜가 늘지 않는 곳을 사유로 돌려준다. 문제가 없으면 빈 목록이다."""
+    if not schedule:
+        return ["일정에 항목이 없음"]
+    return [
+        f"{major}({stable_date}) 다음이 {next_major}({next_date})"
+        for (major, stable_date), (next_major, next_date) in itertools.pairwise(schedule)
+        if next_major != major + 1 or next_date <= stable_date
     ]
 
 
@@ -54,12 +66,17 @@ def load_payload(from_file: pathlib.Path | None) -> dict[str, Any]:
 
 
 def main() -> int:
-    """명령줄 인자를 읽어 일정 모듈을 다시 쓰고 담은 범위를 알린다."""
+    """명령줄 인자를 읽어 일정 모듈을 다시 쓰고 담은 범위를 알린다. 일정이 잘못됐으면 쓰지 않고 실패로 끝낸다."""
     parser = argparse.ArgumentParser(description="Chromium Dash의 Chrome 출시 일정으로 패키지에 넣을 일정 모듈을 만든다.")
     parser.add_argument("--from-file", type=pathlib.Path, help="Dash에서 받는 대신 읽을 JSON 파일")
     options = parser.parse_args()
 
     schedule = extract_schedule(load_payload(options.from_file))
+    # 패키지는 날짜로 이분 탐색하므로, 비었거나 순서가 어긋난 일정은 쓰기 전에 막는다.
+    violations = schedule_violations(schedule)
+    if violations:
+        print("일정이 잘못되어 다시 쓰지 않음:\n" + "\n".join(violations), file=sys.stderr)
+        return 1
     today = datetime.datetime.now(datetime.UTC).date()
     OUTPUT.write_text(render_module(schedule, generated_on=today), encoding="utf-8")
     print(f"다시 씀: {OUTPUT} ({schedule[0][0]}부터 {schedule[-1][0]}까지 {len(schedule)}개)")

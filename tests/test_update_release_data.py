@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from macwinua import _release_schedule
-from tests._support import DASH_FIXTURE
+from tests._support import DASH_FIXTURE, HANGUL
 from tools import update_release_data
 
 # 도구가 내야 하는 모듈 글을 손으로 적었다. 서식은 ruff format이 내는 꼴이다.
@@ -79,6 +79,41 @@ def test_main_writes_module_from_file(
     assert entries[-1] == "    (198, datetime.date(2028, 7, 11)),", f"끝 항목이 다름: {entries[-1]}"
     report = capsys.readouterr().out
     assert "149부터 198까지 50개" in report, f"담은 범위를 알리지 않음: {report!r}"
+
+
+@pytest.mark.parametrize(
+    "milestones",
+    [
+        pytest.param([], id="empty"),
+        # 메이저는 이어지지만 날짜가 거꾸로다.
+        pytest.param([(158, "2026-12-08"), (159, "2026-11-17")], id="dates-not-ascending"),
+        pytest.param([(158, "2026-11-17"), (159, "2026-11-17")], id="same-date"),
+        # 날짜는 늘지만 159가 없다.
+        pytest.param([(158, "2026-11-17"), (160, "2027-01-05")], id="missing-major"),
+    ],
+)
+def test_main_refuses_to_write_invalid_schedule(
+    milestones: list[tuple[int, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """받은 일정이 비었거나, 날짜가 늘지 않거나, 빠진 메이저가 있으면 실패로 끝나고 출력 모듈을 건드리지 않는다."""
+    payload = {"mstones": [{"mstone": major, "stable_date": f"{day}T00:00:00"} for major, day in milestones]}
+    source = tmp_path / "schedule.json"
+    source.write_text(json.dumps(payload), encoding="utf-8")
+    output = tmp_path / "_release_schedule.py"
+    output.write_text("# 앞서 만든 내용\n", encoding="utf-8")
+    monkeypatch.setattr(update_release_data, "OUTPUT", output)
+    monkeypatch.setattr(sys, "argv", ["update_release_data.py", "--from-file", str(source)])
+
+    exit_code = update_release_data.main()
+
+    assert exit_code != 0, "잘못된 일정인데 종료 코드가 0임"
+    kept = output.read_text(encoding="utf-8")
+    assert kept == "# 앞서 만든 내용\n", f"잘못된 일정으로 출력 모듈을 다시 씀:\n{kept}"
+    error = capsys.readouterr().err
+    assert HANGUL.search(error), f"쓰지 않은 까닭을 stderr에 한국어로 알리지 않음: {error!r}"
 
 
 def test_embedded_schedule_is_sorted_and_contiguous() -> None:
