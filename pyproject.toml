@@ -43,9 +43,6 @@ module-root = ""
 [tool.ruff]
 line-length = 130
 target-version = "py311"
-# 1.0에서 다시 쓸 옛 파일이다. 파일을 직접 넘겨도 빠지도록 force-exclude를 켠다.
-extend-exclude = []
-force-exclude = true
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "I", "UP", "TID", "PLC0415", "S102"]

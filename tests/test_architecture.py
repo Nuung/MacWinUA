@@ -11,11 +11,9 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from tests._support import HANGUL, ROOT, load_pyproject, pyproject_value
+from tests._support import HANGUL, ROOT
 
 SOURCE_DIRS = ("macwinua", "tests", "tools", "examples")
-# 1.0에서 다시 쓸 옛 파일이다. 그때까지 아래 검사에서 뺀다.
-LEGACY_FILES: frozenset[str] = frozenset()
 # 도구에게 하는 말이라 사람이 읽는 글이 아닌 주석의 머리말.
 TOOL_COMMENT_PREFIXES = ("!", "noqa", "type:", "pragma:", "fmt:", "isort:")
 URL_ONLY = re.compile(r"<?https?://\S+>?")
@@ -50,9 +48,8 @@ REMOVED_MODULES = ("core", "ua", "constants", "exceptions")
 
 
 def checked_files() -> list[pathlib.Path]:
-    """규칙을 지켜야 하는 Python 파일을 돌려준다. 옛 파일은 뺀다."""
-    paths = sorted(path for name in SOURCE_DIRS for path in (ROOT / name).rglob("*.py"))
-    return [path for path in paths if path.relative_to(ROOT).as_posix() not in LEGACY_FILES]
+    """규칙을 지켜야 하는 Python 파일을 돌려준다."""
+    return sorted(path for name in SOURCE_DIRS for path in (ROOT / name).rglob("*.py"))
 
 
 def comments(source: str) -> Iterator[tuple[int, str]]:
@@ -154,28 +151,6 @@ def test_no_builtin_dunder_import_calls() -> None:
                 violations.append(f"{path.relative_to(ROOT)}:{node.lineno}")
 
     assert not violations, "`__import__` 호출이 있음:\n" + "\n".join(violations)
-
-
-def test_legacy_exclusion_list_is_consistent() -> None:
-    """옛 파일 목록은 ruff 제외 목록, mypy 예외 목록, 이 파일의 목록 세 곳에서 같다."""
-    pyproject = load_pyproject()
-
-    ruff_excluded = set(pyproject_value(pyproject, "tool", "ruff", "extend-exclude"))
-    assert ruff_excluded == LEGACY_FILES, f"ruff extend-exclude가 옛 파일 목록과 다름: {sorted(ruff_excluded ^ LEGACY_FILES)}"
-
-    # mypy는 files에 적은 디렉터리만 보므로, 그 밖의 옛 파일은 예외 목록에 없어야 한다.
-    mypy_roots = tuple(f"{name}/" for name in pyproject_value(pyproject, "tool", "mypy", "files"))
-    expected_modules = {
-        path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
-        for path in LEGACY_FILES
-        if path.startswith(mypy_roots)
-    }
-    # 예외로 둘 옛 파일이 없으면 예외 절 자체를 두지 않는다.
-    overrides = pyproject_value(pyproject, "tool", "mypy").get("overrides", [])
-    ignored_modules = {module for override in overrides if override.get("ignore_errors") for module in override["module"]}
-    assert ignored_modules == expected_modules, (
-        f"mypy 예외 목록이 옛 파일 목록과 다름: {sorted(ignored_modules ^ expected_modules)}"
-    )
 
 
 def test_imports_follow_allowed_direction() -> None:
