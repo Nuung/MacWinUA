@@ -62,3 +62,13 @@ def test_r008_python_support_declarations_agree() -> None:
     assert pyproject_value(pyproject, "tool", "mypy", "python_version") == "3.11", "mypy python_version이 3.11이 아님"
     pinned = (ROOT / ".python-version").read_text(encoding="utf-8").strip()
     assert pinned == "3.11", f".python-version이 3.11이 아님: {pinned}"
+
+
+def test_project_urls_include_changelog() -> None:
+    """패키지 정보의 링크에 저장소 첫 화면과 변경 기록이 있다. 0.5.250826의 Homepage 링크를 되살리고 변경 기록 링크를 더한다."""
+    urls = pyproject_value(load_pyproject(), "project", "urls")
+
+    assert urls.get("Homepage") == "https://github.com/Nuung/MacWinUA", f"Homepage 링크가 저장소 첫 화면이 아님: {urls}"
+    assert urls.get("Changelog") == "https://github.com/Nuung/MacWinUA/blob/main/CHANGELOG.md", (
+        f"Changelog 링크가 저장소의 CHANGELOG.md가 아님: {urls}"
+    )

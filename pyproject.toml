@@ -21,7 +21,9 @@ classifiers = [
 ]
 
 [project.urls]
+Homepage = "https://github.com/Nuung/MacWinUA"
 Repository = "https://github.com/Nuung/MacWinUA.git"
+Changelog = "https://github.com/Nuung/MacWinUA/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [

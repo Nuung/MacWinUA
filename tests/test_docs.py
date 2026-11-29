@@ -11,6 +11,10 @@ import pytest
 from tests._support import ROOT
 
 README = ROOT / "README.md"
+CHANGELOG = ROOT / "CHANGELOG.md"
+CHANGELOG_1_0_HEADING = "## 1.0.0"
+# 1.0.0 변경 기록이 따로 알려야 하는 것이다. 새 Python 하한, 압축 헤더, 오프라인 환경 변수.
+CHANGELOG_1_0_FACTS = ("Python 3.11", "Accept-Encoding", "MACWINUA_OFFLINE")
 PYTHON_BLOCK = re.compile(r"^```python\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 MIGRATION_HEADING = "## 0.5에서 1.0으로 옮기기"
 CODE_SPAN = re.compile(r"`([^`]+)`")
@@ -122,6 +126,23 @@ def test_readme_migration_table_lists_every_removed_0_5_name() -> None:
     missing = [name for name in REMOVED_0_5_NAMES if not any(re.search(name_pattern(name), code) for code in codes)]
 
     assert not missing, f"README 대응표에 없는 0.5 이름: {missing}"
+
+
+def test_changelog_lists_every_removed_0_5_name() -> None:
+    """변경 기록의 1.0.0 절은 README 대응표와 같은 0.5 이름을 모두 백틱 코드로 적는다.
+
+    새 Python 하한, 압축 헤더, 오프라인 환경 변수도 그 절에서 알린다.
+    """
+    assert CHANGELOG.is_file(), f"변경 기록이 없음: {CHANGELOG.relative_to(ROOT)}"
+    section = CHANGELOG.read_text(encoding="utf-8").partition(f"\n{CHANGELOG_1_0_HEADING}\n")[2].partition("\n## ")[0]
+    assert section, f"변경 기록에 「{CHANGELOG_1_0_HEADING}」 절이 없음"
+    codes = CODE_SPAN.findall(section)
+
+    missing = [name for name in REMOVED_0_5_NAMES if not any(re.search(name_pattern(name), code) for code in codes)]
+    absent = [fact for fact in CHANGELOG_1_0_FACTS if fact not in section]
+
+    assert not missing, f"변경 기록 1.0.0 절에 없는 0.5 이름: {missing}"
+    assert not absent, f"변경 기록 1.0.0 절이 알리지 않는 것: {absent}"
 
 
 @pytest.mark.usefixtures("isolated_home")
