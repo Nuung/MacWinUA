@@ -27,12 +27,16 @@ def is_loopback_address(address: Any) -> bool:
 
 
 @pytest.fixture(autouse=True)
-def offline_guard(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+def offline_guard(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     """모든 시험을 오프라인 환경 변수를 켠 채로 프록시 없이 돌리고, 루프백 밖으로 나가는 연결과 이름 조회를 막는다.
 
+    막은 시도는 적어 두었다가, 시험이 끝났을 때 남아 있으면 그 시험을 실패시킨다. 막을 때 낸 오류를 누가 삼켜도 드러난다.
+    보호막을 일부러 건드리는 시험은 적힌 목록을 받아 확인하고 비운다.
     `live` 표식이 붙은 시험은 실제 네트워크를 써야 하므로 아무것도 걸지 않는다.
     """
+    blocked: list[str] = []
     if request.node.get_closest_marker("live") is not None:
+        yield blocked
         return
     monkeypatch.setenv("MACWINUA_OFFLINE", "1")
     monkeypatch.setenv("no_proxy", "*")
@@ -42,6 +46,7 @@ def offline_guard(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
 
     def guarded_connect(self: socket.socket, address: Any) -> None:
         if not is_loopback_address(address):
+            blocked.append(f"연결 {address!r}")
             raise NetworkGuardError(f"시험이 루프백이 아닌 주소로 연결하려 함: {address!r}")
         real_connect(self, address)
 
@@ -50,10 +55,13 @@ def offline_guard(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
 
     def guarded_getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
         if not is_loopback_address((host,)):
+            blocked.append(f"이름 조회 {host!r}")
             raise NetworkGuardError(f"시험이 루프백이 아닌 호스트의 이름을 조회하려 함: {host!r}")
         return real_getaddrinfo(host, *args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
+    yield blocked
+    assert not blocked, f"시험이 도는 동안 보호막이 막은 시도가 있음(오류를 삼켰어도 실패로 봄): {blocked}"
 
 
 @pytest.fixture

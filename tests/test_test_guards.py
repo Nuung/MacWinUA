@@ -26,8 +26,8 @@ def planted_proxy_env() -> Iterator[None]:
         yield
 
 
-def test_network_guard_rejects_non_loopback_connect() -> None:
-    """루프백이 아닌 주소로 가는 연결은 보호막이 막고, 실제 연결은 시작도 하지 않는다."""
+def test_network_guard_rejects_non_loopback_connect(offline_guard: list[str]) -> None:
+    """루프백이 아닌 주소로 가는 연결은 보호막이 막고, 실제 연결은 시작도 하지 않는다. 막은 시도는 보호막의 목록에 적힌다."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         # 보호막이 없어도 시험이 멈추지 않게 기다리지 않는 소켓으로 둔다.
         sock.settimeout(0)
@@ -36,16 +36,47 @@ def test_network_guard_rejects_non_loopback_connect() -> None:
             sock.connect(("192.0.2.1", 80))
         # 운영체제는 연결을 시작할 때 로컬 포트를 잡는다. 0이면 패킷이 나가지 않은 것이다.
         assert sock.getsockname()[1] == 0, f"실제 연결을 시작해 로컬 포트가 잡힘: {sock.getsockname()}"
+    assert offline_guard == ["연결 ('192.0.2.1', 80)"], f"막은 연결이 보호막의 목록에 적히지 않음: {offline_guard}"
+    # 일부러 건드린 것이라 목록을 비운다. 남겨 두면 보호막이 이 시험을 실패시킨다.
+    offline_guard.clear()
 
 
-def test_network_guard_rejects_non_loopback_getaddrinfo() -> None:
-    """루프백이 아닌 호스트의 이름 조회는 보호막이 막는다. 이름으로 연결하면 연결보다 먼저 DNS 질의가 나가기 때문이다."""
+def test_network_guard_rejects_non_loopback_getaddrinfo(offline_guard: list[str]) -> None:
+    """루프백이 아닌 호스트의 이름 조회는 보호막이 막는다. 이름으로 연결하면 연결보다 먼저 DNS 질의가 나가기 때문이다.
+
+    막은 시도는 보호막의 목록에 적힌다.
+    """
     # 숫자 주소는 질의 없이 풀린다. 보호막이 없을 때 이 시험이 질의를 내기 전에 여기서 실패하게 먼저 본다.
     with pytest.raises(NetworkGuardError, match=r"192\.0\.2\.1"):
         socket.getaddrinfo("192.0.2.1", 80)
     # `.invalid`는 실제 호스트가 없게 떼어 둔 최상위 도메인이다.
     with pytest.raises(NetworkGuardError, match=r"example\.invalid"):
         socket.getaddrinfo("example.invalid", 443)
+    assert offline_guard == ["이름 조회 '192.0.2.1'", "이름 조회 'example.invalid'"], (
+        f"막은 이름 조회가 보호막의 목록에 적히지 않음: {offline_guard}"
+    )
+    # 일부러 건드린 것이라 목록을 비운다. 남겨 두면 보호막이 이 시험을 실패시킨다.
+    offline_guard.clear()
+
+
+def test_guard_violation_swallowed_in_thread_fails_the_test() -> None:
+    """보호막이 막은 시도는 그 오류를 삼켜도 시험을 실패시킨다.
+
+    라이브러리의 조회 스레드는 어떤 오류도 밖으로 내보내지 않는다. 가짜 API 없이 온라인으로 간 시험이
+    조용히 일정 추정으로 통과하지 않게, 막은 시도가 있었으면 보호막이 정리 단계에서 그 시험을 실패로 만든다.
+    """
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", "pytest", "-p", "no:cacheprovider", "-q", "tests/guard_probe.py"],
+        cwd=ROOT,
+        env=dict(os.environ),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 1, f"오류를 삼킨 탐침 시험이 실패로 끝나지 않음(종료 코드 {result.returncode}):\n{result.stdout}"
+    assert "1 passed, 1 error" in result.stdout, f"본문은 통과하고 정리 단계에서 실패한 꼴이 아님:\n{result.stdout}"
+    assert "192.0.2.1" in result.stdout, f"실패 메시지가 막은 주소를 알리지 않음:\n{result.stdout}"
 
 
 def test_offline_env_is_set_for_every_test() -> None:
