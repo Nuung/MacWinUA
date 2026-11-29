@@ -53,7 +53,7 @@ jobs:
         with:
           version: "0.13.10"
           # uv 0.13.10의 uv-x86_64-unknown-linux-gnu.tar.gz SHA-256이다.
-          # 이 파일의 setup-uv 단계 셋에 같은 값을 적고, uv 버전을 올릴 때 함께 바꾼다.
+          # 이 파일과 ci.yaml의 setup-uv 단계 여섯에 같은 값을 적고, uv 버전을 올릴 때 함께 바꾼다.
           checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
           require-checksums: "true"
           enable-cache: false

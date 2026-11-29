@@ -223,13 +223,23 @@ def uv_version_violations() -> list[str]:
 
 
 def uv_checksum_violations() -> list[str]:
-    """배포 워크플로에서 uv 체크섬을 적지 않았거나 강제하지 않는 setup-uv 단계를 돌려준다."""
+    """CI와 배포 워크플로에서 uv 체크섬을 적지 않았거나 강제하지 않는 setup-uv 단계를 돌려준다.
+
+    모든 단계가 같은 uv 버전을 받으므로 체크섬도 한 값이어야 한다.
+    """
     violations: list[str] = []
-    for job_name, step in setup_uv_steps("publish.yaml"):
-        if not re.search(r'(?m)^          checksum: "[0-9a-f]{64}"$', step):
-            violations.append(f"{job_name}: setup-uv에 SHA-256 checksum이 없음")
-        if not re.search(r'(?m)^          require-checksums: "true"$', step):
-            violations.append(f'{job_name}: setup-uv에 require-checksums: "true"가 없음')
+    checksums: set[str] = set()
+    for name in ("ci.yaml", "publish.yaml"):
+        for job_name, step in setup_uv_steps(name):
+            found = re.search(r'(?m)^          checksum: "([0-9a-f]{64})"$', step)
+            if found:
+                checksums.add(found[1])
+            else:
+                violations.append(f"{name}의 {job_name}: setup-uv에 SHA-256 checksum이 없음")
+            if not re.search(r'(?m)^          require-checksums: "true"$', step):
+                violations.append(f'{name}의 {job_name}: setup-uv에 require-checksums: "true"가 없음')
+    if len(checksums) > 1:
+        violations.append(f"setup-uv 단계의 checksum이 한 값이 아님: {sorted(checksums)}")
     return violations
 
 
@@ -307,6 +317,7 @@ def test_workflow_permissions_are_least_privilege(check: Callable[[], list[str]]
         pytest.param(check_url_violations, id="check-url"),
         pytest.param(uv_cache_violations, id="cache-disabled"),
         pytest.param(uv_version_violations, id="uv-version-pinned-same-as-ci"),
+        # R-068: CI의 setup-uv 단계에는 checksum이 없어, 알려진 체크섬 목록에 없는 uv를 확인 없이 받았다.
         pytest.param(uv_checksum_violations, id="uv-checksum-required"),
         pytest.param(artifact_name_violations, id="artifact-names-revalidated"),
         pytest.param(concurrency_violations, id="concurrency-group"),

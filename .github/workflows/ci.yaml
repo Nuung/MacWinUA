@@ -21,6 +21,9 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.10"
+          # publish.yaml의 setup-uv 단계와 같은 uv 0.13.10 SHA-256이다. uv 버전을 올릴 때 함께 바꾼다.
+          checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+          require-checksums: "true"
           python-version: "3.11"
 
       - name: 잠금 파일이 선언과 맞는지 확인
@@ -54,6 +57,8 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.10"
+          checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+          require-checksums: "true"
           python-version: ${{ matrix.python-version }}
 
       - name: 의존 설치
@@ -87,6 +92,8 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.10"
+          checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+          require-checksums: "true"
           python-version: "3.11"
 
       - name: 배포물 만들기
