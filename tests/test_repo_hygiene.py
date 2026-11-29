@@ -37,7 +37,7 @@ def test_tracked_files_pass_hygiene_checks() -> None:
     if shutil.which("git") is None:
         pytest.skip("git 명령이 없어 파일 목록을 얻을 수 없음")
     if not (ROOT / ".git").exists():
-        pytest.skip(".git이 없어 파일 목록을 얻을 수 없음(sdist에서 돌릴 때)")
+        pytest.skip(".git이 없는 사본(예: GitHub 소스 묶음)이라 파일 목록을 얻을 수 없음")
 
     violations: list[str] = []
     for path in listed_files():
