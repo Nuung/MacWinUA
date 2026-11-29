@@ -252,7 +252,9 @@ class LiveMajorSource:
                 if self._retry_at is not None and now < self._retry_at:
                     return None
                 fetch = _Fetch()
-                thread = threading.Thread(target=self._run_fetch, args=(fetch, now), name=_FETCH_THREAD_NAME, daemon=True)
+                thread = threading.Thread(
+                    target=self._run_fetch, args=(fetch, now, self._cache_file()), name=_FETCH_THREAD_NAME, daemon=True
+                )
                 try:
                     thread.start()
                 except RuntimeError as error:
@@ -270,14 +272,22 @@ class LiveMajorSource:
             return None
         return None if fetch.fetched is None else fetch.fetched.major
 
-    def _run_fetch(self, fetch: _Fetch, now: datetime.datetime) -> None:
+    def _cache_file(self) -> pathlib.Path | None:
+        """캐시 파일의 경로를 돌려준다. 디렉터리를 받지 않았으면 운영체제의 기본 캐시 디렉터리 아래이고, 그것도 모르면 `None`이다.
+
+        환경 변수와 홈 디렉터리만 읽고 파일 시스템에는 닿지 않는다.
+        """
+        cache_dir = default_cache_dir(sys.platform) if self._cache_dir is None else self._cache_dir
+        return None if cache_dir is None else cache_dir / _CACHE_FILE_NAME
+
+    def _run_fetch(self, fetch: _Fetch, now: datetime.datetime, cache_file: pathlib.Path | None) -> None:
         """조회 스레드가 하는 일이다. 메이저를 얻어 기억해 두고, 조회가 끝났음을 기다리는 호출에 알린다.
 
         얻지 못했으면 한동안 다시 묻지 않게 다음에 물을 시각을 적어 둔다.
         어떤 오류가 나도 스레드 밖으로 내보내지 않고, 진행 중 표시를 지워 다음 호출이 이 조회를 기다리지 않게 한다.
         """
         try:
-            fetch.fetched = self._load(now)
+            fetch.fetched = self._load(now, cache_file)
         except Exception as error:
             # 예상한 실패는 안에서 이미 걸렀다. 여기서 놓치면 스레드가 죽으면서 오류를 stderr에 찍는다.
             _LOGGER.debug("메이저를 조회하다 예상하지 못한 오류가 났다: %r", error)
@@ -291,14 +301,13 @@ class LiveMajorSource:
                 self._fetch = None
             fetch.done.set()
 
-    def _load(self, now: datetime.datetime) -> _FetchedMajor | None:
+    def _load(self, now: datetime.datetime, cache_file: pathlib.Path | None) -> _FetchedMajor | None:
         """유효 기간이 남은 파일 캐시가 있으면 그것을, 없으면 API에 물어 얻은 메이저를 돌려준다. 파일은 한 번만 읽는다.
 
+        캐시 파일의 경로가 `None`이면 파일 캐시 없이 API에만 묻는다.
         API에서 얻은 메이저는 파일 캐시에 적는다. API에 닿지 못하거나 응답을 읽을 수 없으면 까닭을 DEBUG 로그로 남기고
         `None`을 돌려준다. 응답은 읽었지만 다수 메이저를 정할 수 없을 때도 같다. 정한 메이저도 DEBUG 로그로 남긴다.
         """
-        cache_dir = default_cache_dir(sys.platform) if self._cache_dir is None else self._cache_dir
-        cache_file = None if cache_dir is None else cache_dir / _CACHE_FILE_NAME
         if cache_file is not None:
             cached = _read_cache(cache_file)
             if cached is not None and cached.is_fresh(now, self._cache_ttl):
