@@ -241,6 +241,11 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
             id="uv-dev-commands",
         ),
         pytest.param("README.md", (r"(?m)^ *uv run python tools/update_release_data\.py$",), (), id="release-data-command"),
+        # 캡처 도구는 HTTP/1.1만 받는다. HTTP/2 캡처는 대장에 적은 NetLog 추출 명령으로 받는다.
+        pytest.param(
+            "README.md#릴리스 절차", (r"HTTP/2 캡처는 .{0,80}「HTTP/2 캡처 명령」",), (), id="release-h2-capture-command"
+        ),
+        pytest.param("docs/review-1.0.0.md", (r"(?m)^### HTTP/2 캡처 명령$",), (), id="ledger-has-h2-capture-command"),
         pytest.param("README.md", (r"`v\*` 태그는 rc 버전이라도 실제 PyPI에 올라간다",), (), id="v-tag-warning"),
         pytest.param(
             "README.md",

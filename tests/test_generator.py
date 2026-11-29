@@ -34,10 +34,12 @@ from tests._support import (
 )
 from tools import update_release_data
 
+CAPTURE_DIR = ROOT / "tests" / "data"
 # 이 맥의 Chrome 158이 창을 띄운 채 최상위 탐색에 보낸 헤더다.
-HEADED_CAPTURE = ROOT / "tests" / "data" / "chrome-158.0.8127.89-mac-headed-http.json"
-# 같은 Chrome이 Google 호스트로 가는 최상위 탐색에 HTTP/2로 보낸 헤더다. `Priority`는 HTTP/2에서만 나간다.
-H2_CAPTURE = ROOT / "tests" / "data" / "chrome-158.0.8127.89-mac-headed-h2.json"
+HEADED_CAPTURE = CAPTURE_DIR / "chrome-158.0.8127.89-mac-headed-http.json"
+# 헤더 대조에 쓰는 캡처의 이름 꼴이다. 창이 있는 Chrome이 HTTP/1.1(`http`)이나 Google 호스트로 HTTP/2(`h2`)로 보낸 헤더다.
+# headless 캡처는 UA의 제품 토큰이 `HeadlessChrome`이라 기대값으로 쓰지 않는다(결함 대장의 「headless 때문인 차이」).
+HEADED_CAPTURE_PATTERN = "chrome-*-mac-headed-{protocol}.json"
 # Chrome이 Google 호스트에만 붙이는 헤더다. 다른 호스트로 가는 탐색에는 없어서 대조에서 뺀다.
 GOOGLE_HOST_ONLY_HEADERS = frozenset(
     {
@@ -173,28 +175,44 @@ def test_r003_generator_sec_ch_ua_matches_captured_chrome(monkeypatch: pytest.Mo
     assert headers["sec-ch-ua"] == captured["sec-ch-ua"], f"sec-ch-ua가 Chrome 158 캡처와 다름: {headers['sec-ch-ua']}"
 
 
-def test_r004_r033_generator_headers_match_chrome_capture(monkeypatch: pytest.MonkeyPatch) -> None:
-    """R-004, R-033: 헤더의 집합, 순서, 값은 실제 Chrome 158이 최상위 탐색에 보낸 것과 같다.
+@pytest.mark.parametrize(
+    ("capture", "protocol"),
+    [
+        pytest.param(path, protocol, id=path.name)
+        for protocol in ("http", "h2")
+        for path in sorted(CAPTURE_DIR.glob(HEADED_CAPTURE_PATTERN.format(protocol=protocol)))
+    ],
+)
+def test_r004_r033_generator_headers_match_chrome_capture(
+    capture: pathlib.Path, protocol: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-004, R-033: 헤더의 집합, 순서, 값은 실제 Chrome이 최상위 탐색에 보낸 것과 같다.
 
+    저장소의 캡처마다, 받은 시각의 UTC 날짜를 오늘로 두고 받은 Chrome의 메이저를 `version`으로 주어 견준다.
     집합과 순서와 값은 HTTP/2 캡처와, 이름의 대소문자는 HTTP/1.1 캡처와 견준다.
-    두 캡처 모두 `--accept-lang=en-US,en`으로 받아 `Accept-Language`도 그대로 견준다.
+    캡처는 모두 `--accept-lang=en-US,en`으로 받아 `Accept-Language`도 그대로 견준다.
     """
-    h2_capture = json.loads(H2_CAPTURE.read_text(encoding="utf-8"))["headers"]
-    # HTTP/2의 이름은 모두 소문자다. `:`로 시작하는 유사 헤더는 요청 줄에 해당해 뺀다.
-    sent_over_h2 = [
-        (name, value) for name, value in h2_capture if not name.startswith(":") and name not in GOOGLE_HOST_ONLY_HEADERS
-    ]
-    http1_capture = json.loads(HEADED_CAPTURE.read_text(encoding="utf-8"))["headers"]
-    sent_over_http1 = [(name, value) for name, value in http1_capture if name not in HTTP1_ONLY_HEADERS]
-    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    record = json.loads(capture.read_text(encoding="utf-8"))
+    major = int(record["chrome_version"].split(".")[0])
+    captured_on = datetime.datetime.fromisoformat(record["captured_at"]).astimezone(datetime.UTC).date()
+    pin_schedule_and_date(monkeypatch, captured_on)
 
-    headers = _generator.HeaderGenerator(offline=True).get_headers("mac")
+    headers = _generator.HeaderGenerator(offline=True).get_headers("mac", version=major)
 
-    assert len(sent_over_h2) == 13, f"HTTP/2 캡처에서 견줄 헤더가 13개가 아님: {len(sent_over_h2)}개"
-    lowered = [(name.lower(), value) for name, value in headers.items()]
-    assert lowered == sent_over_h2, f"헤더의 집합, 순서, 값이 HTTP/2 캡처와 다름: {lowered}"
-    cased = [(name, value) for name, value in headers.items() if name not in HTTP2_ONLY_HEADERS]
-    assert cased == sent_over_http1, f"이름의 대소문자나 값이 HTTP/1.1 캡처와 다름: {cased}"
+    if protocol == "h2":
+        # HTTP/2의 이름은 모두 소문자다. `:`로 시작하는 유사 헤더는 요청 줄에 해당해 뺀다.
+        sent_over_h2 = [
+            (name, value)
+            for name, value in record["headers"]
+            if not name.startswith(":") and name not in GOOGLE_HOST_ONLY_HEADERS
+        ]
+        assert len(sent_over_h2) == 13, f"HTTP/2 캡처에서 견줄 헤더가 13개가 아님: {len(sent_over_h2)}개"
+        lowered = [(name.lower(), value) for name, value in headers.items()]
+        assert lowered == sent_over_h2, f"헤더의 집합, 순서, 값이 HTTP/2 캡처와 다름: {lowered}"
+    else:
+        sent_over_http1 = [(name, value) for name, value in record["headers"] if name not in HTTP1_ONLY_HEADERS]
+        cased = [(name, value) for name, value in headers.items() if name not in HTTP2_ONLY_HEADERS]
+        assert cased == sent_over_http1, f"이름의 대소문자나 값이 HTTP/1.1 캡처와 다름: {cased}"
 
 
 @pytest.mark.parametrize("platform", ["mac", "win"])

@@ -268,7 +268,7 @@ uv run mypy
    uv run python tools/update_release_data.py
    ```
 
-2. 맥에서 실제 Chrome의 헤더를 다시 받아 적고 시험을 돌린다: `uv run python tools/capture_chrome_headers.py --out tests/data/ --mode headed`, `uv run pytest`.
+2. 맥에서 실제 Chrome의 헤더를 다시 받아 적고 시험을 돌린다: `uv run python tools/capture_chrome_headers.py --out tests/data/ --mode headed`, `uv run pytest`. 이 도구는 HTTP/1.1 캡처만 받는다. HTTP/2 캡처는 결함 대장 `docs/review-1.0.0.md`의 「HTTP/2 캡처 명령」에 있는 NetLog 추출 명령으로 받아, 시험을 돌리기 전에 `tests/data/chrome-<버전>-mac-headed-h2.json`으로 둔다. 헤더 대조 시험은 `tests/data/`에 있는 창이 있는 Chrome의 캡처를 모두 그 캡처를 받은 날짜와 메이저로 견준다.
 3. `uv version <새 버전>`으로 버전을 올린다.
 4. PR을 열어 CI를 통과시키고 머지한다.
 5. `v<버전>` 태그를 push하면 배포 워크플로가 PyPI에 올린다. 저장해 둔 토큰 없이 Trusted Publishing으로 올리며, 올리는 작업은 GitHub environment `pypi`에서 돈다.
