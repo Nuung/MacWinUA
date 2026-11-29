@@ -839,6 +839,19 @@ def test_generator_rejects_cache_arguments_of_wrong_type(arguments: dict[str, An
         assert received in str(caught.value), f"받은 값과 그 타입을 알리지 않음: {caught.value}"
 
 
+def test_generator_rejects_empty_cache_dir() -> None:
+    """캐시 디렉터리로 빈 문자열을 주면 만들 때 거부한다. 그대로 두면 현재 디렉터리가 되어 캐시 파일이 작업 디렉터리에 생긴다.
+
+    상대 경로는 사용자가 준 그대로 현재 디렉터리를 기준으로 받는다. 오프라인이어도 같은 검사를 한다.
+    """
+    for offline in (False, True):
+        with pytest.raises(_chrome.UAError) as caught:
+            _generator.HeaderGenerator(offline=offline, cache_dir="")
+
+        assert_korean_value_error(caught.value)
+        assert "cache_dir" in str(caught.value), f"어느 인자가 잘못됐는지 알리지 않음: {caught.value}"
+
+
 @pytest.mark.usefixtures("online")
 def test_r012_generator_first_call_does_not_wait_for_slow_api(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

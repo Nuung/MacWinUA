@@ -38,6 +38,7 @@ class HeaderGenerator:
         `cache_dir`를 주지 않으면 운영체제의 사용자 캐시 디렉터리 아래 `macwinua`를 쓴다.
         `cache_ttl`이 0이면 부를 때마다 API에 묻고, 음수면 `UAError`를 낸다.
         `cache_ttl`이 `timedelta`가 아니거나 `cache_dir`가 문자열도 경로도 아니어도 `UAError`를 낸다.
+        `cache_dir`가 빈 문자열이어도 `UAError`를 낸다. 상대 경로는 현재 디렉터리를 기준으로 그대로 쓴다.
         만들 때는 어느 쪽이든 네트워크와 파일을 쓰지 않는다.
         """
         if not isinstance(cache_ttl, datetime.timedelta):
@@ -48,6 +49,9 @@ class HeaderGenerator:
             directory = None if cache_dir is None else pathlib.Path(cache_dir)
         except TypeError:
             raise _chrome.UAError(f"cache_dir는 문자열이나 경로여야 한다: {cache_dir!r} ({type(cache_dir).__name__})") from None
+        # 빈 문자열은 경로로 바꾸면 현재 디렉터리가 되어, 캐시 파일이 뜻하지 않게 작업 디렉터리에 생긴다.
+        if cache_dir == "":
+            raise _chrome.UAError("cache_dir는 빈 문자열이면 안 된다. 기본 캐시 디렉터리를 쓰려면 주지 않거나 None을 준다.")
         # 메이저를 물어볼 온라인 조회다. 오프라인이면 없어서 내장 일정만 쓴다.
         self._live: Callable[[datetime.date], int | None] | None = (
             None if offline else _adapters.LiveMajorSource(directory, cache_ttl).current_major
