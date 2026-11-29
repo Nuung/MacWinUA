@@ -100,11 +100,19 @@ def test_r021_comments_and_docstrings_are_korean() -> None:
     assert not violations, "한글 없이 영어로만 쓴 주석이나 docstring:\n" + "\n".join(violations)
 
 
-@pytest.mark.parametrize("extract", [pytest.param(comments, id="code-comments"), pytest.param(docstrings, id="docstrings")])
-def test_prose_has_no_forbidden_punctuation(extract: Callable[[str], Iterator[tuple[int, str]]]) -> None:
-    """주석과 docstring에 가운뎃점, 줄표, 두 개 이상 이어진 하이픈을 쓰지 않는다."""
+@pytest.mark.parametrize(
+    ("files", "extract"),
+    [
+        pytest.param(checked_files, comments, id="code-comments"),
+        pytest.param(checked_files, docstrings, id="docstrings"),
+    ],
+)
+def test_prose_has_no_forbidden_punctuation(
+    files: Callable[[], list[pathlib.Path]], extract: Callable[[str], Iterator[tuple[int, str]]]
+) -> None:
+    """주석과 docstring에 가운뎃점, 줄표, 두 개 이상 이어진 하이픈을 쓰지 않는다. 검사할 파일과 글을 뽑는 법은 매개변수다."""
     violations: list[str] = []
-    for path in checked_files():
+    for path in files():
         for line, text in extract(path.read_text(encoding="utf-8")):
             if FORBIDDEN_CHARACTERS.search(text) or HYPHEN_RUN.search(OPTION_PREFIX.sub("", text)):
                 violations.append(f"{path.relative_to(ROOT)}:{line}: {text.strip().splitlines()[0]}")
