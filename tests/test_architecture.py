@@ -15,7 +15,7 @@ from tests._support import HANGUL, ROOT, load_pyproject, pyproject_value
 
 SOURCE_DIRS = ("macwinua", "tests", "tools", "examples")
 # 1.0에서 다시 쓸 옛 파일이다. 그때까지 아래 검사에서 뺀다.
-LEGACY_FILES = frozenset({"examples/basic_usage.py"})
+LEGACY_FILES: frozenset[str] = frozenset()
 # 도구에게 하는 말이라 사람이 읽는 글이 아닌 주석의 머리말.
 TOOL_COMMENT_PREFIXES = ("!", "noqa", "type:", "pragma:", "fmt:", "isort:")
 URL_ONLY = re.compile(r"<?https?://\S+>?")

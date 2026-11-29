@@ -93,13 +93,21 @@ def migration_table(text: str) -> tuple[list[str], list[list[str]]]:
 
 
 @pytest.mark.usefixtures("isolated_home")
-@pytest.mark.parametrize("document", [pytest.param("README.md", id="README.md")])
+@pytest.mark.parametrize(
+    "document",
+    [
+        pytest.param("README.md", id="README.md"),
+        # R-019: 0.5의 예시는 없어진 이름과 requests, httpx를 쓰고 함수 안에서 import했다.
+        pytest.param("examples/basic_usage.py", id="examples/basic_usage.py"),
+    ],
+)
 def test_documented_code_runs_offline_without_io(document: str) -> None:
-    """문서의 Python 예시를 모두 이어 새 프로세스에서 돌리면 오류 없이 끝난다.
+    """문서의 Python 예시를 모두 이어 새 프로세스에서 돌리면 오류 없이 끝난다. 예시 파일은 통째로 돌린다.
 
     네트워크, 파일 쓰기, 홈 아래 읽기, stderr 출력이 없어야 한다.
     """
-    blocks = python_blocks((ROOT / document).read_text(encoding="utf-8"))
+    text = (ROOT / document).read_text(encoding="utf-8")
+    blocks = [text] if document.endswith(".py") else python_blocks(text)
     assert blocks, f"{document}에 Python 예시가 없음"
 
     result = run_audited("\n".join(blocks))
