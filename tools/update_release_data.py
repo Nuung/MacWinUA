@@ -16,7 +16,6 @@ import pathlib
 import sys
 import urllib.error
 import urllib.request
-from typing import Any
 
 from macwinua import _adapters, _chrome
 
@@ -33,11 +32,20 @@ def _today() -> datetime.date:
     return datetime.datetime.now(datetime.UTC).date()
 
 
-def extract_schedule(payload: dict[str, Any]) -> list[tuple[int, datetime.date]]:
-    """Dash 응답의 마일스톤마다 메이저 번호와 stable 날짜만 뽑는다. 메이저가 정수가 아니면 `ValueError`를 낸다."""
+def extract_schedule(payload: object) -> list[tuple[int, datetime.date]]:
+    """Dash 응답의 마일스톤마다 메이저 번호와 stable 날짜만 뽑는다.
+
+    응답이 `mstones` 목록을 가진 객체가 아니거나, 항목이 `stable_date` 글자를 가진 객체가 아니거나,
+    메이저가 정수가 아니면 `ValueError`를 낸다.
+    """
+    milestones = payload.get("mstones") if isinstance(payload, dict) else None
+    if not isinstance(milestones, list):
+        raise ValueError(f"Dash 자료가 mstones 목록을 가진 객체가 아님: {type(payload).__name__}")
     schedule: list[tuple[int, datetime.date]] = []
-    for milestone in payload["mstones"]:
-        major = milestone["mstone"]
+    for milestone in milestones:
+        if not isinstance(milestone, dict) or not isinstance(milestone.get("stable_date"), str):
+            raise ValueError(f"Dash 자료의 마일스톤이 stable_date 글자를 가진 객체가 아님: {milestone!r}")
+        major = milestone.get("mstone")
         # 불 값은 정수의 하위 타입이라 따로 거른다.
         if isinstance(major, bool) or not isinstance(major, int):
             raise ValueError(f"Dash 자료의 mstone이 정수가 아님: {major!r} ({type(major).__name__})")
@@ -85,7 +93,7 @@ def render_module(schedule: list[tuple[int, datetime.date]], *, generated_on: da
     return "\n".join(lines) + "\n"
 
 
-def load_payload(from_file: pathlib.Path | None) -> dict[str, Any]:
+def load_payload(from_file: pathlib.Path | None) -> object:
     """파일을 받으면 그 파일을 읽고, 아니면 Dash에서 일정을 받는다. Dash 응답이 1 MiB를 넘으면 `ValueError`를 낸다."""
     if from_file is not None:
         text = from_file.read_text(encoding="utf-8")
@@ -102,7 +110,7 @@ def load_payload(from_file: pathlib.Path | None) -> dict[str, Any]:
         if len(body) > MAX_DASH_RESPONSE_BYTES:
             raise ValueError(f"Dash 응답 본문이 상한 {MAX_DASH_RESPONSE_BYTES}바이트를 넘음")
         text = body.decode("utf-8")
-    payload: dict[str, Any] = json.loads(text)
+    payload: object = json.loads(text)
     return payload
 
 
