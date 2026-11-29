@@ -18,3 +18,32 @@ def test_r002_platform_token_matches_chromium_unified_platform(platform: _chrome
 
     expected = f"Mozilla/5.0 ({token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
     assert user_agent == expected, f"{platform} UA가 Chromium 소스의 틀과 토큰으로 만든 값과 다름: {user_agent}"
+
+
+def test_grease_brand_matches_chromium_unittest_vectors() -> None:
+    """GREASE 브랜드와 브랜드 셋 목록은 Chromium `user_agent_utils_unittest.cc`의 기대값과 같다."""
+    assert _chrome.grease_brand(84) == ("Not;A=Brand", "8"), f"씨앗 84의 GREASE 브랜드가 다름: {_chrome.grease_brand(84)}"
+    assert _chrome.grease_brand(86) == ("Not?A_Brand", "24"), f"씨앗 86의 GREASE 브랜드가 다름: {_chrome.grease_brand(86)}"
+    # Chromium 시험은 제품 브랜드 자리에 "Totally A Brand"를 넣는다. 여기서는 그 자리가 Google Chrome이다.
+    assert _chrome.sec_ch_ua(84) == '"Not;A=Brand";v="8", "Chromium";v="84", "Google Chrome";v="84"', (
+        f"씨앗 84의 브랜드 셋 목록이 다름: {_chrome.sec_ch_ua(84)}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("major", "expected"),
+    [
+        pytest.param(156, '"Not:A-Brand";v="8", "Chromium";v="156", "Google Chrome";v="156"', id="156"),
+        pytest.param(157, '"Not-A.Brand";v="99", "Google Chrome";v="157", "Chromium";v="157"', id="157"),
+        pytest.param(158, '"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"', id="158"),
+        pytest.param(159, '"Google Chrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"', id="159"),
+        pytest.param(160, '"Chromium";v="160", "Google Chrome";v="160", "Not)A;Brand";v="99"', id="160"),
+        pytest.param(161, '"Google Chrome";v="161", "Chromium";v="161", "Not;A=Brand";v="24"', id="161"),
+    ],
+)
+def test_r003_sec_ch_ua_order_depends_on_major(major: int, expected: str) -> None:
+    """R-003: 브랜드 순서와 GREASE 브랜드는 메이저마다 바뀐다. 이어진 여섯 메이저가 순열 여섯 가지를 한 번씩 쓴다.
+
+    기대값은 Chromium 소스의 표를 손으로 계산했고, 158은 실제 Chrome 캡처와 같다.
+    """
+    assert _chrome.sec_ch_ua(major) == expected, f"메이저 {major}의 sec-ch-ua가 손계산과 다름: {_chrome.sec_ch_ua(major)}"

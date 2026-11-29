@@ -20,6 +20,30 @@ def user_agent(platform: Platform, major: int) -> str:
     return f"Mozilla/5.0 ({token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
 
 
+# GREASE 브랜드의 글자와 버전, 브랜드 셋의 자리 순열은 Chromium 표를 그대로 옮겼다. 씨앗은 메이저다.
+# (`GetGreasedUserAgentBrandVersion`, `GetRandomOrder`, 위와 같은 파일)
+_GREASE_CHARACTERS = (" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_")
+_GREASE_VERSIONS = ("8", "99", "24")
+_BRAND_ORDERS = ((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0))
+
+
+def grease_brand(major: int) -> tuple[str, str]:
+    """실제 브랜드가 아닌 GREASE 브랜드의 이름과 버전을 돌려준다. 메이저마다 달라진다."""
+    first = _GREASE_CHARACTERS[major % len(_GREASE_CHARACTERS)]
+    second = _GREASE_CHARACTERS[(major + 1) % len(_GREASE_CHARACTERS)]
+    return f"Not{first}A{second}Brand", _GREASE_VERSIONS[major % len(_GREASE_VERSIONS)]
+
+
+def sec_ch_ua(major: int) -> str:
+    """메이저에 맞는 `sec-ch-ua` 값을 돌려준다. 브랜드 셋의 순서도 메이저마다 달라진다."""
+    brands = [grease_brand(major), ("Chromium", str(major)), ("Google Chrome", str(major))]
+    ordered = list(brands)
+    # 순열의 i번째 값은 i번째 브랜드가 갈 자리다(`ShuffleBrandList`).
+    for brand, position in zip(brands, _BRAND_ORDERS[major % len(_BRAND_ORDERS)], strict=True):
+        ordered[position] = brand
+    return ", ".join(f'"{name}";v="{version}"' for name, version in ordered)
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class ReleaseSchedule:
     """Chrome stable 출시 일정. 메이저와 stable 날짜의 쌍을 날짜가 이른 것부터 가진다."""
