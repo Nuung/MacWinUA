@@ -333,15 +333,18 @@ def test_generator_rejects_version_outside_three_majors(monkeypatch: pytest.Monk
 
 
 @pytest.mark.parametrize(
-    "version",
+    ("version", "received"),
     [
-        pytest.param("158", id="str"),
-        pytest.param(158.0, id="float"),
-        pytest.param(True, id="bool"),
+        pytest.param("158", "'158' (str)", id="str"),
+        pytest.param(158.0, "158.0 (float)", id="float"),
+        pytest.param(True, "True (bool)", id="bool"),
     ],
 )
-def test_generator_rejects_non_int_version(version: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """버전은 정수만 받는다. 숫자로 읽히는 문자열, 값이 같은 실수, 불 값도 정수여야 한다고 알리며 거부한다."""
+def test_generator_rejects_non_int_version(version: Any, received: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """버전은 정수만 받는다. 숫자로 읽히는 문자열, 값이 같은 실수, 불 값도 정수여야 한다고 알리며 거부한다.
+
+    메시지에는 받은 값과 그 타입 이름을 함께 적는다. `158`과 `'158'`처럼 눈으로 헷갈리는 값을 가려 주려는 것이다.
+    """
     pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
     generator = _generator.HeaderGenerator(offline=True)
 
@@ -350,6 +353,7 @@ def test_generator_rejects_non_int_version(version: Any, monkeypatch: pytest.Mon
             call("mac", version=version)
         assert_korean_value_error(caught.value)
         assert "정수" in str(caught.value), f"정수여야 한다고 알리지 않음: {caught.value}"
+        assert received in str(caught.value), f"받은 값과 타입 이름 {received}를 알리지 않음: {caught.value}"
 
 
 @pytest.mark.parametrize(
