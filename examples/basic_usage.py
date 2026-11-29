@@ -21,7 +21,12 @@ def main() -> None:
 
     # 메이저는 두 주쯤마다 바뀌므로 숫자를 박아 두지 않고 오늘의 메이저에서 센다.
     current = int(mac_user_agent.split("Chrome/")[1].split(".")[0])
-    print("두 메이저 전:", generator.get_headers("win", version=current - 2)["sec-ch-ua"])
+    try:
+        older = generator.get_headers("win", version=current - 2)
+    except UAError:
+        # 두 호출 사이에 오늘의 메이저가 바뀌었다. 버전을 주지 않고 오늘의 메이저로 받는다.
+        older = generator.get_headers("win")
+    print("두 메이저 전:", older["sec-ch-ua"])
     try:
         generator.get_headers("win", version=current + 1)
     except UAError as error:

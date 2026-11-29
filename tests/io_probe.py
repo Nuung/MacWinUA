@@ -4,6 +4,7 @@
 감사 훅은 `macwinua`보다 먼저 걸어야 하므로 아래 import의 순서에 뜻이 있다.
 """
 
+import contextlib
 import json
 import sys
 from typing import Literal
@@ -17,15 +18,21 @@ PLATFORMS: tuple[Literal["mac", "win"], ...] = ("mac", "win")
 
 
 def exercise(generator: macwinua.HeaderGenerator) -> None:
-    """두 플랫폼과 받는 메이저 셋으로 User-Agent와 헤더를 여러 번 만든다."""
+    """두 플랫폼과 받는 메이저 셋으로 User-Agent와 헤더를 여러 번 만든다.
+
+    버전은 첫 호출에서 구한 메이저로 센다. 그 뒤에 오늘의 메이저가 바뀌어 범위를 벗어난 버전의 `UAError`는 넘긴다.
+    """
     current = int(generator.user_agent("mac").partition("Chrome/")[2].partition(".")[0])
     for _ in range(3):
         generator.user_agent()
         generator.get_headers()
         for platform in PLATFORMS:
-            for version in (None, current, current - 1, current - 2):
-                generator.user_agent(platform, version)
-                generator.get_headers(platform, version, {"X-Probe": "1"})
+            generator.user_agent(platform)
+            generator.get_headers(platform, None, {"X-Probe": "1"})
+            for version in (current, current - 1, current - 2):
+                with contextlib.suppress(macwinua.UAError):
+                    generator.user_agent(platform, version)
+                    generator.get_headers(platform, version, {"X-Probe": "1"})
 
 
 def surface() -> dict[str, object]:

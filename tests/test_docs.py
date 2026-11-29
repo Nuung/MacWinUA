@@ -1,5 +1,6 @@
 """문서가 1.0 표면과 맞는지, 예시가 네트워크와 파일 쓰기 없이 도는지, 알려야 할 사실을 적었는지 확인한다."""
 
+import datetime
 import json
 import os
 import re
@@ -9,7 +10,8 @@ from collections.abc import Callable
 
 import pytest
 
-from macwinua import HeaderGenerator
+from examples import basic_usage
+from macwinua import HeaderGenerator, UAError, _generator
 from tests._support import ROOT
 
 README = ROOT / "README.md"
@@ -63,6 +65,8 @@ REMOVED_0_5_NAMES = (
 )
 # 3.10을 함께 지원하는 프로젝트가 걸 고정이다. README 대응표에서는 0.5 칸이 아니라 설명 칸에 있다.
 VERSION_PIN = "macwinua<1"
+# 내장 일정으로 오늘의 메이저가 158에서 159로 바뀌는 날이다. 159의 stable 날짜 2026-12-08에서 6일 뒤다.
+MAJOR_CHANGE_DAY = datetime.date(2026, 12, 14)
 
 
 def python_blocks(text: str) -> list[str]:
@@ -138,6 +142,24 @@ def test_documented_code_runs_offline_without_io(document: str) -> None:
     # 마지막 줄은 감사 훅이 찍은 사건 목록이다.
     printed = [line for line in result.stdout.splitlines()[:-1] if line.strip()]
     assert printed, f"{document}의 예시가 아무것도 찍지 않음"
+
+
+@pytest.mark.usefixtures("isolated_home")
+def test_r056_example_survives_major_change_between_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R-056: 예시는 첫 호출 뒤에 오늘의 메이저가 바뀌어도 `UAError`로 멈추지 않고 끝까지 돈다.
+
+    첫 호출의 날짜는 2026-12-13(오늘의 메이저 158)이고 그 뒤는 2026-12-14(159)다.
+    """
+    day_before = MAJOR_CHANGE_DAY - datetime.timedelta(days=1)
+    majors = [_generator._SCHEDULE.current_major(day) for day in (day_before, MAJOR_CHANGE_DAY)]
+    assert majors == [158, 159], f"내장 일정에서 {day_before}와 {MAJOR_CHANGE_DAY}의 메이저가 158과 159가 아님: {majors}"
+    days = iter([day_before])
+    monkeypatch.setattr(_generator, "_today", lambda: next(days, MAJOR_CHANGE_DAY))
+
+    try:
+        basic_usage.main()
+    except UAError as error:
+        pytest.fail(f"예시가 두 호출 사이에 메이저가 바뀌자 UAError로 멈춤: {error}")
 
 
 def test_readme_has_no_fixed_major_literal() -> None:
