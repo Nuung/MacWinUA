@@ -5,9 +5,11 @@ import io
 import pathlib
 import re
 import tokenize
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
-from tests.conftest import ROOT
+import pytest
+
+from tests.conftest import ROOT, load_pyproject, pyproject_value
 
 SOURCE_DIRS = ("macwinua", "tests", "tools", "examples")
 # 1.0에서 다시 쓰거나 지울 옛 파일이다. 그때까지 아래 검사에서 뺀다.
@@ -30,6 +32,11 @@ TOOL_COMMENT_PREFIXES = ("!", "noqa", "type:", "pragma:", "fmt:", "isort:")
 URL_ONLY = re.compile(r"<?https?://\S+>?")
 ENGLISH_WORD = re.compile(r"[A-Za-z]{2,}")
 HANGUL = re.compile(r"[가-힣]")
+# 가운뎃점 셋(U+00B7, U+318D, U+30FB)과 줄표 둘(U+2013, U+2014).
+FORBIDDEN_CHARACTERS = re.compile("[\u00b7\u318d\u30fb\u2013\u2014]")
+# 명령줄 옵션 머리의 하이픈 둘은 글이 아니라 코드라서 센 뒤에 뺀다.
+OPTION_PREFIX = re.compile(r"(?<![\w-])--(?=[A-Za-z])")
+HYPHEN_RUN = re.compile(r"-{2,}")
 
 
 def checked_files() -> list[pathlib.Path]:
@@ -69,3 +76,51 @@ def test_r021_comments_and_docstrings_are_korean() -> None:
                 violations.append(f"{path.relative_to(ROOT)}:{line}: {text.strip().splitlines()[0]}")
 
     assert not violations, "한글 없이 영어로만 쓴 주석이나 docstring:\n" + "\n".join(violations)
+
+
+@pytest.mark.parametrize("extract", [pytest.param(comments, id="code-comments"), pytest.param(docstrings, id="docstrings")])
+def test_prose_has_no_forbidden_punctuation(extract: Callable[[str], Iterator[tuple[int, str]]]) -> None:
+    """주석과 docstring에 가운뎃점, 줄표, 두 개 이상 이어진 하이픈을 쓰지 않는다."""
+    violations: list[str] = []
+    for path in checked_files():
+        for line, text in extract(path.read_text(encoding="utf-8")):
+            if FORBIDDEN_CHARACTERS.search(text) or HYPHEN_RUN.search(OPTION_PREFIX.sub("", text)):
+                violations.append(f"{path.relative_to(ROOT)}:{line}: {text.strip().splitlines()[0]}")
+
+    assert not violations, "글에 쓰지 않는 문장 부호가 있음:\n" + "\n".join(violations)
+
+
+def test_no_builtin_dunder_import_calls() -> None:
+    """`__import__`를 불러 모듈을 싣지 않는다. 이 호출은 린트의 금지 목록이 잡지 못한다."""
+    violations: list[str] = []
+    for path in checked_files():
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            called = node.func
+            name = called.id if isinstance(called, ast.Name) else called.attr if isinstance(called, ast.Attribute) else ""
+            if name == "__import__":
+                violations.append(f"{path.relative_to(ROOT)}:{node.lineno}")
+
+    assert not violations, "`__import__` 호출이 있음:\n" + "\n".join(violations)
+
+
+def test_legacy_exclusion_list_is_consistent() -> None:
+    """옛 파일 목록은 ruff 제외 목록, mypy 예외 목록, 이 파일의 목록 세 곳에서 같다."""
+    pyproject = load_pyproject()
+
+    ruff_excluded = set(pyproject_value(pyproject, "tool", "ruff", "extend-exclude"))
+    assert ruff_excluded == LEGACY_FILES, f"ruff extend-exclude가 옛 파일 목록과 다름: {sorted(ruff_excluded ^ LEGACY_FILES)}"
+
+    # mypy는 files에 적은 디렉터리만 보므로, 그 밖의 옛 파일은 예외 목록에 없어야 한다.
+    mypy_roots = tuple(f"{name}/" for name in pyproject_value(pyproject, "tool", "mypy", "files"))
+    expected_modules = {
+        path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+        for path in LEGACY_FILES
+        if path.startswith(mypy_roots)
+    }
+    overrides = pyproject_value(pyproject, "tool", "mypy", "overrides")
+    ignored_modules = {module for override in overrides if override.get("ignore_errors") for module in override["module"]}
+    assert ignored_modules == expected_modules, (
+        f"mypy 예외 목록이 옛 파일 목록과 다름: {sorted(ignored_modules ^ expected_modules)}"
+    )
