@@ -354,6 +354,13 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
             (),
             id="changelog-floor-encoding-offline",
         ),
+        # 0.5는 `urllib.request.urlopen`으로 물어 깔아 둔 opener를 거쳤다. 1.0은 부를 때마다 새 opener를 만든다.
+        pytest.param(
+            f"CHANGELOG.md#{CHANGELOG_1_0_HEADING}",
+            (r"`urllib\.request\.install_opener`로 .{0,40}쓰지 않는다", r"프록시 환경 변수", r"추정으로 돌아간다"),
+            (),
+            id="changelog-installed-opener-not-used",
+        ),
         # R-018: 0.5의 SECURITY.md는 GitHub 템플릿 그대로였고 버전 표가 실제와 달랐다.
         pytest.param(
             "SECURITY.md",

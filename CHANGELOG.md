@@ -20,6 +20,7 @@ MacWinUA의 릴리스마다 바뀐 점을 적는다. 1.x 동안 공개 이름은
 - `extra_headers`를 검사한다. 매핑이 아니거나, 이름이나 값이 문자열이 아니거나, 이름에 HTTP token 밖의 글자(공백, 콜론, 줄바꿈 등)가 있거나, 값에 탭 말고 ASCII 제어 문자가 있으면 `UAError`다. 0.5는 그대로 냈다.
 - `version`은 오늘의 메이저와 그 아래 둘만 받는다. 극소수에게만 먼저 배포되는 다음 메이저(조기 stable)를 주면 `UAError`다. 0.5는 API 목록 맨 위의 버전을 최신으로 보아 그 메이저를 받았다(2026-11-29에는 159).
 - 로거 이름이 `macwinua.core`에서 `macwinua`로 바뀌었다.
+- Version History API에 물을 때마다 opener를 새로 만들므로, `urllib.request.install_opener`로 깐 opener를 1.0은 쓰지 않는다. 0.5는 `urllib.request.urlopen`으로 물어 깔아 둔 opener를 거쳤다. 프록시 환경 변수(`HTTPS_PROXY`, `no_proxy` 등)는 물을 때마다 읽어 따르고, 조회가 실패하면 예외 없이 내장 일정의 추정으로 돌아간다.
 - 캐시 유효 기간의 기본값이 7일에서 24시간으로 바뀌었다. `cache_ttl`로 바꿀 수 있다.
 - 캐시 위치가 `~/.macwinua/`에서 운영체제별 사용자 캐시 디렉터리로 바뀌었다(macOS는 `~/Library/Caches/macwinua/`). 위치는 `cache_dir`로 바꿀 수 있고, 1.0은 `~/.macwinua/`를 쓰지 않으므로 지워도 된다.
 - `__version__`은 코드에 적은 글자가 아니라 설치 정보에서 읽는다. 설치 정보가 없으면(소스 트리를 경로에 넣어 쓰는 경우) `"0+unknown"`이다.
