@@ -1,22 +1,15 @@
-"""여러 시험이 함께 쓰는 보호막과 저장소 경로, 설정 읽기 도우미."""
+"""모든 시험에 걸리는 보호막 고정물과 그 전용 도우미."""
 
 import ipaddress
-import pathlib
 import socket
-import tomllib
 from typing import Any
 
 import pytest
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-
+from tests._support import NetworkGuardError
 
 # 표준 라이브러리는 프록시 변수를 대문자와 소문자 이름으로 모두 읽는다.
 PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
-
-
-class NetworkGuardError(RuntimeError):
-    """시험이 루프백 밖으로 연결하거나 이름을 조회하려 할 때 보호막이 내는 오류."""
 
 
 def is_loopback_address(address: Any) -> bool:
@@ -57,24 +50,3 @@ def offline_guard(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
         return real_getaddrinfo(host, *args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
-
-
-def load_pyproject() -> dict[str, Any]:
-    """저장소 루트의 pyproject.toml을 읽어 돌려준다."""
-    return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-
-
-def pyproject_value(pyproject: dict[str, Any], *keys: str) -> Any:
-    """키 경로의 값을 돌려준다. 경로가 끊기면 어느 항목이 없는지 알리며 실패한다."""
-    value: Any = pyproject
-    for depth, key in enumerate(keys, start=1):
-        assert isinstance(value, dict) and key in value, f"pyproject.toml에 {'.'.join(keys[:depth])} 항목이 없음"
-        value = value[key]
-    return value
-
-
-def python_classifier_minors(pyproject: dict[str, Any]) -> set[str]:
-    """분류자에 적은 Python 부 버전(예: 3.11)을 돌려준다."""
-    prefix = "Programming Language :: Python :: "
-    classifiers = pyproject_value(pyproject, "project", "classifiers")
-    return {name.removeprefix(prefix) for name in classifiers if name.startswith(prefix + "3.")}

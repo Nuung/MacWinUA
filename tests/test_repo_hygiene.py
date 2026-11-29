@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from tests.conftest import ROOT
+from tests._support import ROOT
 
 MAX_BYTES = 500 * 1024
 

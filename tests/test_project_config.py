@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from tests.conftest import ROOT, load_pyproject, pyproject_value, python_classifier_minors
+from tests._support import ROOT, load_pyproject, pyproject_value, python_classifier_minors
 
 
 def test_pyproject_uses_only_pep621_and_pep735_tables() -> None:

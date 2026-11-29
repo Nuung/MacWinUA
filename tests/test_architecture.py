@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from tests.conftest import ROOT, load_pyproject, pyproject_value
+from tests._support import HANGUL, ROOT, load_pyproject, pyproject_value
 
 SOURCE_DIRS = ("macwinua", "tests", "tools", "examples")
 # 1.0에서 다시 쓰거나 지울 옛 파일이다. 그때까지 아래 검사에서 뺀다.
@@ -31,7 +31,6 @@ LEGACY_FILES = frozenset(
 TOOL_COMMENT_PREFIXES = ("!", "noqa", "type:", "pragma:", "fmt:", "isort:")
 URL_ONLY = re.compile(r"<?https?://\S+>?")
 ENGLISH_WORD = re.compile(r"[A-Za-z]{2,}")
-HANGUL = re.compile(r"[가-힣]")
 # 가운뎃점 셋(U+00B7, U+318D, U+30FB)과 줄표 둘(U+2013, U+2014).
 FORBIDDEN_CHARACTERS = re.compile("[\u00b7\u318d\u30fb\u2013\u2014]")
 # 명령줄 옵션 머리의 하이픈 둘은 글이 아니라 코드라서 센 뒤에 뺀다.

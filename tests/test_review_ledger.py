@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from tests.conftest import ROOT, load_pyproject, pyproject_value
+from tests._support import ROOT, load_pyproject, pyproject_value
 
 LEDGER = ROOT / "docs" / "review-1.0.0.md"
 COLUMNS = ["번호", "심각도", "위치", "설명", "근거", "처리", "발견 회차", "상태"]

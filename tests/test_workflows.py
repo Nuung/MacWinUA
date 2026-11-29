@@ -5,7 +5,7 @@ from collections.abc import Callable
 
 import pytest
 
-from tests.conftest import ROOT, load_pyproject, pyproject_value, python_classifier_minors
+from tests._support import ROOT, load_pyproject, pyproject_value, python_classifier_minors
 
 WORKFLOWS = ROOT / ".github" / "workflows"
 ALLOWED_ACTIONS = {"actions/checkout", "astral-sh/setup-uv"}

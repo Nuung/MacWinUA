@@ -7,7 +7,7 @@ import shutil
 
 import pytest
 
-from tests.conftest import ROOT
+from tests._support import ROOT
 from tools import capture_chrome_headers as capture_tool
 
 # 순서와 대소문자를 일부러 섞었다. 서버는 받은 그대로 적어야 한다.

@@ -8,10 +8,9 @@ import pathlib
 import pytest
 
 from macwinua import _release_schedule
-from tests.conftest import ROOT
+from tests._support import DASH_FIXTURE
 from tools import update_release_data
 
-DASH_FIXTURE = ROOT / "tests" / "data" / "chromiumdash-schedule-2026-11-29.json"
 # 도구가 내야 하는 모듈 글을 손으로 적었다. 서식은 ruff format이 내는 꼴이다.
 EXPECTED_MODULE = '''\
 """Chromium Dash에서 받은 Chrome stable 출시 일정. `tools/update_release_data.py`가 만들며 손으로 고치지 않는다."""

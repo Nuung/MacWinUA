@@ -3,7 +3,6 @@
 import datetime
 import inspect
 import json
-import re
 import types
 from collections.abc import Sequence
 from typing import Any, Self
@@ -11,10 +10,9 @@ from typing import Any, Self
 import pytest
 
 from macwinua import _chrome, _generator
-from tests.conftest import ROOT
+from tests._support import DASH_FIXTURE, HANGUL, ROOT
 from tools import update_release_data
 
-DASH_FIXTURE = ROOT / "tests" / "data" / "chromiumdash-schedule-2026-11-29.json"
 # 이 맥의 Chrome 158이 창을 띄운 채 최상위 탐색에 보낸 헤더다.
 HEADED_CAPTURE = ROOT / "tests" / "data" / "chrome-158.0.8127.89-mac-headed-http.json"
 # 같은 Chrome이 Google 호스트로 가는 최상위 탐색에 HTTP/2로 보낸 헤더다. `Priority`는 HTTP/2에서만 나간다.
@@ -68,9 +66,6 @@ class KoreaCalendar(datetime.date):
     def today(cls) -> Self:
         local = FROZEN_INSTANT.astimezone(KOREA_TIME)
         return cls(local.year, local.month, local.day)
-
-
-HANGUL = re.compile(r"[가-힣]")
 
 
 def assert_korean_value_error(error: BaseException) -> None:

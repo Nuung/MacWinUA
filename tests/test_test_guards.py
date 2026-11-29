@@ -8,7 +8,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from tests.conftest import ROOT, NetworkGuardError
+from tests._support import ROOT, NetworkGuardError
 
 # 모듈을 읽을 때는 아직 보호막이 걸리기 전이라 원래 함수다.
 REAL_CONNECT = socket.socket.connect
