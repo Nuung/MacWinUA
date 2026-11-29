@@ -1,427 +1,272 @@
 # MacWinUA
 
-> [!NOTE]
-> A library for generating realistic browser headers for macOS and Windows platforms — always the freshest Chrome headers.
+> 이 문서는 1.0 문서다. 0.5.250826을 쓰고 있다면 [0.5.250826 문서](https://github.com/Nuung/MacWinUA/tree/v0.5.250826)를 본다.
 
-[![PyPI version](https://badge.fury.io/py/MacWinUA.svg)](https://badge.fury.io/py/MacWinUA)
-[![Python Versions](https://img.shields.io/pypi/pyversions/MacWinUA.svg)](https://pypi.org/project/MacWinUA/)
+[![PyPI version](https://img.shields.io/pypi/v/macwinua.svg)](https://pypi.org/project/macwinua/)
+[![Python Versions](https://img.shields.io/pypi/pyversions/macwinua.svg)](https://pypi.org/project/macwinua/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Coverage](https://img.shields.io/badge/test%20coverage-100%25-brightgreen.svg)](https://github.com/Nuung/MacWinUA)
+[![Coverage (Python 3.11)](https://img.shields.io/badge/test%20coverage-100%25-brightgreen.svg)](https://github.com/Nuung/MacWinUA/actions/workflows/ci.yaml)
 [![CI Status](https://github.com/Nuung/MacWinUA/actions/workflows/ci.yaml/badge.svg)](https://github.com/Nuung/MacWinUA/actions/workflows/ci.yaml)
 
-## 🔄 Why MacWinUA?
+macOS와 Windows의 Chrome이 실제로 보내는 User-Agent와 요청 헤더를 만드는 라이브러리다.
 
-1. **Always fresh**: **_Focus on providing the most up-to-date Chrome headers_!**
-2. **Platform specific**: Tailored for macOS and Windows environments
-3. **Smart caching**: API calls only once per week to minimize overhead
-4. **Simple API**: Easy-to-use, property-based interface
-5. **Zero dependencies**: No external dependencies required
-6. **Thread-safe**: Built for concurrent applications
-7. **Clean architecture**: SOLID principles with proper separation of concerns
+- 오늘 사용자 다수가 쓰는 Chrome stable 메이저를 Google의 Version History API에 물어 정한다. 닿지 못하면 패키지에 넣어 둔 출시 일정으로 어림한다.
+- 헤더의 이름, 순서, 값은 실제 Chrome의 요청을 받아 적은 기록과 Chromium 소스로 맞췄다.
+- 표준 라이브러리만 쓴다. 설치되는 의존 패키지가 없다.
 
-## Installation
+## 설치
 
 ```bash
-pip install MacWinUA
+pip install macwinua
+uv add macwinua
 ```
 
-With Poetry:
+Python 3.11 이상이 필요하다. Python 3.10에서는 pip가 0.5.250826을 고른다. 0.5 계열은 보안 수정을 포함해 더 내지 않는다.
 
-```bash
-poetry add MacWinUA
-```
+uv, Poetry 같은 lock 도구로 Python 3.10과 3.11 이상을 함께 지원하는 프로젝트(예: `python = "^3.10"`)는 1.0을 고를 수 없어 0.5.250826에 조용히 머문다. 이럴 때는 `macwinua<1`로 고정해 두고, 3.10을 뺄 때 1.0으로 옮긴다.
 
-## Requirements
+## 쓰는 법
 
-- Python 3.10 or higher
-
-## 🔥 Usage
-
-### Simple UA Strings
+공개 이름은 기본 인스턴스 `ua`, 클래스 `HeaderGenerator`, 예외 `UAError`, 버전 문자열 `__version__`이다. 메서드는 `get_headers(platform, version, extra_headers)`와 `user_agent(platform, version)` 둘이다.
 
 ```python
 from macwinua import ua
 
-# Get any Chrome User-Agent string (random)
-ua_string = ua.chrome
-
-# Get a macOS Chrome UA
-mac_ua = ua.mac
-
-# Get a Windows Chrome UA
-win_ua = ua.windows
-
-# Get the latest available version's UA
-latest_ua = ua.latest
-
-# Alias for random Chrome UA
-random_ua = ua.random
-```
-
-### Complete Browser Headers
-
-```python
-from macwinua import ua
-
-# Basic Chrome headers
 headers = ua.get_headers()
-
-# macOS Chrome headers
-mac_headers = ua.get_headers(platform="mac")
-
-# Windows Chrome headers
-win_headers = ua.get_headers(platform="win")
-
-# Specific Chrome version
-ver_headers = ua.get_headers(chrome_version="139")
-
-# Specific platform + version
-combo_headers = ua.get_headers(platform="mac", chrome_version="138")
-
-# Add custom headers (merged)
-custom_headers = ua.get_headers(extra_headers={"X-API-KEY": "mykey"})
-
-# Use with requests
-import requests
-response = requests.get("https://example.com", headers=ua.get_headers())
+mac_headers = ua.get_headers("mac")
+win_user_agent = ua.user_agent("win")
+print(headers["User-Agent"])
 ```
 
-### Compatibility Function
+- `platform`은 `"mac"`이나 `"win"`이다. 주지 않으면 둘 가운데 하나를 고른다.
+- `version`을 주지 않으면 오늘의 메이저를 쓴다.
+- `get_headers`는 부를 때마다 새 `dict`를 돌려준다.
 
-For even more concise code:
+### 버전
 
-```python
-from macwinua import get_chrome_headers
-
-headers = get_chrome_headers()  # random
-mac_headers = get_chrome_headers(platform="mac")
-win_headers = get_chrome_headers(platform="win", chrome_version="139")
-```
-
-### Custom Instances
+`version`은 정수이고, 오늘의 메이저와 그 아래 둘만 받는다. 다음 메이저(오늘의 메이저보다 큰 값)는 아직 사용자 다수가 쓰지 않으므로 받지 않는다. 범위 밖이면 받을 수 있는 값을 적은 `UAError`가 난다. 메이저는 두 주쯤마다 바뀌므로 숫자를 박아 두지 말고 예시처럼 오늘의 메이저에서 계산해 쓴다.
 
 ```python
-from macwinua import HeaderGenerator
+from macwinua import UAError, ua
 
-# Create a new instance (uses singleton DataManager internally)
-my_ua = HeaderGenerator()
-
-# Force refresh data from API (bypasses 7-day cache)
-my_ua.force_update()
-
-# Use the same methods as the singleton
-headers = my_ua.get_headers(platform="win")
-```
-
-### Force Update
-
-```python
-from macwinua import force_update
-
-# Force refresh the global singleton with latest data from API
-force_update()
-
-# Now all calls will use the refreshed data
-headers = ua.get_headers()
-```
-
-## Example Usage with HTTP Clients
-
-### With requests
-
-```python
-import requests
-from macwinua import ua
-
-# Create a session
-session = requests.Session()
-
-# Configure with macOS Chrome headers
-session.headers.update(ua.get_headers(platform="mac"))
-
-# Make requests
-response = session.get("https://httpbin.org/headers")
-print(response.json()["headers"]["User-Agent"])
-
-# Change to Windows headers for next request
-session.headers.update(ua.get_headers(platform="win"))
-response = session.get("https://httpbin.org/headers")
-print(response.json()["headers"]["User-Agent"])
-```
-
-### With httpx
-
-```python
-import httpx
-from macwinua import get_chrome_headers
-
-async def fetch_data():
-    headers = get_chrome_headers(platform="mac", chrome_version="139")
-
-    async with httpx.AsyncClient(headers=headers) as client:
-        response = await client.get("https://httpbin.org/headers")
-        return response.json()
-
-# Run the async function
-import asyncio
-result = asyncio.run(fetch_data())
-print(result["headers"]["User-Agent"])
-```
-
-### Custom User-Agent Rotation
-
-```python
-from macwinua import HeaderGenerator
-import random
-import requests
-import time
-
-class UARotator:
-    def __init__(self):
-        self.ua_generator = HeaderGenerator()
-        self.platforms = ["mac", "win"]
-        self.used_uas = set()
-
-    def get_fresh_headers(self, max_attempts=10):
-        """Get headers that haven't been used recently."""
-        for _ in range(max_attempts):
-            platform = random.choice(self.platforms)
-            headers = self.ua_generator.get_headers(platform=platform)
-            ua_string = headers["User-Agent"]
-
-            if ua_string not in self.used_uas:
-                self.used_uas.add(ua_string)
-                # Keep only last 20 UAs to prevent infinite growth
-                if len(self.used_uas) > 20:
-                    self.used_uas.pop()
-                return headers
-
-        # If all attempts failed, return any headers
-        return self.ua_generator.get_headers()
-
-# Usage
-rotator = UARotator()
-session = requests.Session()
-
-for i in range(5):
-    fresh_headers = rotator.get_fresh_headers()
-    session.headers.update(fresh_headers)
-
-    response = session.get("https://httpbin.org/headers")
-    ua_string = response.json()["headers"]["User-Agent"]
-    platform = "macOS" if "Macintosh" in ua_string else "Windows"
-    print(f"Request {i+1} ({platform}): ...{ua_string[-50:]}")
-    time.sleep(1)
-```
-
-## Supported Platforms and Browsers
-
-Currently supports:
-
-- **Chrome versions**: Latest 3 versions - automatically updated
-- **Platforms**: macOS and Windows
-- **Automatic version detection**: Fetches latest versions from Google's API
-- **Smart caching**: Updates version data weekly
-
-## API Reference
-
-### ua (Singleton Instance)
-
-#### Properties
-
-- `ua.chrome` → Random Chrome User-Agent string
-- `ua.mac` → Random macOS Chrome User-Agent string
-- `ua.windows` → Random Windows Chrome User-Agent string
-- `ua.latest` → User-Agent from latest Chrome version
-- `ua.random` → Alias for `ua.chrome`
-
-#### Methods
-
-- `ua.get_headers(platform=None, chrome_version=None, extra_headers=None)` → Complete headers dict
-- `ua.force_update()` → Force refresh data from API
-
-### Functions
-
-- `get_chrome_headers(**kwargs)` → Convenience function using singleton
-- `force_update()` → Force refresh singleton data
-
-### Classes
-
-- `HeaderGenerator(data_manager=None)` → Create header generator instance
-- `UAError` → Base exception class
-- `APIFetchError` → API-related errors
-- `CacheError` → Cache-related errors
-- `DataValidationError` → Data validation errors
-
-## Architecture
-
-MacWinUA follows clean architecture principles with proper separation of concerns:
-
-### Core Components
-
-- **`constants.py`**: Configuration, supported versions, type definitions
-- **`exceptions.py`**: Custom exception classes for different error types
-- **`core.py`**: Data processing components (caching, API fetching, data management)
-- **`ua.py`**: User-facing interface for header generation
-
-### Design Principles
-
-- **Single Responsibility Principle**: Each class has one clear purpose
-- **Open/Closed Principle**: Easy to extend with new platforms or features
-- **Dependency Injection**: Components are loosely coupled and testable
-- **Thread Safety**: All operations are thread-safe for concurrent use
-
-## How It Works
-
-1. **Version Detection**: Fetches latest 3 Chrome versions from Google's official API
-2. **Smart Caching**: Caches version data locally for 7 days to minimize API calls
-3. **Header Generation**: Creates realistic headers with proper sec-ch-ua values
-4. **Fallback System**: Uses hardcoded latest 3 versions (139, 138, 137) if API fails
-5. **Thread Safety**: All operations are thread-safe for concurrent applications
-
-## Cache Behavior
-
-- **Cache Location**: `~/.macwinua/macwinua_cache.json` in user's home directory
-- **Cache Duration**: 7 days
-- **Auto Refresh**: Automatically refreshes expired cache on next use
-- **Force Refresh**: Use `force_update()` to bypass cache
-- **Fallback**: Uses built-in versions (139, 138, 137) if API is unavailable
-
-## Error Handling
-
-```python
-from macwinua import ua, UAError, APIFetchError, CacheError, DataValidationError
+user_agent = ua.user_agent("mac")
+current = int(user_agent.split("Chrome/")[1].split(".")[0])
+older = ua.get_headers("mac", version=current - 2)
 
 try:
-    headers = ua.get_headers(platform="mac", chrome_version="139")
-except UAError as e:
-    print(f"UA Error: {e}")
-except APIFetchError as e:
-    print(f"API Error: {e}")
-except CacheError as e:
-    print(f"Cache Error: {e}")
-except DataValidationError as e:
-    print(f"Data Validation Error: {e}")
+    ua.get_headers("mac", version=current + 1)
+except UAError as error:
+    print(type(error).__name__, error)
 ```
 
-## Development
+- `version`을 줘도 허용 범위를 보려면 오늘의 메이저가 필요해서, 온라인 첫 호출은 최대 2초를 기다릴 수 있다. 기다리지 않으려면 `offline=True`를 쓴다.
+- 온라인 값과 오프라인 추정은 1 차이 날 수 있어서, 같은 `version=<메이저-2>`가 네트워크 상태에 따라 받아지기도 하고 `UAError`가 되기도 한다.
 
-This project uses Poetry for dependency management and packaging.
+### 추가 헤더
 
-### Setup Development Environment
-
-```bash
-# Clone the repository
-git clone https://github.com/Nuung/MacWinUA.git
-cd MacWinUA
-
-# Setup Python 3.10+ with pyenv (optional)
-pyenv install 3.13.0
-pyenv local 3.13.0
-
-# Install dependencies
-poetry install
-
-# Activate the virtual environment
-poetry shell
-```
-
-### Running Tests
-
-```bash
-# Run all tests
-pytest
-
-# Run with coverage
-pytest --cov=macwinua --cov-report=html
-
-# Run specific test file
-pytest tests/test_ua.py
-pytest tests/test_core.py
-
-# Run with verbose output
-pytest -v
-```
-
-### Code Quality
-
-```bash
-# Run linter
-poetry run ruff check macwinua/ tests/
-
-# Run formatter
-poetry run ruff format macwinua/ tests/
-
-# Run type checker
-poetry run mypy macwinua/
-```
-
-### Pre-commit Hooks
-
-```bash
-# Install pre-commit hooks
-pre-commit install
-
-# Run manually on all files
-pre-commit run --all-files
-```
-
-The pre-commit hooks automatically run:
-
-1. Ruff linting and formatting
-2. MyPy type checking
-3. Pytest tests
-
-> [!WARNING] > **_These checks run in CI pipeline, ensuring consistency between local development and automated testing._**
-
-## Performance
-
-MacWinUA is designed for high performance:
-
-- **Singleton Pattern**: Shared data manager reduces memory usage
-- **Smart Caching**: Minimizes API calls (once per week maximum)
-- **Thread Safety**: Efficient concurrent access with minimal locking
-- **Memory Efficient**: Lightweight data structures and minimal dependencies
-
-### Benchmark Results
+`extra_headers`는 이름의 대소문자를 가리지 않고 얹는다. 같은 이름이 있으면 그 자리에서 내가 준 이름과 값으로 바뀌고, 새 이름은 끝에 붙는다.
 
 ```python
-# Simple performance test
-import time
 from macwinua import ua
 
-# Test header generation speed
-start = time.time()
-for _ in range(1000):
-    headers = ua.get_headers()
-end = time.time()
-
-print(f"Generated 1000 headers in {end-start:.3f}s")
-# Typical result: ~0.010s (100,000 headers/second)
+headers = ua.get_headers(
+    "win",
+    extra_headers={"accept-language": "ko-KR,ko;q=0.9,en-US;q=0.8", "X-Request-Id": "42", "Sec-Fetch-User": ""},
+)
+print(list(headers))
 ```
 
-## Comparison with Other Libraries
+- 이름은 HTTP token 글자(RFC 9110)만 쓸 수 있고, 값에는 탭 말고 제어 문자(줄바꿈, NUL 등)를 쓸 수 없다. 어기면 `UAError`다.
+- 값이 빈 문자열이거나 공백뿐이면 그 헤더를 뺀다.
+- 매핑이 아니거나 이름과 값이 문자열이 아니어도 `UAError`다.
 
-Unlike `fake-useragent` and similar libraries, MacWinUA focuses specifically on:
+### 오류
 
-1. **Always up-to-date headers** (including sec-ch-ua values)
-2. **Realistic header combinations** for perfect browser impersonation
-3. **Chrome-only focus** with macOS and Windows platforms
-4. **Zero dependencies** and lightweight design
-5. **Smart caching** to minimize API overhead
-6. **Thread-safe operations** for production applications
-7. **Clean architecture** following SOLID principles
+밖으로 나오는 예외는 잘못된 인자를 알리는 `UAError` 하나이고, `ValueError`의 하위 클래스다. 플랫폼, 버전의 타입, 추가 헤더는 API에 묻기 전에 검사한다. 오류 메시지는 한국어이고 바뀔 수 있으니, 문구가 아니라 예외 타입(`UAError`)으로 판단한다.
 
-## Contributing
+```python
+from macwinua import UAError, ua
 
-We welcome contributions! Please ensure your code follows our standards:
+try:
+    headers = ua.get_headers(extra_headers={"Bad Name": "1"})
+except UAError:
+    headers = ua.get_headers()
+```
 
-1. **Code Style**: Use Ruff for linting and formatting
-2. **Type Hints**: Full type coverage with MyPy
-3. **Tests**: 100% test coverage for new code
-4. **Documentation**: Update README and docstrings
-5. **Architecture**: Follow SOLID principles and existing patterns
+### 타입
 
-## License
+공개 서명의 `platform`은 `Literal["mac", "win"] | None`이다. 이 별칭은 공개 이름이 아니므로, 문자열 변수를 넘길 때는 내 코드의 주석에 같은 `Literal`을 쓴다. 실행 중에 잘못된 값이 오면 `UAError`다. 패키지는 `py.typed`를 담고 있어 mypy 같은 타입 검사기가 서명을 읽는다.
 
-This project is licensed under the MIT License - see the [LICENSE.md](LICENSE.md) file for details.
+```python
+from typing import Literal
+
+from macwinua import ua
+
+platform: Literal["mac", "win"] = "win"
+headers = ua.get_headers(platform)
+```
+
+## 헤더
+
+`get_headers`는 다음 13개를 Chrome이 보내는 순서대로 낸다. 이름의 대소문자는 HTTP/1.1로 보낼 때의 꼴이다.
+
+```text
+sec-ch-ua
+sec-ch-ua-mobile
+sec-ch-ua-platform
+Upgrade-Insecure-Requests
+User-Agent
+Accept
+Sec-Fetch-Site
+Sec-Fetch-Mode
+Sec-Fetch-User
+Sec-Fetch-Dest
+Accept-Encoding
+Accept-Language
+Priority
+```
+
+- 이 헤더는 사용자가 주소창에 HTTPS 주소를 넣어 연 최상위 탐색의 값이다. 평문 http 대상과 XHR, fetch 요청에는 Chrome이 다른 값을 보낸다.
+- `Accept-Language`는 `en-US,en;q=0.9`이다. 다른 언어가 필요하면 추가 헤더로 바꾼다.
+- 헤더로는 TLS 지문(JA3, JA4)과 HTTP/2 지문을 바꿀 수 없다. 지문까지 Chrome과 맞춰야 하면 curl_cffi 같은 클라이언트에 이 헤더를 넘긴다.
+
+### HTTP 클라이언트에 넘길 때
+
+- `Accept-Encoding`은 실제 Chrome 값(`gzip, deflate, br, zstd`)이다. requests와 httpx는 br, zstd를 풀 패키지가 없으면 응답을 풀지 못하므로 `Accept-Encoding`을 `gzip, deflate`로 덮어쓴다. br과 zstd까지 그대로 보내려면 디코더 `brotli`와 `zstandard`를 설치한다. Python 3.14 이상에서 urllib3 2.5 이상을 쓰면 zstd는 따로 설치하지 않아도 풀린다.
+- 표준 라이브러리 `urllib`은 응답 압축을 풀지 않으므로 `Accept-Encoding`을 뺀다.
+- `Priority`는 Chrome이 HTTP/2로만 보내는 헤더라서, HTTP/1.1로 보내는 클라이언트(requests, `urllib`)에서는 `headers.pop("Priority")`로 뺀다.
+- HTTP 클라이언트는 헤더 순서와 이름 꼴을 바꿀 수 있다. requests는 세션의 기본 헤더를 앞에 두므로 `Session.headers`를 통째로 이 헤더로 바꾼다(`session.headers = headers`). `urllib`은 이름을 `Sec-ch-ua`처럼 첫 글자만 대문자로 바꾼다.
+
+```python
+import urllib.request
+
+from macwinua import ua
+
+headers = ua.get_headers("win")
+# urllib은 압축을 풀지 않고 HTTP/1.1로 보내므로 두 헤더를 뺀다.
+headers.pop("Accept-Encoding")
+headers.pop("Priority")
+request = urllib.request.Request("https://example.com/", headers=headers)
+```
+
+## 오늘의 메이저를 정하는 법
+
+기본은 온라인이다. 처음 메이저가 필요할 때 Version History API에 win64 stable의 배포 중 release를 묻고, 사용자 다수가 쓰는 메이저를 고른다. 얻은 값은 `cache_ttl`(기본 24시간) 동안 메모리와 캐시 파일에 두고 다시 묻지 않는다.
+
+- 호출은 조회를 최대 2초만 기다린다. 넘기면 어림한 값을 내고, 조회는 뒤에서 끝까지 이어 가 끝나면 그 값을 쓴다. 그 조회가 도는 동안 오는 호출은 다시 기다리지 않고 어림한 값을 낸다.
+- 조회가 실패하면 10분 동안 API에 다시 묻지 않고 추정을 쓴다. 이 억제는 `cache_ttl=timedelta(0)`보다 앞선다. 한 프로세스 안에서 같은 캐시 파일을 쓰는 인스턴스끼리는 이 억제를 함께 쓴다.
+- API 응답은 1 MiB까지만 읽고, 리다이렉트는 따라가지 않으며, 메이저는 1부터 9999까지만 받는다. 그렇지 않은 응답은 실패로 본다.
+- 오프라인이거나 API에 닿지 못하면 패키지에 넣어 둔 Chromium Dash 출시 일정으로 어림한다. 새 메이저는 stable 날짜에서 6일 뒤 다수가 된다고 보고, 일정표가 끝난 뒤는 두 주마다 하나씩 올려 센다.
+- 내장 일정을 만든 날부터 180일 동안은, 온라인 값이 추정과 2 이상 다르면 그 값을 믿지 않고 추정을 쓴다.
+- 오늘의 메이저는 UTC 날짜로 센다. 그래서 날짜로 정한 메이저는 한국 시각 오전 9시에 바뀐다.
+
+### 오프라인
+
+`HeaderGenerator(offline=True)`로 만들었거나 환경 변수 `MACWINUA_OFFLINE`이 켜져 있으면, 네트워크도 파일도 쓰지 않고(캐시 읽기도 하지 않음) 내장 일정과 오늘 날짜로만 정한다. 둘 가운데 하나라도 켜면 오프라인이다.
+
+- `MACWINUA_OFFLINE`은 값이 `1`, `true`, `yes`, `on`일 때 켜진다. 대소문자와 앞뒤 공백은 가리지 않고, 그 밖의 값은 꺼진 것이다.
+- 환경 변수는 메이저를 정할 때마다 읽으므로 import 뒤에 켜도 기본 `ua`에 먹는다. 다만 켜기 전에 시작한 조회는 끝나면 캐시 파일을 쓸 수 있다.
+- 내 시험과 CI에서는 `MACWINUA_OFFLINE=1`을 켜 두면 네트워크 없이 날짜만으로 값이 정해진다.
+
+```bash
+MACWINUA_OFFLINE=1 python app.py
+```
+
+## 캐시
+
+```python
+from datetime import timedelta
+
+from macwinua import HeaderGenerator
+
+offline = HeaderGenerator(offline=True)
+shared = HeaderGenerator(cache_dir="/var/tmp/my-app", cache_ttl=timedelta(hours=6))
+refresh = HeaderGenerator(cache_ttl=timedelta(0))
+print(offline.user_agent("mac"))
+```
+
+`cache_dir`를 주지 않으면 운영체제의 사용자 캐시 디렉터리를 쓴다. 파일 이름은 `chrome-stable-major.json`이다.
+
+- macOS: `~/Library/Caches/macwinua/`
+- Windows: `%LOCALAPPDATA%\macwinua\Cache\` (`LOCALAPPDATA`가 없거나 상대 경로면 `~\AppData\Local\macwinua\Cache\`)
+- 그 밖: `$XDG_CACHE_HOME/macwinua/` (`XDG_CACHE_HOME`이 없거나 상대 경로면 `~/.cache/macwinua/`)
+
+규칙:
+
+- `cache_dir`에는 파일이 아니라 디렉터리를 준다. 상대 경로를 주면 현재 디렉터리를 기준으로 그대로 쓴다. 빈 문자열이거나 문자열도 경로도 아니면 `UAError`다.
+- 캐시 디렉터리를 새로 만들 때는 나만 쓸 수 있게(0700) 만든다. 캐시 파일은 4 KiB까지의 일반 파일만 읽고 링크는 따라가지 않는다.
+- `cache_ttl`은 `timedelta`이고 기본 24시간이다. `timedelta(0)`이면 그 인스턴스는 부를 때마다 API에 묻는다. 음수이거나 `timedelta`가 아니면 `UAError`다.
+- 0.5가 쓰던 `~/.macwinua/`는 1.0이 쓰지 않으므로 지워도 된다.
+
+## 로그
+
+라이브러리는 로거 이름 `macwinua`로 DEBUG 로그만 남긴다(한국어). WARNING 이상은 내지 않고 붙은 처리기는 `NullHandler`뿐이라, 따로 설정하지 않으면 아무것도 찍히지 않는다. 조회 실패의 까닭 같은 것을 보려면 `logging.basicConfig(level=logging.DEBUG)`처럼 처리기를 단다.
+
+## fork 주의
+
+- Python 3.12부터는 스레드가 살아 있는 프로세스에서 `os.fork()`를 부르면 `DeprecationWarning`이 난다. 온라인 조회는 뒤에서 스레드로 돈다.
+- macOS에서는 스레드가 있던 프로세스를 fork한 자식이 `urllib`을 쓰면 시스템 프록시 조회에서 멈추거나 죽을 수 있다. 자식에서 조회하려면 `no_proxy` 같은 프록시 환경 변수를 두거나 `spawn`으로 프로세스를 띄운다.
+- 라이브러리는 fork된 자식에서 자기 조회 상태를 새로 만들어, 부모의 락을 물려받아 멈추는 일은 없다.
+
+## 0.5에서 1.0으로 옮기기
+
+1.0은 옛 이름을 남겨 두는 호환 계층 없이 공개 표면을 줄였다. 1.0 칸의 코드는 그대로 돌릴 수 있고, `<메이저>`는 정수 메이저 자리다.
+
+| 0.5 | 1.0 | 설명 |
+|---|---|---|
+| `MacWinUA()` | `HeaderGenerator()` | `MacWinUA`는 `HeaderGenerator`의 별칭이었다. |
+| `macwinua.get_chrome_headers()` | `ua.get_headers()` | 모듈 함수 대신 기본 인스턴스 `ua`의 메서드를 쓴다. |
+| `ua.chrome` | `ua.user_agent()` | 플랫폼을 주지 않으면 mac과 win 가운데 하나를 고른다. 버전은 0.5처럼 최근 버전 가운데 무작위로 고르지 않고 늘 오늘의 메이저다. |
+| `ua.random` | `ua.user_agent()` | `ua.chrome`과 같다. |
+| `ua.mac` | `ua.user_agent("mac")` | 속성 대신 메서드다. |
+| `ua.windows` | `ua.user_agent("win")` | 플랫폼 이름은 `"win"`이다. |
+| `ua.latest` | `ua.user_agent()` | 버전을 주지 않으면 늘 오늘의 메이저다. |
+| `ua.get_headers(chrome_version="<메이저>")` | `ua.get_headers(version=<메이저>)` | 정수만 받는다. 옛 키워드를 쓰면 `TypeError`, 문자열 버전(`get_headers("mac", "<메이저>")`)은 `UAError`다. |
+| `ua.force_update()`, `macwinua.force_update()` | 대체 없음 | 24시간마다 저절로 다시 묻는다. 한 번 새로 받으려면 `HeaderGenerator(cache_ttl=timedelta(0))`으로 만든 인스턴스로 한 번 부른다. |
+| `HeaderGenerator(data_manager=DataManager())` | 대체 없음 | 버전 출처를 바꿔 끼우는 길은 없다. 네트워크를 쓰지 않으려면 `offline=True`를 쓴다. |
+| `from macwinua.exceptions import UAError` | `from macwinua import UAError` | `UAError`는 이제 `ValueError`의 하위 클래스다. |
+| `APIFetchError`, `CacheError`, `DataValidationError` | 대체 없음 | 안에서 잡혀 사용자에게 올라오지 않던 예외다. 1.0이 밖으로 내는 예외는 `UAError` 하나다. |
+| `macwinua.ua`, `macwinua.core`, `macwinua.constants` | 대체 없음 | 하위 모듈은 밑줄로 시작하는 내부 모듈만 남았다. 공개 이름은 `macwinua`에서 가져온다. |
+| `~/.macwinua/` | 운영체제별 캐시 디렉터리 | 위 「캐시」 절을 본다. 옛 디렉터리는 지워도 된다. |
+| 헤더 7개 | 헤더 13개 | 이름, 순서, 값을 실제 Chrome의 최상위 탐색과 맞췄다(위 「헤더」 절). |
+| Python 3.10 이상 | Python 3.11 이상 | 3.10과 3.11 이상을 함께 잠그는 프로젝트는 `macwinua<1`로 고정한다(위 「설치」 절). |
+
+## 버전 정책
+
+- 1.x 동안 공개 이름(`ua`, `HeaderGenerator`, `UAError`, `__version__`, `get_headers`, `user_agent`)은 그대로 둔다. 헤더 값은 실제 Chrome을 따라 바뀐다. 같은 1.x 안에서도 Chrome이 바뀌면 값이 달라진다.
+- Python 3.11 이상을 지원한다. 3.11 지원이 끝나는 2027-10 뒤 첫 릴리스에서 하한을 3.12로 올리고, 그때 타입 별칭과 제네릭을 PEP 695 문법으로 바꾼다. 그 뒤로도 CPython 지원 종료를 따른다.
+
+## 개발
+
+uv 0.13.10 이상이 필요하다.
+
+```bash
+uv sync
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+```
+
+- 시험은 네트워크를 막고 `MACWINUA_OFFLINE=1`을 켠 채로 돈다. 실제 API와 Chromium Dash를 부르는 시험은 `uv run pytest -m live`로 따로 돌린다.
+- coverage는 `uv run coverage run -m pytest`와 `uv run coverage report`로 잰다. 배지의 값은 Python 3.11에서 잰 값이다.
+- 배포물은 `uv build --no-sources`로 만들고, `uv run python tools/check_dist.py dist`로 파일 목록과 실행 의존이 없음을 본다. 설치본은 배포물마다 `uv run --isolated --no-project --with <배포물> python -I tools/smoke_installed.py`로 써 본다. CI도 같은 검사를 한다.
+
+## 릴리스 절차
+
+1. 내장 출시 일정을 새로 받는다. 이 도구는 새 일정으로 어림한 메이저와 API의 다수 메이저를 찍고, 둘이 1 넘게 벌어지거나 API나 Dash 자료가 이상하면(Dash에 닿지 못함, 응답이 1 MiB를 넘음 등) 쓰지 않고 1로 끝난다.
+
+   ```bash
+   uv run python tools/update_release_data.py
+   ```
+
+2. 맥에서 실제 Chrome의 헤더를 다시 받아 적고 시험을 돌린다: `uv run python tools/capture_chrome_headers.py --out tests/data/ --mode headed`, `uv run pytest`.
+3. `uv version <새 버전>`으로 버전을 올린다.
+4. PR을 열어 CI를 통과시키고 머지한다.
+5. `v<버전>` 태그를 push하면 배포 워크플로가 PyPI에 올린다. 저장해 둔 토큰 없이 Trusted Publishing으로 올리며, 올리는 작업은 GitHub environment `pypi`에서 돈다.
+
+`v*` 태그는 rc 버전이라도 실제 PyPI에 올라간다. 시험 배포는 TestPyPI로만 한다(배포 워크플로를 손으로 실행하거나, 같은 저장소 PR에 `testpypi-publish` 라벨을 붙인다).
+
+## 라이선스
+
+MIT

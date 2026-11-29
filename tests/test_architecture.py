@@ -25,6 +25,10 @@ FORBIDDEN_CHARACTERS = re.compile("[\u00b7\u318d\u30fb\u2013\u2014]")
 # 명령줄 옵션 머리의 하이픈 둘은 글이 아니라 코드라서 센 뒤에 뺀다.
 OPTION_PREFIX = re.compile(r"(?<![\w-])--(?=[A-Za-z])")
 HYPHEN_RUN = re.compile(r"-{2,}")
+# 마크다운에서 글이 아닌 부분이다. 코드 블록 울타리, 백틱 코드, 표의 머리줄 아래에 하이픈과 세로 막대로 그은 구분줄.
+MARKDOWN_FENCE = re.compile(r"\s*```")
+MARKDOWN_CODE_SPAN = re.compile(r"`[^`]*`")
+MARKDOWN_TABLE_DIVIDER = re.compile(r"\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-*:?\s*")
 PACKAGE = "macwinua"
 # 모듈마다 패키지 안에서 import해도 되는 모듈. 의존은 안쪽(값 규칙과 자료)으로만 향한다.
 PACKAGE_IMPORTS: dict[str, frozenset[str]] = {
@@ -72,6 +76,18 @@ def docstrings(source: str) -> Iterator[tuple[int, str]]:
             yield node.body[0].lineno, text
 
 
+def markdown_prose(source: str) -> Iterator[tuple[int, str]]:
+    """마크다운에서 사람이 읽는 글의 줄 번호와 글을 차례로 낸다. 코드 블록, 백틱 코드, 표 구분줄은 뺀다."""
+    in_code_block = False
+    for number, line in enumerate(source.splitlines(), start=1):
+        if MARKDOWN_FENCE.match(line):
+            in_code_block = not in_code_block
+            continue
+        if in_code_block or MARKDOWN_TABLE_DIVIDER.fullmatch(line):
+            continue
+        yield number, MARKDOWN_CODE_SPAN.sub("", line)
+
+
 def imported_modules(tree: ast.Module) -> set[str]:
     """모듈이 import하는 모듈의 전체 이름을 돌려준다. 상대 import는 패키지 이름을 붙여 푼다."""
     names: set[str] = set()
@@ -105,12 +121,16 @@ def test_r021_comments_and_docstrings_are_korean() -> None:
     [
         pytest.param(checked_files, comments, id="code-comments"),
         pytest.param(checked_files, docstrings, id="docstrings"),
+        pytest.param(lambda: [ROOT / "README.md"], markdown_prose, id="README.md"),
     ],
 )
 def test_prose_has_no_forbidden_punctuation(
     files: Callable[[], list[pathlib.Path]], extract: Callable[[str], Iterator[tuple[int, str]]]
 ) -> None:
-    """주석과 docstring에 가운뎃점, 줄표, 두 개 이상 이어진 하이픈을 쓰지 않는다. 검사할 파일과 글을 뽑는 법은 매개변수다."""
+    """주석, docstring, 문서의 글에 가운뎃점, 줄표, 두 개 이상 이어진 하이픈을 쓰지 않는다.
+
+    검사할 파일과 글을 뽑는 법은 매개변수다.
+    """
     violations: list[str] = []
     for path in files():
         for line, text in extract(path.read_text(encoding="utf-8")):
