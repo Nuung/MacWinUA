@@ -8,6 +8,7 @@ import os
 import socket
 from collections.abc import Callable
 
+from tests import _collection_guard
 from tests._support import NetworkGuardError
 
 
@@ -33,6 +34,8 @@ OFFLINE_AT_IMPORT = os.environ.get("MACWINUA_OFFLINE")
 CONNECT_BLOCKED_AT_IMPORT = blocked_by_guard(connect_with_closed_socket)
 # 숫자 주소라서 보호막이 없어도 DNS 질의는 나가지 않는다.
 LOOKUP_BLOCKED_AT_IMPORT = blocked_by_guard(lambda: socket.getaddrinfo("192.0.2.1", 80))
+# 일부러 건드린 것이라 수집 단계 보호막이 적어 둔 목록을 비운다. 남겨 두면 보호막이 실행을 실패시킨다.
+_collection_guard.BLOCKED.clear()
 
 
 def test_probe_module_was_imported_under_guard() -> None:
