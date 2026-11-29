@@ -114,6 +114,9 @@
 | R-060 | 낮음 | `tests/test_docs.py:155-156`, `tests/test_docs.py:175-176` | 메이저 변경 시험 `test_r056_example_survives_major_change_between_calls`와 `test_r048_readme_example_survives_major_change_between_calls`가 패키지 내장 일정에 158과 159가 있다고 전제했다. 일정을 새로 받아 지난 마일스톤이 빠지면(169의 stable 날짜 2027-05-11 뒤) 두 시험이 전제 확인에서 실패해 릴리스 절차가 막힌다. | 사본의 내장 일정을 160부터 2주 간격 50개로 바꾸면 두 시험이 실패했다. 2026-12-13과 2026-12-14의 메이저가 둘 다 159였다. | 고침: `8525e43`. 증거: `test_r056_example_survives_major_change_between_calls`, `test_r048_readme_example_survives_major_change_between_calls` | 4 | 닫힘 |
 | R-061 | 낮음 | `macwinua/_adapters.py:237`, `macwinua/_adapters.py:249` | 캐시 디렉터리 경로에 NUL이나 외톨이 대리 글자가 있으면, 캐시 쓰기(`_write_cache`)가 디렉터리를 만들 때 난 `ValueError`나 `UnicodeEncodeError`가 `except OSError`를 빠져나간다. 조회 스레드의 포괄 except가 이를 받아 API에서 얻은 메이저를 버리고 10분 동안 조회를 억제한다. docstring의 「예외 없이 까닭을 DEBUG 로그로 남긴다」와 다르다. 캐시 읽기는 같은 오류를 이미 잡았다. | 가짜 API가 158을 주는 동안 `cache_dir`에 NUL이 든 온라인 생성기가 일정 추정 157을 냈고 억제가 걸렸다. 외톨이 대리 글자(`\ud800`)가 든 경로도 같았다. Python은 NUL이 든 경로에 `ValueError`를, 파일 시스템 인코딩으로 바꿀 수 없는 글자에 `UnicodeEncodeError`를 낸다. | 고침: `b2d3397`. 증거: `test_r061_generator_keeps_api_major_when_cache_path_is_unusable`, `test_r061_write_cache_does_not_raise_for_unusable_path` | 4 | 닫힘 |
 | R-062 | 낮음 | `pyproject.toml:69` | mypy 설정의 `files`에 `examples`가 없다. 지금의 예시 `examples/basic_usage.py`는 `tests/test_docs.py`가 import해서 그 import를 따라 검사되지만, 시험이 import하지 않는 예시 파일은 mypy strict를 거치지 않는다. | 사본에 시험이 import하지 않는 예시 파일을 타입 오류와 함께 넣어도 `uv run mypy`가 통과했다(소스 35개). | 고침: `54d01fb`. 증거: `pyproject.toml:69-72` | 4 | 닫힘 |
+| R-063 | 낮음 | `tools/smoke_installed.py:34`, `tools/smoke_installed.py:46`, `.github/workflows/ci.yaml:98`, `.github/workflows/publish.yaml:77` | 설치본 스모크 도구의 docstring과 두 워크플로의 주석은 도구가 버전을 확인하고 어긋나면 1로 끝난다고 적었지만, 도구는 버전을 찍기만 했다. 배포 정보 없이 적재된 패키지가 내는 대체 버전 `0+unknown`을 찍고도 0으로 끝났다. 설치본에는 늘 배포 정보가 있어야 한다. | wheel을 새 가상 환경에 깔고 그 배포 정보(`dist-info`)를 지운 뒤 도구를 돌리면 「버전: 0+unknown」을 찍고 0으로 끝났다. | 고침: `9b6b477`. 증거: `test_r063_smoke_fails_when_package_has_no_distribution_info` | 5 | 닫힘 |
+| R-064 | 낮음 | `tests/_io_audit.py:16-28` | 감사 훅이 지켜보는 사건에 `os.chmod`, `os.utime`, `os.truncate`, `os.symlink`, `os.link`, `os.rmdir`이 없어, 네트워크와 파일 쓰기가 없어야 하는 시험(`test_io_probe_makes_no_network_write_or_stderr`, `test_documented_code_runs_offline_without_io`)이 파일의 권한, 시각, 길이를 바꾸거나 링크를 만들거나 디렉터리를 지우는 회귀를 놓친다. 지금 패키지에 그런 동작은 없다. | 감사 훅을 건 프로세스에서 여섯 동작을 부르면 훅이 하나도 적지 않았고 동작이 그대로 일어났다. 사본의 `HeaderGenerator.user_agent`에 여섯 동작을 하나씩 넣어도 고치기 전의 두 시험은 통과했다. | 고침: `cdb5819`. 증거: `test_r064_io_audit_records_and_blocks_file_change` | 5 | 닫힘 |
+| R-065 | 낮음 | `README.md:145` | README 「HTTP 클라이언트에 넘길 때」의 「requests와 httpx는 br, zstd를 풀 패키지가 없으면 응답을 풀지 못하므로 `Accept-Encoding`을 `gzip, deflate`로 덮어쓴다」는 클라이언트가 스스로 헤더를 덮어쓴다고 읽힌다. 덮어쓰는 것은 그 클라이언트로 보내는 사용자가 할 일이다. | 문장 읽기. 같은 안내를 적은 `CHANGELOG.md:33`은 requests와 httpx를 쓰는 사용자가 `gzip, deflate`로 덮어쓰거나 디코더를 설치한다고, 사용자가 할 일로 적었다. | 고침: `b27b32a`. 증거: `test_docs_state_required_facts[accept-encoding-override-by-user]` | 5 | 닫힘 |
 
 ## 헤더 캡처
 
@@ -305,6 +308,10 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
   - `8525e43`(R-060): 지금 내장 일정으로 바로 통과하는 시험만 바꾼 `structural:` 커밋이다. 사본의 내장 일정을 160부터 2주 간격 50개로 바꾸면 고치기 전의 두 시험은 실패하고 고친 뒤의 두 시험은 통과하는 것을 보고 사본을 버렸다.
   - `b2d3397`(R-061): API 수준 시험 `test_r061_generator_keeps_api_major_when_cache_path_is_unusable`을 먼저 빨강(일정 추정 157)으로 보고, 가장 작은 시험 `test_r061_write_cache_does_not_raise_for_unusable_path`를 빨강으로 본 뒤 고쳤다.
   - `54d01fb`(R-062): 사본의 `examples/basic_usage.py`에 타입 오류를 넣으면 고치기 전의 mypy도 실패했다. `tests/test_docs.py`의 import를 따라 검사하기 때문이다. 그래서 시험이 import하지 않는 예시 파일을 타입 오류와 함께 사본에 더해, 고치기 전의 mypy는 통과하고 고친 뒤의 mypy는 실패하는 것을 보고 되돌렸다. `files`에 `examples`만 더하면 mypy가 같은 파일을 `basic_usage`와 `examples.basic_usage` 두 이름으로 찾았다며 멈추므로 `explicit_package_bases`를 함께 켰다.
+- 5회차의 결함을 고친 커밋은 다음과 같이 빨강을 봤다.
+  - `9b6b477`(R-063): 새 시험 `test_r063_smoke_fails_when_package_has_no_distribution_info`를 먼저 빨강(「버전: 0+unknown」을 찍고 종료 코드 0)으로 본 뒤 고쳤다. 도구의 명령행이 그 API이고, 이 시험이 명령행을 돌려 재현하는 가장 작은 시험이라 시험을 하나만 두었다. 고친 뒤에는 배포 정보를 지운 가상 환경에서 도구가 1로 끝나고, 새로 만든 wheel과 sdist를 깐 환경에서는 0으로 끝나는 것도 봤다.
+  - `cdb5819`(R-064): 패키지 코드는 바꾸지 않고 시험 기반의 감사 훅만 넓힌 `structural:` 커밋이다. 새 탐침 시험 `test_r064_io_audit_records_and_blocks_file_change`는 고치기 전의 훅에서 여섯 경우 모두 빨강(적힌 사건 없음)이었다. 넓힌 훅이 파일 쓰기가 없어야 하는 두 시험에 닿는지는, 사본의 `HeaderGenerator.user_agent`에 여섯 동작을 하나씩 넣어 고치기 전의 훅으로는 두 시험이 통과하고 고친 뒤의 훅으로는 실패하는 것을 보고 사본을 버렸다.
+  - `b27b32a`(R-065): 그 사실을 보는 시험 행(`accept-encoding-override-by-user`)을 먼저 더해 빨강을 본 TDD 단위라서 `behavioral:`로 두었다. 이 행은 대장의 회귀 증거라서 문서 사실 시험에 남기는 행의 기준(R-053)에 든다.
 - 커밋 `58393f5`는 지금 파일로 바로 통과하는 검사만 넓힌 `structural:` 커밋이다. 확장자가 `.yml`이고 `actions/cache@v4`를 쓰는 워크플로, 줄표가 든 워크플로 주석, 가운뎃점이 든 `pyproject.toml` 주석, 하이픈 둘을 이어 쓴 대장 글을 잠깐 넣어, 고치기 전의 검사는 모두 통과하고 고친 뒤의 검사는 네 곳에서 모두 실패하는 것을 보고 되돌렸다.
 
 ## 검토 회차
@@ -321,6 +328,7 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 | 2 | 2026-11-29 | Opus, Sonnet | `1020ded` | 14 | 8 | 2 | 4 | 아니오 |
 | 3 | 2026-11-29 | Opus, Sonnet | `1953c00` | 9 | 5 | 1 | 3 | 아니오 |
 | 4 | 2026-11-29 | Opus, Sonnet | `7fe371b` | 6 | 3 | 1 | 2 | 아니오 |
+| 5 | 2026-11-29 | Opus, Sonnet | `02f47bb` | 10 | 3 | 2 | 5 | 아니오 |
 
 ## 변경분 확인
 
