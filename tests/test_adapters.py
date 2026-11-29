@@ -184,6 +184,26 @@ def test_r009_reads_cache_once(monkeypatch: pytest.MonkeyPatch, tmp_path: pathli
     assert reads == [cache_file], f"읽은 값을 기억하지 않고 다음 호출에서 캐시 파일을 다시 읽음: {reads}"
 
 
+def test_reads_cache_file_of_exactly_four_kibibytes(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """캐시 파일의 크기가 상한인 4 KiB와 꼭 같으면 읽어 쓴다. 한 바이트라도 넘어야 무시하고 API에 묻는다.
+
+    한 시간 전에 받은 메이저 156을 적은 내용 뒤에 공백을 붙여 꼭 4096바이트로 맞춘다. 무시하면 가짜 API의 158이 나온다.
+    """
+    monkeypatch.setattr(_adapters, "_now", lambda: NOW)
+    body = b'{"schema": 1, "major": 156, "fetched_at": "2026-11-20T11:00:00+00:00"}'
+    content = body + b" " * (4096 - len(body))
+    (tmp_path / "chrome-stable-major.json").write_bytes(content)
+    source = _adapters.LiveMajorSource(tmp_path, ONE_DAY)
+
+    major = source.current_major(ANY_DAY)
+
+    assert len(content) == 4096, f"시험 캐시 내용이 4096바이트가 아님: {len(content)}바이트"
+    assert major == 156, f"꼭 4 KiB인 캐시의 메이저 156을 쓰지 않음: {major}"
+    assert not fake_api.requests, f"꼭 4 KiB인 캐시를 두고 API에 물음: 요청 {len(fake_api.requests)}번"
+
+
 def test_cache_write_failure_does_not_raise(
     fake_api: FakeVersionHistoryApi, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
 ) -> None:
