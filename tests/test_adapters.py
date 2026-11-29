@@ -165,13 +165,14 @@ def test_r009_reads_cache_once(monkeypatch: pytest.MonkeyPatch, tmp_path: pathli
     cache_file = tmp_path / "chrome-stable-major.json"
     cache_file.write_text('{"schema": 1, "major": 156, "fetched_at": "2026-11-20T11:00:00+00:00"}', encoding="utf-8")
     reads: list[pathlib.Path] = []
-    real_read_bytes = pathlib.Path.read_bytes
+    real_open = os.open
 
-    def counting_read_bytes(self: pathlib.Path) -> bytes:
-        reads.append(self)
-        return real_read_bytes(self)
+    def counting_open(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+        if pathlib.Path(path) == cache_file:
+            reads.append(cache_file)
+        return real_open(path, flags, *args, **kwargs)
 
-    monkeypatch.setattr(pathlib.Path, "read_bytes", counting_read_bytes)
+    monkeypatch.setattr(os, "open", counting_open)
     source = _adapters.LiveMajorSource(tmp_path, ONE_DAY)
 
     first = source.current_major(ANY_DAY)

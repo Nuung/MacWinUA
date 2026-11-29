@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import pathlib
+import stat
 import sys
 import tempfile
 import threading
@@ -50,6 +51,11 @@ _MAX_RESPONSE_BYTES = 1024 * 1024
 # 캐시 디렉터리 안의 파일 이름과 그 파일의 형식 번호다. 형식을 바꾸면 번호를 올려 옛 파일을 읽지 않게 한다.
 _CACHE_FILE_NAME = "chrome-stable-major.json"
 _CACHE_SCHEMA = 1
+# 캐시 파일은 이 바이트 수까지만 읽고, 넘으면 쓰지 않는다. 이 모듈이 쓰는 내용은 100바이트 안쪽이다.
+_MAX_CACHE_BYTES = 4096
+# 캐시 파일을 여는 방식이다. 링크는 따라가지 않고, FIFO처럼 열 때 멈출 수 있는 파일 앞에서도 기다리지 않는다.
+# 두 플래그가 없는 운영체제(Windows)에서는 0이라 읽기 전용으로만 연다.
+_CACHE_OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 # 오프라인 환경 변수를 켠 것으로 치는 값이다. 앞뒤 공백을 지우고 소문자로 바꿔 견준다.
 _OFFLINE_WORDS = frozenset({"1", "true", "yes", "on"})
 
@@ -174,22 +180,34 @@ class _FetchedMajor:
 
 
 def _read_cache(path: pathlib.Path) -> _FetchedMajor | None:
-    """캐시 파일을 한 번 읽어 돌려준다. 파일이 없거나, 읽을 수 없거나, 형식이 틀리면 예외 없이 `None`이다."""
+    """캐시 파일을 한 번 읽어 돌려준다. 파일이 없거나, 읽을 수 없거나, 형식이 틀리면 예외 없이 `None`이다.
+
+    일반 파일만 읽는다. 링크, 디렉터리, FIFO가 그 자리에 있거나 파일이 4 KiB를 넘어도 `None`이다.
+    """
     try:
-        content = json.loads(path.read_bytes())
+        descriptor = os.open(path, _CACHE_OPEN_FLAGS)
+        try:
+            regular = stat.S_ISREG(os.fstat(descriptor).st_mode)
+            body = os.read(descriptor, _MAX_CACHE_BYTES + 1) if regular else b""
+        finally:
+            os.close(descriptor)
+        if not regular or len(body) > _MAX_CACHE_BYTES:
+            return None
+        content = json.loads(body)
     except (OSError, ValueError, RecursionError):
         return None
     return _FetchedMajor.from_cache(content)
 
 
 def _write_cache(path: pathlib.Path, fetched: _FetchedMajor) -> None:
-    """캐시 파일을 통째로 바꿔 쓴다. 디렉터리가 없으면 만들고, 같은 디렉터리의 임시 파일에 다 쓴 뒤 이름을 바꿔 넣는다.
+    """캐시 파일을 통째로 바꿔 쓴다. 같은 디렉터리의 임시 파일에 다 쓴 뒤 이름을 바꿔 넣는다.
 
+    디렉터리가 없으면 위 디렉터리까지 만들고, 캐시 디렉터리 자체는 사용자만 들어갈 수 있게(0700) 만든다.
     이름 바꾸기는 한 번에 일어나므로, 함께 읽는 다른 프로세스가 반쯤 쓰인 파일을 보지 않는다.
     쓰지 못하면 있던 파일을 그대로 두고, 예외 없이 까닭을 DEBUG 로그로 남긴다.
     """
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as file:

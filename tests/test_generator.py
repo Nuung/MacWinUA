@@ -7,6 +7,7 @@ import logging
 import os
 import pathlib
 import signal
+import stat
 import sys
 import threading
 import time
@@ -778,6 +779,103 @@ def test_r024_r025_r026_generator_ignores_bad_cache_file(
     assert rewritten == {"schema": 1, "major": 158, "fetched_at": "2026-11-20T12:00:00+00:00"}, (
         f"쓸 수 없던 캐시를 받은 값으로 다시 쓰지 않음: {rewritten}"
     )
+
+
+# 한 시간 전에 받은 메이저 156을 적은, 그대로 읽으면 쓰이는 캐시 내용이다.
+USABLE_CACHE = cache_body(156, "2026-11-20T11:00:00+00:00")
+
+
+def plant_fifo(path: pathlib.Path, elsewhere: pathlib.Path) -> list[int]:
+    """캐시 파일 자리에 쓰는 쪽이 없는 FIFO를 만든다. 그냥 열면 쓰는 쪽이 생길 때까지 멈춘다."""
+    os.mkfifo(path)
+    return []
+
+
+def plant_fifo_with_content(path: pathlib.Path, elsewhere: pathlib.Path) -> list[int]:
+    """캐시 파일 자리에 쓸 수 있는 캐시 내용이 들어 있는 FIFO를 만든다. 닫을 파일 서술자를 돌려준다."""
+    os.mkfifo(path)
+    reader = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    writer = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
+    os.write(writer, USABLE_CACHE)
+    return [writer, reader]
+
+
+def plant_large_file(path: pathlib.Path, elsewhere: pathlib.Path) -> list[int]:
+    """캐시 파일 자리에 내용은 쓸 수 있지만 뒤에 공백을 붙여 4 KiB를 한 바이트 넘긴 파일을 만든다."""
+    path.write_bytes(USABLE_CACHE + b" " * (4097 - len(USABLE_CACHE)))
+    return []
+
+
+def plant_symlink(path: pathlib.Path, elsewhere: pathlib.Path) -> list[int]:
+    """캐시 파일 자리에, 다른 곳에 있는 쓸 수 있는 캐시 파일을 가리키는 링크를 만든다."""
+    elsewhere.write_bytes(USABLE_CACHE)
+    path.symlink_to(elsewhere)
+    return []
+
+
+@pytest.mark.usefixtures("online")
+@pytest.mark.parametrize(
+    "plant",
+    [
+        pytest.param(plant_fifo, id="fifo", marks=pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFO가 없는 운영체제")),
+        pytest.param(
+            plant_fifo_with_content,
+            id="fifo-with-content",
+            marks=pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFO가 없는 운영체제"),
+        ),
+        pytest.param(plant_large_file, id="over-4-kib"),
+        pytest.param(
+            plant_symlink,
+            id="symlink",
+            marks=pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="링크를 따라가지 않고 여는 플래그가 없는 운영체제"),
+        ),
+    ],
+)
+def test_generator_ignores_cache_path_that_is_not_a_small_regular_file(
+    plant: Callable[[pathlib.Path, pathlib.Path], list[int]],
+    fake_api: FakeVersionHistoryApi,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    """캐시 파일 자리에 일반 파일이 아닌 것이나 4 KiB를 넘는 파일이 있으면 멈추지도 따라가지도 않고 무시한다. 그리고 API에 묻는다.
+
+    FIFO, 큰 파일, 다른 곳을 가리키는 링크를 놓는다. 읽기만 하면 쓸 수 있는 내용(메이저 156)이 든 경우도 무시해야 한다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    monkeypatch.setattr(_adapters, "_now", lambda: CACHE_NOW)
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    descriptors = plant(cache_dir / CACHE_FILE_NAME, tmp_path / "elsewhere.json")
+    try:
+        user_agent = _generator.HeaderGenerator(cache_dir=cache_dir).user_agent("mac")
+    finally:
+        for descriptor in descriptors:
+            os.close(descriptor)
+
+    assert len(fake_api.requests) == 1, f"쓸 수 없는 캐시 자리를 두고 API에 한 번 묻지 않음: 요청 {len(fake_api.requests)}번"
+    assert user_agent == MAC_USER_AGENT_158, f"API의 다수 메이저 158이 아님: {user_agent}"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows는 디렉터리 권한을 이 방식으로 나타내지 않음")
+@pytest.mark.usefixtures("online")
+def test_generator_creates_cache_dir_only_for_the_user(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """캐시 디렉터리가 없어 새로 만들 때는 사용자만 읽고 쓰고 들어갈 수 있게(0700) 만든다.
+
+    다른 사용자가 그 안에 캐시 파일을 놓거나 바꾸지 못하게 한다. umask와 상관없이 같은 권한인지 보려고 umask를 022로 둔다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    cache_dir = tmp_path / "new" / "cache"
+    previous_umask = os.umask(0o022)
+    try:
+        _generator.HeaderGenerator(cache_dir=cache_dir).user_agent("mac")
+    finally:
+        os.umask(previous_umask)
+
+    assert len(fake_api.requests) == 1, f"API에 한 번 묻지 않음: 요청 {len(fake_api.requests)}번"
+    mode = stat.S_IMODE(cache_dir.stat().st_mode)
+    assert mode == 0o700, f"새로 만든 캐시 디렉터리의 권한이 0700이 아님: {oct(mode)}"
 
 
 @pytest.mark.usefixtures("online")
