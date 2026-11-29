@@ -1,11 +1,13 @@
 """오늘의 Chrome 메이저를 정해 헤더 값을 만드는 생성기. 온라인 출처와 내장 출시 일정을 여기서 조립한다."""
 
 import datetime
+import logging
 import random
 from collections.abc import Callable, Mapping, Sequence
 
 from macwinua import _adapters, _chrome, _release_schedule
 
+_LOGGER = logging.getLogger("macwinua")
 _SCHEDULE = _chrome.ReleaseSchedule(_release_schedule.SCHEDULE, _release_schedule.GENERATED_ON)
 # 플랫폼을 주지 않았을 때 후보 가운데 하나를 고르는 함수다. 시험이 바꿔 끼울 수 있게 모듈 전역에 둔다.
 _choose_platform: Callable[[Sequence[_chrome.Platform]], _chrome.Platform] = random.choice
@@ -67,6 +69,15 @@ class HeaderGenerator:
         return _chrome.check_version(version, current)
 
     def _current_major(self) -> int:
-        """오늘의 Chrome 메이저를 돌려준다. 출처가 답을 내면 그 값이고, 아니면 내장 일정으로 어림한 값이다."""
+        """오늘의 Chrome 메이저를 돌려준다. 출처가 답을 내면 그 값이고, 아니면 내장 일정으로 어림한 값이다.
+
+        내장 일정이 새것인 동안 출처의 답이 추정과 크게 다르면 그 답을 믿지 않고 추정을 쓴다.
+        """
         # 일정과 날짜는 부를 때마다 모듈 전역에서 찾는다. 이미 만든 인스턴스에도 바뀐 값이 먹게 하려는 것이다.
-        return _chrome.pick_major(_today(), self._sources, _SCHEDULE)
+        today = _today()
+        major = _chrome.pick_major(today, self._sources, _SCHEDULE)
+        if _SCHEDULE.distrusts(major, today):
+            estimate = _SCHEDULE.current_major(today)
+            _LOGGER.debug("출처가 알려 준 메이저(%d)가 내장 일정의 추정(%d)과 크게 달라 추정을 쓴다", major, estimate)
+            return estimate
+        return major

@@ -4,7 +4,7 @@ import bisect
 import dataclasses
 import datetime
 from collections.abc import Iterable, Mapping
-from typing import Any, Literal, Protocol, Self, get_args
+from typing import Literal, Protocol, Self, get_args
 
 Platform = Literal["mac", "win"]
 PLATFORMS: tuple[Platform, ...] = get_args(Platform)
@@ -106,6 +106,11 @@ _MAJORITY_LAG = datetime.timedelta(days=6)
 # Chrome 153부터 메이저는 두 주마다 나온다. 일정표가 끝난 뒤의 날짜는 이 주기로 이어 센다.
 # https://developer.chrome.com/blog/chrome-two-week-release
 _RELEASE_CADENCE = datetime.timedelta(days=14)
+# 일정을 받아 둔 날부터 이 기간 안에는 일정표가 실제 출시와 맞아 추정이 1 넘게 틀리지 않는다고 본다.
+# 일정표 끝까지로 잡으면 먼 앞날의 예상 날짜까지 믿게 되므로 받아 둔 날에서 가까운 기간으로 좁힌다.
+_SCHEDULE_TRUSTED_FOR = datetime.timedelta(days=180)
+# 그 기간에 다른 출처의 메이저가 추정과 이보다 크게 다르면 그 출처를 믿지 않는다.
+_MAX_TRUSTED_GAP = 1
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -130,6 +135,15 @@ class ReleaseSchedule:
             return major + (effective - stable_date) // _RELEASE_CADENCE
         return major
 
+    def distrusts(self, major: int, today: datetime.date) -> bool:
+        """다른 출처가 알려 준 메이저를 믿지 않을 때 참이다.
+
+        오늘이 일정을 받아 둔 날부터 180일 안인데 그 메이저가 추정과 2 이상 다른 경우다.
+        받아 둔 날보다 앞선 날짜나 기간이 지난 날짜에는 일정이 맞는다고 볼 근거가 없어 다른 출처를 그대로 믿는다.
+        """
+        fresh = self._generated_on <= today <= self._generated_on + _SCHEDULE_TRUSTED_FOR
+        return fresh and abs(major - self.current_major(today)) > _MAX_TRUSTED_GAP
+
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ServingRelease:
@@ -141,17 +155,31 @@ class ServingRelease:
     pinnable: bool
 
     @classmethod
-    def from_api(cls, entry: Mapping[str, Any]) -> Self:
+    def from_api(cls, entry: object) -> Self:
         """API 응답의 `releases` 항목 하나를 읽는다.
 
         메이저는 버전 문자열의 첫 마디다. 비율이 없으면 모두가 받는다는 뜻이라 1이고, 그룹 번호는 문자열로도 정수로도 온다.
+        항목의 모양이 기대와 다르면 어림해 읽지 않고 까닭을 알리는 `ValueError`를 낸다.
         """
-        return cls(
-            major=int(entry["version"].partition(".")[0]),
-            fraction=entry.get("fraction", 1),
-            fraction_group=int(entry["fractionGroup"]),
-            pinnable=entry["pinnable"],
-        )
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"release 항목이 JSON 객체가 아니다: {entry!r} ({type(entry).__name__})")
+        version = entry.get("version")
+        head = version.partition(".")[0] if isinstance(version, str) else ""
+        if not (head.isascii() and head.isdigit()):
+            raise ValueError(f"release의 version이 메이저 번호로 시작하는 문자열이 아니다: {version!r}")
+        fraction = entry.get("fraction", 1)
+        # 불 값은 정수의 하위 타입이라 따로 거른다. NaN은 어느 비교도 참이 아니라서 범위 검사에 걸린다.
+        if isinstance(fraction, bool) or not isinstance(fraction, int | float) or not 0 <= fraction <= 1:
+            raise ValueError(f"release의 fraction이 0과 1 사이의 수가 아니다: {fraction!r} ({type(fraction).__name__})")
+        group = entry.get("fractionGroup")
+        if isinstance(group, str) and group.isascii() and group.isdigit():
+            group = int(group)
+        if isinstance(group, bool) or not isinstance(group, int):
+            raise ValueError(f"release의 fractionGroup이 정수나 숫자로 된 문자열이 아니다: {group!r} ({type(group).__name__})")
+        pinnable = entry.get("pinnable")
+        if not isinstance(pinnable, bool):
+            raise ValueError(f"release의 pinnable이 불 값이 아니다: {pinnable!r} ({type(pinnable).__name__})")
+        return cls(major=int(head), fraction=fraction, fraction_group=group, pinnable=pinnable)
 
 
 def dominant_major(releases: Iterable[ServingRelease]) -> int | None:

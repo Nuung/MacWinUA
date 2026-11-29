@@ -3,6 +3,7 @@
 import datetime
 import inspect
 import json
+import logging
 import types
 from collections.abc import Sequence
 from typing import Any, Self
@@ -10,7 +11,16 @@ from typing import Any, Self
 import pytest
 
 from macwinua import _chrome, _generator
-from tests._support import DASH_FIXTURE, HANGUL, ROOT, FakeVersionHistoryApi
+from tests._support import (
+    DASH_FIXTURE,
+    HANGUL,
+    ROOT,
+    SERVING_FIXTURE,
+    CannedResponse,
+    FakeVersionHistoryApi,
+    load_pyproject,
+    pyproject_value,
+)
 from tools import update_release_data
 
 # 이 맥의 Chrome 158이 창을 띄운 채 최상위 탐색에 보낸 헤더다.
@@ -43,6 +53,32 @@ MAC_USER_AGENT_158 = (
 WIN_USER_AGENT_158 = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
 )
+
+
+MAC_USER_AGENT_157 = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
+)
+# 비율 자리에 글자가 온, 필드 타입이 틀린 API 응답이다.
+WRONG_FIELD_TYPE_BODY = json.dumps(
+    {
+        "releases": [{"version": "158.0.8127.37", "fraction": "절반", "fractionGroup": "156", "pinnable": False}],
+        "nextPageToken": "",
+    }
+).encode()
+# 다음 쪽 표 자리에 수가 온 API 응답이다.
+WRONG_TOKEN_TYPE_BODY = json.dumps(
+    {
+        "releases": [{"version": "158.0.8127.37", "fraction": 1, "fractionGroup": "156", "pinnable": False}],
+        "nextPageToken": 7,
+    }
+).encode()
+SERVING_BODY = SERVING_FIXTURE.read_bytes()
+
+
+def serving_body(major: int) -> bytes:
+    """한 메이저가 모든 사용자에게 배포 중이라고 답하는 API 응답 본문을 만든다."""
+    release = {"version": f"{major}.0.1.1", "fraction": 1, "fractionGroup": "1", "pinnable": False}
+    return json.dumps({"releases": [release], "nextPageToken": ""}).encode()
 
 
 # UTC로는 2026-11-29 저녁이고 한국에서는 이미 11-30 새벽인 순간이다.
@@ -368,6 +404,119 @@ def test_r013_generator_queries_win64_stable_serving_releases(
         f"API에 보낸 요청의 경로와 질의가 다름: {targets}"
     )
     assert user_agent == WIN_USER_AGENT_158, f"그 응답으로 정한 메이저 158의 UA가 아님: {user_agent}"
+
+
+@pytest.mark.usefixtures("online")
+@pytest.mark.parametrize(
+    "response",
+    [
+        pytest.param(CannedResponse(b'{"error": {"code": 404, "status": "NOT_FOUND"}}', status=404), id="http-404"),
+        pytest.param(CannedResponse(b'{"error": {"code": 500, "status": "INTERNAL"}}', status=500), id="http-500"),
+        pytest.param(CannedResponse("<html>점검 중</html>".encode()), id="not-json"),
+        pytest.param(CannedResponse(b"[]"), id="json-list"),
+        pytest.param(CannedResponse(b"{}"), id="json-without-releases"),
+        pytest.param(CannedResponse(WRONG_FIELD_TYPE_BODY), id="wrong-field-type"),
+        pytest.param(CannedResponse(WRONG_TOKEN_TYPE_BODY), id="wrong-token-type"),
+        # 본문을 절반만 보내고 연결을 닫는다. 길이는 온전한 본문의 것을 적는다.
+        pytest.param(
+            CannedResponse(SERVING_BODY[: len(SERVING_BODY) // 2], declared_length=len(SERVING_BODY)), id="cut-mid-response"
+        ),
+    ],
+)
+def test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api(
+    response: CannedResponse,
+    fake_api: FakeVersionHistoryApi,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """R-023, R-028: API가 오류를 내거나 읽을 수 없는 응답을 줘도 예외가 사용자 코드로 새지 않고 일정 추정을 쓴다.
+
+    실패한 까닭은 한국어 DEBUG 로그로만 남긴다. WARNING 이상으로 내면 로깅을 설정하지 않은 사용자의 stderr에 찍힌다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    fake_api.responses = [response]
+    caplog.set_level(logging.DEBUG, logger="macwinua")
+
+    user_agent = _generator.HeaderGenerator().user_agent("mac")
+
+    assert fake_api.requests, "API에 묻지 않아 오류 경로를 지나지 않음"
+    assert user_agent == MAC_USER_AGENT_157, f"API 응답을 쓸 수 없을 때 2026-11-20의 일정 추정 157이 아님: {user_agent}"
+    assert caplog.records, "실패한 까닭을 로그로 남기지 않음"
+    loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
+    assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
+    not_korean = [record.getMessage() for record in caplog.records if not HANGUL.search(record.getMessage())]
+    assert not not_korean, f"한글이 없는 로그 메시지가 있음: {not_korean}"
+
+
+@pytest.mark.usefixtures("online")
+def test_r014_api_request_user_agent_has_package_version(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-014: API에 보내는 요청은 누가 보냈는지 알 수 있게 패키지 이름, 설치된 버전, 저장소 주소를 User-Agent에 적는다.
+
+    버전은 코드에 박아 둔 글자가 아니라 `pyproject.toml`의 버전과 같아야 한다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    version = pyproject_value(load_pyproject(), "project", "version")
+
+    _generator.HeaderGenerator().user_agent("mac")
+
+    sent = [request.headers.get("user-agent") for request in fake_api.requests]
+    assert sent == [f"macwinua/{version} (+https://github.com/Nuung/MacWinUA)"], f"API 요청의 User-Agent가 다름: {sent}"
+
+
+@pytest.mark.usefixtures("online")
+@pytest.mark.parametrize(
+    ("today", "live", "estimate", "expected"),
+    [
+        # 고정 일정은 2026-11-29에 받아 둔 것이고, 그날의 추정은 158이다.
+        pytest.param(datetime.date(2026, 11, 29), 160, 158, 158, id="two-ahead-is-distrusted"),
+        pytest.param(datetime.date(2026, 11, 29), 156, 158, 158, id="two-behind-is-distrusted"),
+        pytest.param(datetime.date(2026, 11, 29), 159, 158, 159, id="one-ahead-is-trusted"),
+        pytest.param(datetime.date(2026, 11, 29), 157, 158, 157, id="one-behind-is-trusted"),
+        # 받아 둔 날에서 180일째는 2027-05-28이다. 169가 05-11에, 170이 05-25에 stable이 되므로 엿새 지연을 빼면 추정은 169다.
+        pytest.param(datetime.date(2027, 5, 28), 171, 169, 169, id="day-180-is-distrusted"),
+        pytest.param(datetime.date(2027, 5, 29), 171, 169, 171, id="day-181-is-trusted"),
+        # 받아 둔 날보다 앞선 날짜는 컴퓨터 시계가 틀린 경우다. API는 시계와 상관없이 지금 상태를 알려 주므로 그 값을 쓴다.
+        pytest.param(datetime.date(2026, 11, 28), 160, 158, 160, id="before-generated-is-trusted"),
+    ],
+)
+def test_generator_distrusts_live_major_far_from_schedule(
+    today: datetime.date,
+    live: int,
+    estimate: int,
+    expected: int,
+    fake_api: FakeVersionHistoryApi,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """내장 일정을 받아 둔 날부터 180일 안에는, API가 알려 준 메이저가 일정 추정과 2 이상 다르면 믿지 않고 추정을 쓴다.
+
+    그 기간의 일정표는 실제 출시와 맞아 추정이 1 넘게 틀리지 않는다. 크게 다른 값은 API 쪽이 이상한 것으로 본다.
+    기간이 지나면 일정표가 낡았을 수 있어 API 값을 그대로 쓴다. 믿지 않은 까닭은 한국어 DEBUG 로그로 남긴다.
+    """
+    pin_schedule_and_date(monkeypatch, today)
+    fake_api.responses = [CannedResponse(serving_body(live))]
+    caplog.set_level(logging.DEBUG, logger="macwinua")
+
+    user_agent = _generator.HeaderGenerator().user_agent("mac")
+
+    assert fake_api.requests, "API에 묻지 않음"
+    wanted = MAC_USER_AGENT_158.replace("Chrome/158.0.0.0", f"Chrome/{expected}.0.0.0")
+    assert user_agent == wanted, (
+        f"{today}에 API가 {live}, 추정이 {estimate}일 때 쓴 메이저가 기대({expected})와 다름: {user_agent}"
+    )
+    loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
+    assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
+    explained = [
+        message
+        for message in (record.getMessage() for record in caplog.records)
+        if str(live) in message and str(estimate) in message and HANGUL.search(message)
+    ]
+    if expected == live:
+        assert not explained, f"API 값을 믿었는데 믿지 않았다는 로그가 있음: {explained}"
+    else:
+        assert explained, f"API 값을 믿지 않은 까닭(두 메이저 {live}, {estimate})을 로그로 남기지 않음: {caplog.messages}"
 
 
 def test_generator_uses_current_date_at_each_call(monkeypatch: pytest.MonkeyPatch) -> None:

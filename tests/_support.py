@@ -27,10 +27,11 @@ class NetworkGuardError(RuntimeError):
 
 @dataclasses.dataclass(frozen=True)
 class CannedResponse:
-    """가짜 API가 요청 하나에 내는 응답."""
+    """가짜 API가 요청 하나에 내는 응답. `declared_length`를 본문보다 길게 적으면 받는 쪽에는 응답이 도중에 끊긴 것으로 보인다."""
 
     body: bytes
     status: int = 200
+    declared_length: int | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -56,7 +57,8 @@ class _FakeApiHandler(http.server.BaseHTTPRequestHandler):
             self.server.gate_timed_out = True
         self.send_response(response.status)
         self.send_header("Content-Type", "application/json; charset=UTF-8")
-        self.send_header("Content-Length", str(len(response.body)))
+        length = len(response.body) if response.declared_length is None else response.declared_length
+        self.send_header("Content-Length", str(length))
         self.end_headers()
         self.wfile.write(response.body)
 

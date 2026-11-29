@@ -1,10 +1,20 @@
 """패키지 밖과 닿는 부분(API 조회, 로그 설정)을 확인한다. `live` 표식 시험만 실제 API를 부른다."""
 
+import json
 import logging
 
 import pytest
 
 from macwinua import _adapters, _chrome, _generator
+from tests._support import RELEASES_PATH, CannedResponse, FakeVersionHistoryApi
+
+FIRST_PAGE_TARGET = f"{RELEASES_PATH}?filter=endtime=none&pageSize=100"
+
+
+def page(major: int, next_page_token: str) -> CannedResponse:
+    """release 하나와 다음 쪽 표가 든 API 응답 한 쪽을 만든다. 표가 빈 문자열이면 마지막 쪽이다."""
+    release = {"version": f"{major}.0.1.1", "fraction": 0.1, "fractionGroup": "1", "pinnable": False}
+    return CannedResponse(json.dumps({"releases": [release], "nextPageToken": next_page_token}).encode())
 
 
 def test_package_logger_has_null_handler() -> None:
@@ -12,6 +22,45 @@ def test_package_logger_has_null_handler() -> None:
     handlers = logging.getLogger("macwinua").handlers
 
     assert any(isinstance(handler, logging.NullHandler) for handler in handlers), f"NullHandler가 없음: {handlers}"
+
+
+@pytest.mark.parametrize(
+    ("pages", "targets", "majors"),
+    [
+        # 표의 `+`, `/`, `=`는 질의 문자열에서 뜻이 있는 글자라 퍼센트로 바꿔 보낸다.
+        pytest.param(
+            [page(150, "a+b/c=="), page(151, "")],
+            [FIRST_PAGE_TARGET, f"{FIRST_PAGE_TARGET}&pageToken=a%2Bb%2Fc%3D%3D"],
+            [150, 151],
+            id="two-pages",
+        ),
+        # 일곱 쪽 모두 다음 쪽이 있다고 답해도 다섯 쪽까지만 묻는다.
+        pytest.param(
+            [page(150 + index, f"p{index + 2}") for index in range(7)],
+            [
+                FIRST_PAGE_TARGET,
+                f"{FIRST_PAGE_TARGET}&pageToken=p2",
+                f"{FIRST_PAGE_TARGET}&pageToken=p3",
+                f"{FIRST_PAGE_TARGET}&pageToken=p4",
+                f"{FIRST_PAGE_TARGET}&pageToken=p5",
+            ],
+            [150, 151, 152, 153, 154],
+            id="stops-after-five-pages",
+        ),
+    ],
+)
+def test_follows_next_page_token_up_to_five_pages(
+    pages: list[CannedResponse], targets: list[str], majors: list[int], fake_api: FakeVersionHistoryApi
+) -> None:
+    """응답에 다음 쪽 표가 있으면 그 표를 붙여 다음 쪽을 묻고 모든 쪽의 release를 모은다. 표가 끝없이 와도 다섯 쪽에서 멈춘다."""
+    fake_api.responses = pages
+
+    releases = _adapters.fetch_serving_releases()
+
+    requested = [request.target for request in fake_api.requests]
+    assert requested == targets, f"쪽마다 보낸 요청의 경로와 질의가 다름: {requested}"
+    collected = [release.major for release in releases]
+    assert collected == majors, f"물은 쪽의 release를 차례로 모으지 않음: {collected}"
 
 
 @pytest.mark.live
