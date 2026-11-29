@@ -343,6 +343,14 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
             (),
             id="changelog-installed-opener-not-used",
         ),
+        # R-070: 0.5는 `Accept-Encoding`을 내지 않았다. 1.0이 br, zstd까지 알려 디코더 없는 requests와 httpx가
+        # 압축된 바이트를 받게 된 것을 「호환 깨짐」에 적지 않았다. 「### 호환 깨짐」 아래 한 줄에서 찾는다.
+        pytest.param(
+            f"CHANGELOG.md#{CHANGELOG_1_0_HEADING}",
+            (r"(?m)^### 호환 깨짐\n(?:(?!### ).*\n)*- .*Accept-Encoding.*requests나 httpx.*압축된 바이트를 그대로 받는다",),
+            (),
+            id="changelog-accept-encoding-breaking",
+        ),
         # R-040: Windows에서 0700이 걸리는 Python을 3.12.4 이상으로만 적었다. 3.11.10 이상의 3.11에서도 걸린다.
         pytest.param("README.md#캐시", WINDOWS_0700_PYTHONS, (), id="windows-0700-python-README.md"),
         pytest.param(f"CHANGELOG.md#{CHANGELOG_1_0_HEADING}", WINDOWS_0700_PYTHONS, (), id="windows-0700-python-CHANGELOG.md"),

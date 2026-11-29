@@ -144,7 +144,7 @@ Priority
 
 - `Accept-Encoding`은 실제 Chrome 값(`gzip, deflate, br, zstd`)이다. requests와 httpx로 보낼 때는, 두 클라이언트가 br과 zstd를 풀 패키지 없이는 응답을 풀지 못하므로 `Accept-Encoding`을 `gzip, deflate`로 덮어쓴다. br과 zstd까지 그대로 보내려면 클라이언트에 맞는 디코더를 설치한다.
   - br은 requests(urllib3)와 httpx 모두 `brotli`로 푼다.
-  - zstd를 requests(urllib3)로 풀려면 Python 3.13 이하에서는 `urllib3[zstd]`(`backports.zstd`를 깐다)를 설치한다. Python 3.14 이상에서는 표준 라이브러리로 풀려 따로 설치하지 않는다. urllib3 2.6.2부터 2.8.0까지의 동작이다.
+  - zstd를 requests(urllib3)로 풀려면 Python 3.13 이하에서는 `urllib3[zstd]`(`backports.zstd`를 깐다)를 설치한다. Python 3.14 이상에서는 표준 라이브러리로 풀려 따로 설치하지 않는다. urllib3 2.6.0부터 2.8.0까지의 동작이다.
   - zstd를 httpx로 풀려면 Python 버전과 상관없이 `zstandard`(`httpx[zstd]`)를 설치한다.
 - 표준 라이브러리 `urllib`은 응답 압축을 풀지 않으므로 `Accept-Encoding`을 뺀다.
 - `Priority`는 Chrome이 HTTP/2로만 보내는 헤더라서, HTTP/1.1로 보내는 클라이언트(requests, `urllib`)에서는 `headers.pop("Priority")`로 뺀다.
@@ -240,7 +240,7 @@ print(offline.user_agent("mac"))
 | `ua.latest` | `ua.user_agent()` | 버전을 주지 않으면 늘 오늘의 메이저다. |
 | `ua.get_headers(chrome_version="<메이저>")` | `ua.get_headers(version=<메이저>)` | 정수만 받는다. 옛 키워드를 쓰면 `TypeError`, 문자열 버전(`get_headers("mac", "<메이저>")`)은 `UAError`다. |
 | `ua.force_update()`, `macwinua.force_update()` | 대체 없음 | 24시간마다 저절로 다시 묻는다. 한 번 새로 받으려면 `HeaderGenerator(cache_ttl=timedelta(0))`으로 만든 인스턴스로 한 번 부른다. 새로 받은 값은 그 인스턴스와 캐시 파일에만 들어가서, 이미 값을 얻은 기본 `ua`는 최대 24시간 옛 값을 낼 수 있다. 조회가 실패한 뒤 10분 동안은 같은 캐시 파일을 쓰는 새 인스턴스도 다시 묻지 않고, 첫 호출은 조회를 2초까지만 기다리고 넘기면 추정한 값을 낸다. |
-| `HeaderGenerator(data_manager=DataManager())` | 대체 없음 | 버전 출처를 바꿔 끼우는 길은 없다. 네트워크를 쓰지 않으려면 `offline=True`를 쓴다. |
+| `HeaderGenerator(data_manager=DataManager())` | 대체 없음 | 버전 출처를 바꿔 끼우는 길은 없다. 네트워크를 쓰지 않으려면 `offline=True`를 쓴다. 캐시 위치만 옮기려고 `DataManager(cache_path=...)`를 줬다면 그 파일이 든 디렉터리를 `cache_dir`로 준다(그 파일의 경로를 그대로 주면 파일 캐시가 꺼진다). |
 | `from macwinua.exceptions import UAError` | `from macwinua import UAError` | `UAError`는 이제 `ValueError`의 하위 클래스다. |
 | `APIFetchError`, `CacheError`, `DataValidationError` | 대체 없음 | 안에서 잡혀 사용자에게 올라오지 않던 예외다. 1.0이 밖으로 내는 예외는 `UAError` 하나다. |
 | `from macwinua.ua import HeaderGenerator`, `import macwinua.core`, `import macwinua.constants` | `from macwinua import HeaderGenerator` | 하위 모듈 경로만 없어졌다. 이름 `macwinua.ua`는 0.5처럼 기본 인스턴스로 남는다. 남은 하위 모듈은 밑줄로 시작하는 내부 모듈뿐이라, 공개 이름은 `macwinua`에서 가져온다. |
@@ -248,7 +248,7 @@ print(offline.user_agent("mac"))
 | 캐시 유효 기간 7일 | 캐시 유효 기간 24시간 | 기본값이 바뀌었다. `cache_ttl`로 바꿀 수 있다. |
 | 로거 이름 `macwinua.core` | 로거 이름 `macwinua` | 로그 설정은 새 이름에 건다. 1.0은 DEBUG 로그만 남긴다(위 「로그」 절). |
 | `extra_headers`를 검사 없이 냄 | `extra_headers`를 검사함 | 이름이 HTTP token 글자가 아니거나 값에 ASCII 제어 문자가 있으면 `UAError`다(위 「추가 헤더」 절). |
-| 헤더 7개 | 헤더 13개 | 이름, 순서, 값을 실제 Chrome의 최상위 탐색과 맞췄다(위 「헤더」 절). |
+| 헤더 7개 | 헤더 13개 | 이름, 순서, 값을 실제 Chrome의 최상위 탐색과 맞췄다(위 「헤더」 절). `Accept-Encoding`에 br, zstd가 들어가므로 requests, httpx는 이 헤더를 덮어쓰거나 디코더를 설치한다(위 「HTTP 클라이언트에 넘길 때」 절). |
 | Python 3.10 이상 | Python 3.11 이상 | 3.10과 3.11 이상을 함께 잠그는 프로젝트는 `macwinua<1`로 고정한다(위 「설치」 절). |
 
 ## 버전 정책
@@ -271,6 +271,18 @@ uv run mypy
 - 시험은 네트워크를 막고 `MACWINUA_OFFLINE=1`을 켠 채로 돈다. 실제 Version History API를 부르는 시험은 `uv run pytest -m live`로 따로 돌린다.
 - coverage는 `uv run coverage run -m pytest`와 `uv run coverage report`로 잰다. 배지의 값은 Python 3.11에서 잰 값이다.
 - 배포물은 `uv build --no-sources`로 만들고, `uv run python tools/check_dist.py dist`로 파일 목록과 실행 의존이 없음을 본다. 설치본은 배포물마다 `uv run --isolated --no-project --with <배포물> python -I tools/smoke_installed.py`로 써 본다. CI도 같은 검사를 한다.
+
+## 처음 한 번
+
+배포 워크플로를 처음 쓰기 전에 저장소 관리자가 한 번 해 둘 일이다. 워크플로 파일로는 할 수 없다.
+
+1. PyPI와 TestPyPI의 프로젝트 설정에 Trusted Publisher를 등록한다. 소유자 `Nuung`, 저장소 `MacWinUA`, 워크플로 `publish.yaml`이고, environment 이름은 PyPI가 `pypi`, TestPyPI가 `testpypi`다.
+2. GitHub 저장소 설정에 environment `pypi`와 `testpypi`를 만들고 보호 규칙을 건다. 둘 다 필수 검토자를 두고, `pypi`는 배포할 수 있는 ref를 `v*` 태그로만 제한한다.
+3. 라벨 `testpypi-publish`를 만든다.
+4. 옛 배포 워크플로가 쓰던 저장소 비밀 `PYPI_TOKEN`을 지우고, PyPI 계정 설정에서 그 토큰을 폐기한다.
+5. TestPyPI에서 rc를 확인한 뒤 정식 1.0.0으로 올릴 때, `pyproject.toml`의 분류자를 `Development Status :: 5 - Production/Stable`로 올린다.
+
+손으로 실행(`workflow_dispatch`)하려면 워크플로 파일이 기본 브랜치에 있어야 한다. 그래서 이 워크플로를 기본 브랜치에 머지하기 전의 rc는 같은 저장소 PR에 `testpypi-publish` 라벨을 붙여 TestPyPI에 올린다.
 
 ## 릴리스 절차
 

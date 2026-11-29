@@ -12,7 +12,7 @@ MacWinUA의 릴리스마다 바뀐 점을 적는다. 1.x 동안 공개 이름은
 
 - 패키지의 `MacWinUA`(`HeaderGenerator`의 별칭), 모듈 함수 `get_chrome_headers()`와 `force_update()`를 없앴다. 기본 인스턴스의 메서드 `ua.get_headers()`와 `ua.user_agent()`를 쓴다.
 - `HeaderGenerator`의 속성 `ua.chrome`, `ua.random`, `ua.mac`, `ua.windows`, `ua.latest`와 메서드 `ua.force_update()`를 없앴다. User-Agent는 `ua.user_agent("mac")`처럼 메서드로 얻는다. 강제 갱신은 대체가 없다. 24시간마다 저절로 다시 묻고, 한 번 새로 받으려면 `HeaderGenerator(cache_ttl=timedelta(0))`으로 만든 인스턴스로 부른다. 새로 받은 값은 그 인스턴스와 캐시 파일에만 들어가서, 이미 값을 얻은 기본 `ua`는 최대 24시간 옛 값을 낼 수 있다. 조회가 실패한 뒤 10분 동안은 같은 캐시 파일을 쓰는 새 인스턴스도 다시 묻지 않고, 첫 호출은 조회를 2초까지만 기다린다.
-- 생성자 인자 `data_manager`와 클래스 `DataManager`를 없앴다. 버전 출처를 바꿔 끼우는 길은 없고, 네트워크를 쓰지 않으려면 `offline=True`를 쓴다.
+- 생성자 인자 `data_manager`와 클래스 `DataManager`를 없앴다. 버전 출처를 바꿔 끼우는 길은 없고, 네트워크를 쓰지 않으려면 `offline=True`를 쓴다. 캐시 위치만 옮기려고 `DataManager(cache_path=...)`를 줬다면 그 파일이 든 디렉터리를 `cache_dir`로 준다(그 파일의 경로를 그대로 주면 파일 캐시가 꺼진다).
 - `get_headers`의 문자열 인자 `chrome_version`은 정수 인자 `version`이 됐다. 옛 키워드를 쓰면 `TypeError`다.
 - 예외 `APIFetchError`, `CacheError`, `DataValidationError`를 없앴다. 안에서 잡혀 사용자에게 올라오지 않던 예외다. 밖으로 나오는 예외는 잘못된 인자를 알리는 `UAError` 하나다.
 - 하위 모듈 `macwinua.ua`, `macwinua.core`, `macwinua.constants`, `macwinua.exceptions`를 없앴다. 남은 하위 모듈은 밑줄로 시작하는 내부 모듈뿐이다. 이름 `macwinua.ua`는 0.5처럼 기본 인스턴스로 남고, 없어진 것은 `from macwinua.ua import HeaderGenerator` 같은 하위 모듈 경로다. `from macwinua.exceptions import UAError`는 `ImportError`이므로 `from macwinua import UAError`로 바꾼다.
@@ -25,6 +25,7 @@ MacWinUA의 릴리스마다 바뀐 점을 적는다. 1.x 동안 공개 이름은
 - 캐시 위치가 `~/.macwinua/`에서 운영체제별 사용자 캐시 디렉터리로 바뀌었다(macOS는 `~/Library/Caches/macwinua/`). 위치는 `cache_dir`로 바꿀 수 있고, 1.0은 `~/.macwinua/`를 쓰지 않으므로 지워도 된다.
 - 모듈 속성 `__version__`은 공개 이름 셋과 따로 두고, 코드에 적은 글자가 아니라 배포 정보에서 읽는다. import 경로(`sys.path`)에서 처음 찾은 배포 정보를 읽으므로, 다른 버전이 깔린 환경에서 소스 트리를 경로에 넣어 쓰면 깔린 그 버전이 나온다. 배포 정보를 찾지 못할 때만 `"0+unknown"`이다.
 - Python 3.10 지원을 끝냈다. Python 3.11 이상이 필요하다. 3.10과 3.11 이상을 함께 지원하는 프로젝트를 잠그면, uv는 한 lock 안에서 3.10에 0.5.250826을, 3.11 이상에 1.0을 잠가 인터프리터마다 API가 다른 패키지가 깔리고, Poetry 1.8은 0.5.250826 하나를 잠근다. `macwinua<1`로 고정해 모든 인터프리터에 0.5.250826을 깔고 3.10을 뺄 때 옮긴다(README의 「설치」).
+- `get_headers`가 `Accept-Encoding: gzip, deflate, br, zstd`를 낸다. 0.5는 이 헤더를 내지 않아 HTTP 클라이언트의 기본값이 나갔다. requests나 httpx를 br과 zstd 디코더 없이 쓰면, 서버가 br이나 zstd로 압축한 응답을 풀지 못해 압축된 바이트를 그대로 받는다. `Accept-Encoding`을 `gzip, deflate`로 덮어쓰거나 디코더를 설치한다(README의 「HTTP 클라이언트에 넘길 때」).
 
 ### 동작 변화
 
