@@ -2,6 +2,7 @@
 
 import dataclasses
 import datetime
+from collections.abc import Mapping
 from typing import Literal
 
 Platform = Literal["mac", "win"]
@@ -74,6 +75,22 @@ def navigation_headers(platform: Platform, major: int) -> dict[str, str]:
         "Accept-Language": "en-US,en;q=0.9",
         "Priority": "u=0, i",
     }
+
+
+def merge_headers(base: Mapping[str, str], extra: Mapping[str, str]) -> dict[str, str]:
+    """기본 헤더에 추가 헤더를 얹은 새 사전을 돌려준다. 이름은 대소문자 없이 견준다.
+
+    같은 이름이 있으면 그 자리에서 추가 헤더의 이름과 값으로 바꾸고, 없으면 끝에 붙인다.
+    추가 헤더의 값이 빈 문자열이면 그 이름의 헤더를 뺀다. 값이 빈 헤더는 내지 않는다.
+    """
+    merged = list(base.items())
+    for name, value in extra.items():
+        positions = [index for index, (existing, _) in enumerate(merged) if existing.lower() == name.lower()]
+        if positions:
+            merged[positions[0]] = (name, value)
+        else:
+            merged.append((name, value))
+    return {name: value for name, value in merged if value}
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

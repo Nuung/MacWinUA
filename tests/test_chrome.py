@@ -68,3 +68,18 @@ def test_navigation_header_names_and_order() -> None:
         "Accept-Language",
         "Priority",
     ], f"탐색 헤더의 이름이나 순서가 Chrome과 다름: {list(headers)}"
+
+
+def test_merge_headers_ignores_case() -> None:
+    """병합은 이름을 대소문자 없이 견준다. 겹치면 제자리에서 새 이름과 값으로 바꾸고, 겹치지 않으면 끝에 붙인다."""
+    base = {"User-Agent": "기본 UA", "Accept": "*/*", "Priority": "u=0, i"}
+
+    merged = _chrome.merge_headers(base, {"ACCEPT": "text/html", "X-New": "1", "user-agent": "바꾼 UA"})
+
+    assert list(merged.items()) == [
+        ("user-agent", "바꾼 UA"),
+        ("ACCEPT", "text/html"),
+        ("Priority", "u=0, i"),
+        ("X-New", "1"),
+    ], f"병합한 헤더의 이름, 순서, 값이 다름: {list(merged.items())}"
+    assert base == {"User-Agent": "기본 UA", "Accept": "*/*", "Priority": "u=0, i"}, f"받은 기본 헤더를 고침: {base}"

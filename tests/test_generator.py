@@ -181,6 +181,59 @@ def test_get_headers_result_can_be_mutated_without_affecting_next_call(monkeypat
     assert "X-Added" not in second, "앞 결과에 더한 헤더가 다음 호출에 남음"
 
 
+def test_r029_generator_extra_headers_replace_case_insensitively(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R-029: 추가 헤더는 이름의 대소문자를 가리지 않고 병합한다.
+
+    같은 이름이 있으면 그 자리에서 사용자가 준 이름과 값으로 바뀌어 헤더 하나로 남고, 새 이름은 끝에 붙는다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    headers = generator.get_headers("mac", extra_headers={"X-Request-Id": "abc", "accept-encoding": "gzip, deflate"})
+
+    assert list(headers) == [
+        "sec-ch-ua",
+        "sec-ch-ua-mobile",
+        "sec-ch-ua-platform",
+        "Upgrade-Insecure-Requests",
+        "User-Agent",
+        "Accept",
+        "Sec-Fetch-Site",
+        "Sec-Fetch-Mode",
+        "Sec-Fetch-User",
+        "Sec-Fetch-Dest",
+        "accept-encoding",
+        "Accept-Language",
+        "Priority",
+        "X-Request-Id",
+    ], f"덮어쓴 헤더가 제자리에 하나로 남지 않았거나 새 헤더가 끝에 붙지 않음: {list(headers)}"
+    assert headers["accept-encoding"] == "gzip, deflate", f"덮어쓴 값이 아님: {headers['accept-encoding']}"
+    assert headers["X-Request-Id"] == "abc", f"새 헤더의 값이 다름: {headers['X-Request-Id']}"
+    assert headers["User-Agent"] == MAC_USER_AGENT_158, f"건드리지 않은 헤더가 바뀜: {headers['User-Agent']}"
+
+
+def test_generator_extra_header_with_empty_value_removes_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """추가 헤더의 값이 빈 문자열이면 그 이름의 헤더를 뺀다. 빈 값 헤더는 새 이름이어도 내지 않는다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    headers = generator.get_headers("mac", extra_headers={"priority": "", "X-Empty": "", "sec-fetch-user": ""})
+
+    assert list(headers) == [
+        "sec-ch-ua",
+        "sec-ch-ua-mobile",
+        "sec-ch-ua-platform",
+        "Upgrade-Insecure-Requests",
+        "User-Agent",
+        "Accept",
+        "Sec-Fetch-Site",
+        "Sec-Fetch-Mode",
+        "Sec-Fetch-Dest",
+        "Accept-Encoding",
+        "Accept-Language",
+    ], f"빈 값을 준 헤더가 빠지지 않았거나 다른 헤더가 달라짐: {list(headers)}"
+
+
 def test_today_is_utc_date(monkeypatch: pytest.MonkeyPatch) -> None:
     """오늘 날짜는 컴퓨터의 지역 날짜가 아니라 UTC 날짜다. 한국의 새벽은 UTC로 아직 전날이다."""
     frozen = types.SimpleNamespace(datetime=KoreaClock, date=KoreaCalendar, UTC=datetime.UTC)
