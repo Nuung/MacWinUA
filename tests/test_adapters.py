@@ -72,6 +72,18 @@ def test_follows_next_page_token_up_to_five_pages(
     assert collected == majors, f"물은 쪽의 release를 차례로 모으지 않음: {collected}"
 
 
+def test_accepts_response_body_of_exactly_one_mebibyte(fake_api: FakeVersionHistoryApi) -> None:
+    """응답 본문의 크기가 상한인 1 MiB와 꼭 같으면 받는다. 한 바이트라도 넘어야 실패로 본다."""
+    body = page(158, "").body
+    fake_api.responses = [CannedResponse(body + b" " * (1024 * 1024 - len(body)))]
+
+    releases = _adapters.fetch_serving_releases()
+
+    assert len(fake_api.responses[0].body) == 1024 * 1024, f"시험 본문이 1 MiB가 아님: {len(fake_api.responses[0].body)}바이트"
+    collected = [release.major for release in releases]
+    assert collected == [158], f"꼭 1 MiB인 본문의 release를 읽지 않음: {collected}"
+
+
 def test_fetch_deadline_is_two_seconds() -> None:
     """메이저를 묻는 호출이 API를 기다려 주는 마감은 2초다. 다른 시험은 이 값을 바꿔 끼우고 돌아서 여기서 따로 본다."""
     assert _adapters._FETCH_DEADLINE_SECONDS == 2.0, f"조회 마감이 2.0초가 아님: {_adapters._FETCH_DEADLINE_SECONDS}"
