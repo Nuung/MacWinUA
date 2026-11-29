@@ -10,7 +10,7 @@
 
 macOS와 Windows의 Chrome이 실제로 보내는 User-Agent와 요청 헤더를 만드는 라이브러리다.
 
-- 오늘 사용자 다수가 쓰는 Chrome stable 메이저를 Google의 Version History API에 물어 정한다. 닿지 못하면 패키지에 넣어 둔 출시 일정으로 어림한다.
+- 오늘 사용자 다수가 쓰는 Chrome stable 메이저를 Google의 Version History API에 물어 정한다. 닿지 못하면 패키지에 넣어 둔 출시 일정으로 추정한다.
 - 헤더의 이름, 순서, 값은 실제 Chrome의 요청을 받아 적은 기록과 Chromium 소스로 맞췄다.
 - 표준 라이브러리만 쓴다. 설치되는 의존 패키지가 없다.
 
@@ -38,7 +38,7 @@ win_user_agent = ua.user_agent("win")
 print(headers["User-Agent"])
 ```
 
-- `platform`은 `"mac"`이나 `"win"`이다. 주지 않으면 둘 가운데 하나를 고른다.
+- `platform`은 `"mac"`이나 `"win"`이다. 주지 않으면 부를 때마다 둘 가운데 하나를 무작위로 고른다. 한 세션의 요청이 같은 브라우저에서 온 것처럼 보여야 하면 `platform`을 정해 준다.
 - `version`을 주지 않으면 오늘의 메이저를 쓴다.
 - `get_headers`는 부를 때마다 새 `dict`를 돌려준다.
 
@@ -76,7 +76,7 @@ headers = ua.get_headers(
 print(list(headers))
 ```
 
-- 이름은 HTTP token 글자(RFC 9110)만 쓸 수 있고, 값에는 탭 말고 제어 문자(줄바꿈, NUL 등)를 쓸 수 없다. 어기면 `UAError`다.
+- 이름은 HTTP token 글자(RFC 9110)만 쓸 수 있고, 값에는 탭 말고 ASCII 제어 문자(줄바꿈, NUL, DEL 등)를 쓸 수 없다. 어기면 `UAError`다.
 - 값이 빈 문자열이거나 공백뿐이면 그 헤더를 뺀다.
 - 매핑이 아니거나 이름과 값이 문자열이 아니어도 `UAError`다.
 
@@ -132,7 +132,10 @@ Priority
 
 ### HTTP 클라이언트에 넘길 때
 
-- `Accept-Encoding`은 실제 Chrome 값(`gzip, deflate, br, zstd`)이다. requests와 httpx는 br, zstd를 풀 패키지가 없으면 응답을 풀지 못하므로 `Accept-Encoding`을 `gzip, deflate`로 덮어쓴다. br과 zstd까지 그대로 보내려면 디코더 `brotli`와 `zstandard`를 설치한다. Python 3.14 이상에서 urllib3 2.5 이상을 쓰면 zstd는 따로 설치하지 않아도 풀린다.
+- `Accept-Encoding`은 실제 Chrome 값(`gzip, deflate, br, zstd`)이다. requests와 httpx는 br, zstd를 풀 패키지가 없으면 응답을 풀지 못하므로 `Accept-Encoding`을 `gzip, deflate`로 덮어쓴다. br과 zstd까지 그대로 보내려면 클라이언트에 맞는 디코더를 설치한다.
+  - br은 requests(urllib3)와 httpx 모두 `brotli`로 푼다.
+  - zstd를 requests(urllib3)로 풀려면 Python 3.13 이하에서는 `urllib3[zstd]`(`backports.zstd`를 깐다)를 설치한다. Python 3.14 이상에서는 표준 라이브러리로 풀려 따로 설치하지 않는다. urllib3 2.6.2부터 2.8.0까지의 동작이다.
+  - zstd를 httpx로 풀려면 Python 버전과 상관없이 `zstandard`(`httpx[zstd]`)를 설치한다.
 - 표준 라이브러리 `urllib`은 응답 압축을 풀지 않으므로 `Accept-Encoding`을 뺀다.
 - `Priority`는 Chrome이 HTTP/2로만 보내는 헤더라서, HTTP/1.1로 보내는 클라이언트(requests, `urllib`)에서는 `headers.pop("Priority")`로 뺀다.
 - HTTP 클라이언트는 헤더 순서와 이름 꼴을 바꿀 수 있다. requests는 세션의 기본 헤더를 앞에 두므로 `Session.headers`를 통째로 이 헤더로 바꾼다(`session.headers = headers`). `urllib`은 이름을 `Sec-ch-ua`처럼 첫 글자만 대문자로 바꾼다.
@@ -153,10 +156,10 @@ request = urllib.request.Request("https://example.com/", headers=headers)
 
 기본은 온라인이다. 처음 메이저가 필요할 때 Version History API에 win64 stable의 배포 중 release를 묻고, 사용자 다수가 쓰는 메이저를 고른다. 얻은 값은 `cache_ttl`(기본 24시간) 동안 메모리와 캐시 파일에 두고 다시 묻지 않는다.
 
-- 호출은 조회를 최대 2초만 기다린다. 넘기면 어림한 값을 내고, 조회는 뒤에서 끝까지 이어 가 끝나면 그 값을 쓴다. 그 조회가 도는 동안 오는 호출은 다시 기다리지 않고 어림한 값을 낸다.
+- 호출은 조회를 최대 2초만 기다린다. 넘기면 추정한 값을 내고, 조회는 뒤에서 끝까지 이어 가 끝나면 그 값을 쓴다. 그 조회가 도는 동안 오는 호출은 다시 기다리지 않고 추정한 값을 낸다.
 - 조회가 실패하면 10분 동안 API에 다시 묻지 않고 추정을 쓴다. 이 억제는 `cache_ttl=timedelta(0)`보다 앞선다. 한 프로세스 안에서 같은 캐시 파일을 쓰는 인스턴스끼리는 이 억제를 함께 쓴다.
 - API 응답은 1 MiB까지만 읽고, 리다이렉트는 따라가지 않으며, 메이저는 1부터 9999까지만 받는다. 그렇지 않은 응답은 실패로 본다.
-- 오프라인이거나 API에 닿지 못하면 패키지에 넣어 둔 Chromium Dash 출시 일정으로 어림한다. 새 메이저는 stable 날짜에서 6일 뒤 다수가 된다고 보고, 일정표가 끝난 뒤는 두 주마다 하나씩 올려 센다.
+- 오프라인이거나 API에 닿지 못하면 패키지에 넣어 둔 Chromium Dash 출시 일정으로 추정한다. 새 메이저는 stable 날짜에서 6일 뒤 다수가 된다고 보고, 일정표가 끝난 뒤는 두 주마다 하나씩 올려 센다.
 - 내장 일정을 만든 날부터 180일 동안은, 온라인 값이 추정과 2 이상 다르면 그 값을 믿지 않고 추정을 쓴다.
 - 오늘의 메이저는 UTC 날짜로 센다. 그래서 날짜로 정한 메이저는 한국 시각 오전 9시에 바뀐다.
 
@@ -194,7 +197,7 @@ print(offline.user_agent("mac"))
 규칙:
 
 - `cache_dir`에는 파일이 아니라 디렉터리를 준다. 상대 경로를 주면 현재 디렉터리를 기준으로 그대로 쓴다. 빈 문자열이거나 문자열도 경로도 아니면 `UAError`다.
-- 캐시 디렉터리를 새로 만들 때는 나만 쓸 수 있게(0700) 만든다. 캐시 파일은 4 KiB까지의 일반 파일만 읽고 링크는 따라가지 않는다.
+- 캐시 디렉터리를 새로 만들 때는 나만 쓸 수 있게(0700) 만든다. 캐시 파일은 4 KiB까지의 일반 파일만 읽고, POSIX에서는 링크를 따라가지 않는다(Windows에는 이 막음이 없다).
 - `cache_ttl`은 `timedelta`이고 기본 24시간이다. `timedelta(0)`이면 그 인스턴스는 부를 때마다 API에 묻는다. 음수이거나 `timedelta`가 아니면 `UAError`다.
 - 0.5가 쓰던 `~/.macwinua/`는 1.0이 쓰지 않으므로 지워도 된다.
 
@@ -212,6 +215,8 @@ print(offline.user_agent("mac"))
 
 1.0은 옛 이름을 남겨 두는 호환 계층 없이 공개 표면을 줄였다. 1.0 칸의 코드는 그대로 돌릴 수 있고, `<메이저>`는 정수 메이저 자리다.
 
+바뀐 점 전체는 [변경 기록](https://github.com/Nuung/MacWinUA/blob/main/CHANGELOG.md)에 있다.
+
 | 0.5 | 1.0 | 설명 |
 |---|---|---|
 | `MacWinUA()` | `HeaderGenerator()` | `MacWinUA`는 `HeaderGenerator`의 별칭이었다. |
@@ -222,23 +227,26 @@ print(offline.user_agent("mac"))
 | `ua.windows` | `ua.user_agent("win")` | 플랫폼 이름은 `"win"`이다. |
 | `ua.latest` | `ua.user_agent()` | 버전을 주지 않으면 늘 오늘의 메이저다. |
 | `ua.get_headers(chrome_version="<메이저>")` | `ua.get_headers(version=<메이저>)` | 정수만 받는다. 옛 키워드를 쓰면 `TypeError`, 문자열 버전(`get_headers("mac", "<메이저>")`)은 `UAError`다. |
-| `ua.force_update()`, `macwinua.force_update()` | 대체 없음 | 24시간마다 저절로 다시 묻는다. 한 번 새로 받으려면 `HeaderGenerator(cache_ttl=timedelta(0))`으로 만든 인스턴스로 한 번 부른다. |
+| `ua.force_update()`, `macwinua.force_update()` | 대체 없음 | 24시간마다 저절로 다시 묻는다. 한 번 새로 받으려면 `HeaderGenerator(cache_ttl=timedelta(0))`으로 만든 인스턴스로 한 번 부른다. 새로 받은 값은 그 인스턴스와 캐시 파일에만 들어가서, 이미 값을 얻은 기본 `ua`는 최대 24시간 옛 값을 낼 수 있다. 조회가 실패한 뒤 10분 동안은 같은 캐시 파일을 쓰는 새 인스턴스도 다시 묻지 않고, 첫 호출은 조회를 2초까지만 기다리고 넘기면 추정한 값을 낸다. |
 | `HeaderGenerator(data_manager=DataManager())` | 대체 없음 | 버전 출처를 바꿔 끼우는 길은 없다. 네트워크를 쓰지 않으려면 `offline=True`를 쓴다. |
 | `from macwinua.exceptions import UAError` | `from macwinua import UAError` | `UAError`는 이제 `ValueError`의 하위 클래스다. |
 | `APIFetchError`, `CacheError`, `DataValidationError` | 대체 없음 | 안에서 잡혀 사용자에게 올라오지 않던 예외다. 1.0이 밖으로 내는 예외는 `UAError` 하나다. |
-| `macwinua.ua`, `macwinua.core`, `macwinua.constants` | 대체 없음 | 하위 모듈은 밑줄로 시작하는 내부 모듈만 남았다. 공개 이름은 `macwinua`에서 가져온다. |
+| `from macwinua.ua import HeaderGenerator`, `import macwinua.core`, `import macwinua.constants` | `from macwinua import HeaderGenerator` | 하위 모듈 경로만 없어졌다. 이름 `macwinua.ua`는 0.5처럼 기본 인스턴스로 남는다. 남은 하위 모듈은 밑줄로 시작하는 내부 모듈뿐이라, 공개 이름은 `macwinua`에서 가져온다. |
 | `~/.macwinua/` | 운영체제별 캐시 디렉터리 | 위 「캐시」 절을 본다. 옛 디렉터리는 지워도 된다. |
+| 캐시 유효 기간 7일 | 캐시 유효 기간 24시간 | 기본값이 바뀌었다. `cache_ttl`로 바꿀 수 있다. |
+| 로거 이름 `macwinua.core` | 로거 이름 `macwinua` | 로그 설정은 새 이름에 건다. 1.0은 DEBUG 로그만 남긴다(위 「로그」 절). |
+| `extra_headers`를 검사 없이 냄 | `extra_headers`를 검사함 | 이름이 HTTP token 글자가 아니거나 값에 ASCII 제어 문자가 있으면 `UAError`다(위 「추가 헤더」 절). |
 | 헤더 7개 | 헤더 13개 | 이름, 순서, 값을 실제 Chrome의 최상위 탐색과 맞췄다(위 「헤더」 절). |
 | Python 3.10 이상 | Python 3.11 이상 | 3.10과 3.11 이상을 함께 잠그는 프로젝트는 `macwinua<1`로 고정한다(위 「설치」 절). |
 
 ## 버전 정책
 
-- 1.x 동안 공개 이름(`ua`, `HeaderGenerator`, `UAError`, `__version__`, `get_headers`, `user_agent`)은 그대로 둔다. 헤더 값은 실제 Chrome을 따라 바뀐다. 같은 1.x 안에서도 Chrome이 바뀌면 값이 달라진다.
+- 1.x 동안 공개 이름(`ua`, `HeaderGenerator`, `UAError`, `__version__`, `get_headers`, `user_agent`)은 그대로 둔다. 헤더 값은 실제 Chrome을 따라 바뀐다(같은 1.x 안에서도).
 - Python 3.11 이상을 지원한다. 3.11 지원이 끝나는 2027-10 뒤 첫 릴리스에서 하한을 3.12로 올리고, 그때 타입 별칭과 제네릭을 PEP 695 문법으로 바꾼다. 그 뒤로도 CPython 지원 종료를 따른다.
 
 ## 개발
 
-uv 0.13.10 이상이 필요하다.
+CI는 uv 0.13.10을 쓴다.
 
 ```bash
 uv sync
@@ -254,7 +262,7 @@ uv run mypy
 
 ## 릴리스 절차
 
-1. 내장 출시 일정을 새로 받는다. 이 도구는 새 일정으로 어림한 메이저와 API의 다수 메이저를 찍고, 둘이 1 넘게 벌어지거나 API나 Dash 자료가 이상하면(Dash에 닿지 못함, 응답이 1 MiB를 넘음 등) 쓰지 않고 1로 끝난다.
+1. 내장 출시 일정을 새로 받는다. 이 도구는 새 일정으로 추정한 메이저와 API의 다수 메이저를 찍고, 둘이 1 넘게 벌어지거나 API나 Dash 자료가 이상하면(Dash에 닿지 못함, 응답이 1 MiB를 넘음 등) 쓰지 않고 1로 끝난다.
 
    ```bash
    uv run python tools/update_release_data.py

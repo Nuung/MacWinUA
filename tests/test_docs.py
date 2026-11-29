@@ -187,7 +187,7 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
         ),
         pytest.param(
             "README.md",
-            (r"uv 0\.13\.10 이상", r"(?m)^uv sync$", r"(?m)^uv run pytest$"),
+            (r"CI는 uv 0\.13\.10을 쓴다", r"(?m)^uv sync$", r"(?m)^uv run pytest$"),
             ("poetry install", "poetry run", "pre-commit install", "--cov"),
             id="uv-dev-commands",
         ),
@@ -198,8 +198,10 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
             (
                 r"requests와 httpx는 .{0,80}`Accept-Encoding`을 `gzip, deflate`로 덮어쓴다",
                 r"표준 라이브러리 `urllib`은 .{0,60}`Accept-Encoding`을 뺀다",
-                r"디코더 `brotli`와 `zstandard`",
-                r"Python 3\.14 이상에서 urllib3 2\.5 이상을 쓰면 zstd",
+                r"br은 .{0,40}`brotli`",
+                r"requests\(urllib3\)로 .{0,40}Python 3\.13 이하에서는 `urllib3\[zstd\]`",
+                r"Python 3\.14 이상에서는 표준 라이브러리",
+                r"httpx로 .{0,60}`zstandard`",
             ),
             (),
             id="accept-encoding",
@@ -264,7 +266,7 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
         ),
         pytest.param(
             "README.md",
-            (r"이름은 HTTP token 글자", r"값에는 탭 말고 제어 문자", r"빈 문자열이거나 공백뿐이면 그 헤더를 뺀다"),
+            (r"이름은 HTTP token 글자", r"값에는 탭 말고 ASCII 제어 문자", r"빈 문자열이거나 공백뿐이면 그 헤더를 뺀다"),
             (),
             id="extra-header-rules",
         ),
