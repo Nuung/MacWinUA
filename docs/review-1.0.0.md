@@ -111,6 +111,9 @@
 | R-057 | 낮음 | `tests/test_check_dist.py:56` | 배포물 검사 시험의 주석이 sdist의 `pyproject.toml.orig`를 `--no-sources` 때문에 생긴다고 적었다. uv_build는 sdist에 다시 쓴 `pyproject.toml`을 넣으면서 다시 쓰기 전의 원본을 함께 넣고, `--no-sources`와는 상관없다. | `tools/check_dist.py:34`의 설명. 이 프로젝트에는 `[tool.uv.sources]`가 없고, uv 0.13.8에서 `--no-sources` 없이 만든 sdist에도 `pyproject.toml.orig`가 있었다. | 고침: `043112d`. 증거: `tests/test_check_dist.py:56-57` | 3 | 닫힘 |
 | R-058 | 낮음 | `tests/test_review_ledger.py:73-78`, `tests/test_review_ledger.py:115-139` | 대장 시험이 닫힌 행의 증거 시험에 그 행 번호가 있는지 보지 않아, 증거 시험의 이름과 docstring, 바로 위 주석에 행 번호가 없는 행이 13개(R-006, R-036, R-039, R-040, R-041, R-042, R-043, R-044, R-046, R-047, R-048, R-051, R-052) 있었다. 시험 이름을 `tests/` 아래 모든 파일에서 모아, 수집되지 않는 탐침 파일의 함수도 증거로 받았다. | 고친 검사를 번호를 붙이기 전의 시험 파일에 돌리면 13행, 증거 20개에서 실패했다. `tests/guard_probe.py`의 `test_probe_swallows_guard_violation_in_thread`를 증거로 잠깐 적으면 고치기 전의 검사는 통과했다. | 고침: `b224909`. 증거: `test_closed_rows_cite_existing_regression_evidence` | 3 | 닫힘 |
 | R-059 | 낮음 | `docs/review-1.0.0.md:274`, `docs/review-1.0.0.md:286` | 문서만 고치고 저장소의 시험을 바꾸지 않은 커밋 `25c422c`, `7074975`, `4df7994`는 「규칙 해석」의 커밋 분류 기준으로는 `structural:`인데 `behavioral:`로 남았고, 대장이 이를 기준의 예외라고 밝히지 않았다. | 아래 「규칙 해석」의 커밋 분류 기준(실패하는 시험을 먼저 본 TDD 단위가 아니면서 문서만 고치면 `structural:`) | 안 고침: 이력은 다시 쓰지 않는다. 세 커밋이 분류 예외라는 것을 아래 「규칙 해석」에 적었다. | 3 | 닫힘 |
+| R-060 | 낮음 | `tests/test_docs.py:155-156`, `tests/test_docs.py:175-176` | 메이저 변경 시험 `test_r056_example_survives_major_change_between_calls`와 `test_r048_readme_example_survives_major_change_between_calls`가 패키지 내장 일정에 158과 159가 있다고 전제했다. 일정을 새로 받아 지난 마일스톤이 빠지면(169의 stable 날짜 2027-05-11 뒤) 두 시험이 전제 확인에서 실패해 릴리스 절차가 막힌다. | 사본의 내장 일정을 160부터 2주 간격 50개로 바꾸면 두 시험이 실패했다. 2026-12-13과 2026-12-14의 메이저가 둘 다 159였다. | 고침: `8525e43`. 증거: `test_r056_example_survives_major_change_between_calls`, `test_r048_readme_example_survives_major_change_between_calls` | 4 | 닫힘 |
+| R-061 | 낮음 | `macwinua/_adapters.py:237`, `macwinua/_adapters.py:249` | 캐시 디렉터리 경로에 NUL이나 외톨이 대리 글자가 있으면, 캐시 쓰기(`_write_cache`)가 디렉터리를 만들 때 난 `ValueError`나 `UnicodeEncodeError`가 `except OSError`를 빠져나간다. 조회 스레드의 포괄 except가 이를 받아 API에서 얻은 메이저를 버리고 10분 동안 조회를 억제한다. docstring의 「예외 없이 까닭을 DEBUG 로그로 남긴다」와 다르다. 캐시 읽기는 같은 오류를 이미 잡았다. | 가짜 API가 158을 주는 동안 `cache_dir`에 NUL이 든 온라인 생성기가 일정 추정 157을 냈고 억제가 걸렸다. 외톨이 대리 글자(`\ud800`)가 든 경로도 같았다. Python은 NUL이 든 경로에 `ValueError`를, 파일 시스템 인코딩으로 바꿀 수 없는 글자에 `UnicodeEncodeError`를 낸다. | 고침: `b2d3397`. 증거: `test_r061_generator_keeps_api_major_when_cache_path_is_unusable`, `test_r061_write_cache_does_not_raise_for_unusable_path` | 4 | 닫힘 |
+| R-062 | 낮음 | `pyproject.toml:69` | mypy 설정의 `files`에 `examples`가 없다. 지금의 예시 `examples/basic_usage.py`는 `tests/test_docs.py`가 import해서 그 import를 따라 검사되지만, 시험이 import하지 않는 예시 파일은 mypy strict를 거치지 않는다. | 사본에 시험이 import하지 않는 예시 파일을 타입 오류와 함께 넣어도 `uv run mypy`가 통과했다(소스 35개). | 고침: `54d01fb`. 증거: `pyproject.toml:69-72` | 4 | 닫힘 |
 
 ## 헤더 캡처
 
@@ -298,6 +301,10 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
   - `4234174`(R-055): 그 사실을 보는 시험이 없어, 저장소 밖에 둔 임시 확인으로 README와 `pyproject.toml`의 `live` 설명이 Chromium Dash를 적지 않고 Version History API를 적는지 보아 빨강을 보고 고친 뒤 초록을 봤다. 문서와 설정의 설명 글만 고쳐 분류 기준으로는 `structural:`인데 `behavioral:`로 두었다. 위 세 커밋과 같은 분류 예외다.
   - `27ac358`(R-056): 예시는 새 시험 `test_r056_example_survives_major_change_between_calls`로 빨강을 봤다. io 탐침은 import하면 감사 훅이 걸려 시험 프로세스에서 부를 수 없으므로, 같은 시계를 건 저장소 밖 임시 확인으로 `exercise`의 빨강과 초록을 봤다.
   - `b224909`(R-058): 고친 검사는 번호를 붙이기 전의 시험 파일에서 13행이 빨강이었다. 3회차 지적이 든 10행 말고 R-006, R-047, R-048도 빨강이었다. 세 행은 문서 위치 증거도 있지만 검사가 시험 증거마다 번호를 보기 때문이다. 시험 이름을 `tests/test_*.py`에서만 모으는 부분은 지금 대장으로 바로 통과해서, R-054의 증거를 탐침 파일의 함수 `test_probe_swallows_guard_violation_in_thread`로 잠깐 바꿔 고치기 전의 검사는 통과하고 고친 뒤의 검사는 실패하는 것을 보고 되돌렸다.
+- 4회차의 결함을 고친 커밋은 다음과 같이 빨강을 봤다.
+  - `8525e43`(R-060): 지금 내장 일정으로 바로 통과하는 시험만 바꾼 `structural:` 커밋이다. 사본의 내장 일정을 160부터 2주 간격 50개로 바꾸면 고치기 전의 두 시험은 실패하고 고친 뒤의 두 시험은 통과하는 것을 보고 사본을 버렸다.
+  - `b2d3397`(R-061): API 수준 시험 `test_r061_generator_keeps_api_major_when_cache_path_is_unusable`을 먼저 빨강(일정 추정 157)으로 보고, 가장 작은 시험 `test_r061_write_cache_does_not_raise_for_unusable_path`를 빨강으로 본 뒤 고쳤다.
+  - `54d01fb`(R-062): 사본의 `examples/basic_usage.py`에 타입 오류를 넣으면 고치기 전의 mypy도 실패했다. `tests/test_docs.py`의 import를 따라 검사하기 때문이다. 그래서 시험이 import하지 않는 예시 파일을 타입 오류와 함께 사본에 더해, 고치기 전의 mypy는 통과하고 고친 뒤의 mypy는 실패하는 것을 보고 되돌렸다. `files`에 `examples`만 더하면 mypy가 같은 파일을 `basic_usage`와 `examples.basic_usage` 두 이름으로 찾았다며 멈추므로 `explicit_package_bases`를 함께 켰다.
 - 커밋 `58393f5`는 지금 파일로 바로 통과하는 검사만 넓힌 `structural:` 커밋이다. 확장자가 `.yml`이고 `actions/cache@v4`를 쓰는 워크플로, 줄표가 든 워크플로 주석, 가운뎃점이 든 `pyproject.toml` 주석, 하이픈 둘을 이어 쓴 대장 글을 잠깐 넣어, 고치기 전의 검사는 모두 통과하고 고친 뒤의 검사는 네 곳에서 모두 실패하는 것을 보고 되돌렸다.
 
 ## 검토 회차
@@ -313,6 +320,7 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 | 1 | 2026-11-29 | Opus, Sonnet | `210e4cb` | 18 | 9 | 0 | 9 | 아니오 |
 | 2 | 2026-11-29 | Opus, Sonnet | `1020ded` | 14 | 8 | 2 | 4 | 아니오 |
 | 3 | 2026-11-29 | Opus, Sonnet | `1953c00` | 9 | 5 | 1 | 3 | 아니오 |
+| 4 | 2026-11-29 | Opus, Sonnet | `7fe371b` | 6 | 3 | 1 | 2 | 아니오 |
 
 ## 변경분 확인
 
