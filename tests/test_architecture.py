@@ -15,15 +15,11 @@ SOURCE_DIRS = ("macwinua", "tests", "tools", "examples")
 # 1.0에서 다시 쓰거나 지울 옛 파일이다. 그때까지 아래 검사에서 뺀다.
 LEGACY_FILES = frozenset(
     {
-        "macwinua/__init__.py",
         "macwinua/core.py",
         "macwinua/ua.py",
         "macwinua/constants.py",
         "macwinua/exceptions.py",
         "tests/test_core.py",
-        "tests/test_ua.py",
-        "tests/test_integration.py",
-        "tests/test_init.py",
         "examples/basic_usage.py",
     }
 )
@@ -43,6 +39,8 @@ PACKAGE_IMPORTS: dict[str, frozenset[str]] = {
     "_chrome": frozenset(),
     "_adapters": frozenset({"_chrome"}),
     "_generator": frozenset({"_chrome", "_adapters", "_release_schedule"}),
+    # 공개 입구다. 예외와 생성기를 다시 내보내고, 버전을 읽으려고 바깥 층을 쓴다.
+    "__init__": frozenset({"_chrome", "_generator", "_adapters"}),
 }
 # 안쪽 모듈은 네트워크, 파일, 환경 변수에 닿지 않게 표준 라이브러리도 이 목록만 쓴다.
 INNER_STDLIB: dict[str, frozenset[str]] = {

@@ -57,8 +57,14 @@ def _now() -> datetime.datetime:
 
 
 def package_version() -> str:
-    """설치된 이 패키지의 버전을 돌려준다. 버전은 `pyproject.toml` 한 곳에만 적고 여기서는 설치 정보에서 읽는다."""
-    return importlib.metadata.version("macwinua")
+    """설치된 이 패키지의 버전을 돌려준다. 버전은 `pyproject.toml` 한 곳에만 적고 여기서는 설치 정보에서 읽는다.
+
+    설치하지 않은 소스 트리처럼 설치 정보가 없으면 예외 없이 `0+unknown`을 돌려준다. 패키지 import가 실패하지 않게 한다.
+    """
+    try:
+        return importlib.metadata.version("macwinua")
+    except importlib.metadata.PackageNotFoundError:
+        return "0+unknown"
 
 
 def offline_from_env() -> bool:

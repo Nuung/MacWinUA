@@ -42,15 +42,11 @@ line-length = 130
 target-version = "py311"
 # 1.0에서 다시 쓰거나 지울 옛 파일이다. 파일을 직접 넘겨도 빠지도록 force-exclude를 켠다.
 extend-exclude = [
-    "macwinua/__init__.py",
     "macwinua/core.py",
     "macwinua/ua.py",
     "macwinua/constants.py",
     "macwinua/exceptions.py",
     "tests/test_core.py",
-    "tests/test_ua.py",
-    "tests/test_integration.py",
-    "tests/test_init.py",
     "examples/basic_usage.py",
 ]
 force-exclude = true
@@ -86,15 +82,11 @@ strict = true
 # ruff extend-exclude와 같은 옛 파일이다. 예시는 mypy 대상이 아니라서 여기에는 없다.
 [[tool.mypy.overrides]]
 module = [
-    "macwinua",
     "macwinua.core",
     "macwinua.ua",
     "macwinua.constants",
     "macwinua.exceptions",
     "tests.test_core",
-    "tests.test_ua",
-    "tests.test_integration",
-    "tests.test_init",
 ]
 ignore_errors = true
 

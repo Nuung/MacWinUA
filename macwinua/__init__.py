@@ -1,39 +1,11 @@
-"""
-MacWinUA: A library for generating realistic browser headers for macOS and Windows platforms
-— always the freshest Chrome headers, updated automatically.
-"""
+"""실제 Chrome이 보내는 것과 같은 User-Agent와 요청 헤더 값을 만드는 라이브러리. 공개 이름은 `__all__`의 셋이다."""
 
-from .exceptions import APIFetchError, CacheError, DataValidationError, UAError
-from .ua import HeaderGenerator
+from macwinua import _adapters
+from macwinua._chrome import UAError
+from macwinua._generator import HeaderGenerator
 
-# Backward compatibility alias
-MacWinUA = HeaderGenerator
-
-# Pre-initialized instance for convenient, direct use, as requested by users.
-# This provides an easy-to-use, importable object for simple scripts and basic use cases.
+__all__ = ["HeaderGenerator", "UAError", "ua"]
+# 버전은 `pyproject.toml` 한 곳에만 적는다. 여기서는 설치 정보에서 읽는다.
+__version__ = _adapters.package_version()
+# 바로 가져다 쓰는 기본 인스턴스다. 만들 때는 네트워크도 파일도 환경 변수도 건드리지 않는다.
 ua = HeaderGenerator()
-
-
-# Convenience functions that operate on the default `ua` instance.
-# These are provided for users who prefer a functional approach.
-def get_chrome_headers(*args, **kwargs):
-    return ua.get_headers(*args, **kwargs)
-
-
-def force_update(*args, **kwargs):
-    return ua.force_update(*args, **kwargs)
-
-
-__all__ = [
-    "HeaderGenerator",
-    "MacWinUA",
-    "ua",  # Expose the convenient instance
-    "get_chrome_headers",  # Expose the convenience function
-    "force_update",  # Expose the convenience function
-    "UAError",
-    "APIFetchError",
-    "CacheError",
-    "DataValidationError",
-]
-
-__version__ = "0.5.250826"

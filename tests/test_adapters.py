@@ -2,6 +2,7 @@
 
 import dataclasses
 import datetime
+import importlib.metadata
 import json
 import logging
 import pathlib
@@ -31,6 +32,22 @@ def test_package_logger_has_null_handler() -> None:
     handlers = logging.getLogger("macwinua").handlers
 
     assert any(isinstance(handler, logging.NullHandler) for handler in handlers), f"NullHandler가 없음: {handlers}"
+
+
+def test_r016_package_version_falls_back_when_not_installed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R-016: 설치 정보가 없는 소스 트리에서는 버전을 읽을 수 없다. 그때도 예외 없이 `0+unknown`을 돌려준다.
+
+    공개 입구가 import될 때 이 함수를 부르므로, 여기서 예외가 나면 패키지 import가 실패한다.
+    """
+
+    def not_installed(distribution_name: str) -> str:
+        raise importlib.metadata.PackageNotFoundError(distribution_name)
+
+    monkeypatch.setattr(importlib.metadata, "version", not_installed)
+
+    version = _adapters.package_version()
+
+    assert version == "0+unknown", f"설치 정보가 없을 때의 대체 버전이 아님: {version!r}"
 
 
 @pytest.mark.parametrize(
