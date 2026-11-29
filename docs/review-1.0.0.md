@@ -98,6 +98,14 @@
 | R-044 | 낮음 | `tests/test_docs.py:235-240` | 문서 사실 시험의 `uv-dev-commands` 행이 README의 uv 버전을 글자 `0.13.10`으로 박아 두어 워크플로 값과 견주지 않는다. 워크플로의 uv를 올려도 README와 변경 기록이 옛 값을 적은 채 통과한다. | 코드 읽기 | 고침: `56c5eb1`. 증거: `test_docs_state_ci_uv_version_pinned_in_workflows` | 1 | 닫힘 |
 | R-045 | 낮음 | `macwinua/_generator.py:60-65` | `HeaderGenerator.user_agent`의 docstring에 받는 버전 범위와 `UAError`를 내는 조건이 없다. `get_headers`의 docstring은 적는다. | 코드 읽기 | 고침: `1813f34`. 증거: `macwinua/_generator.py:60-68` | 1 | 닫힘 |
 | R-046 | 낮음 | `README.md:30`, `README.md:244`, `CHANGELOG.md:11` | README와 변경 기록이 `__version__`을 공개 이름에 넣어 넷으로 적었다. 패키지의 공개 이름은 `ua`, `HeaderGenerator`, `UAError` 셋이다. | `macwinua/__init__.py:7`의 `__all__`, `test_public_surface_matches_1_0_minimum` | 고침: `bd3c1ac`. 증거: `test_docs_state_required_facts[public-names-README.md]`, `test_docs_state_required_facts[public-names-CHANGELOG.md]` | 1 | 닫힘 |
+| R-047 | 중간 | `README.md:26`, `CHANGELOG.md:27` | README와 변경 기록이 uv, Poetry 같은 lock 도구로 3.10과 3.11 이상을 함께 지원하는 프로젝트는 1.0을 고를 수 없어 0.5.250826에 조용히 머문다고 적었다. uv는 Python 버전으로 해를 갈라 한 lock 안에서 3.10에는 0.5.250826을, 3.11 이상에는 1.0을 잠그므로, 같은 lock으로 깔아도 인터프리터마다 API가 다른 패키지가 깔린다. `macwinua<1`로 고정하라는 권고의 이유도 틀렸다. | uv 0.13.8로 `requires-python = ">=3.10"`인 빈 프로젝트를 가짜 wheel 둘(`Requires-Python`이 `>=3.10,<4.0`인 0.5.250826과 `>=3.11`인 1.0.0)로 `uv lock --offline --no-index --find-links <폴더>`했다. lock 파일에 `resolution-markers`가 둘 생기고 3.10 쪽에 0.5.250826, 3.11 이상 쪽에 1.0.0이 잠겼다. `macwinua<1`을 주면 0.5.250826 하나다. Poetry 1.8은 0.5.250826 하나를 잠근다. Poetry 2.x는 확인하지 못해 문서에 적지 않았다. | 고침: `6f3962c`. 증거: `test_docs_state_required_facts[mixed-python-lock]`, `CHANGELOG.md:27` | 2 | 닫힘 |
+| R-048 | 낮음 | `README.md:52-54`, `README.md:63` | README 「버전」 예시가 한 번 구한 오늘의 메이저 `current`로 뒤에 `version=current - 2`를 불러, 두 호출 사이에 오늘의 메이저가 바뀌면 잡지 않은 `UAError`로 멈춘다. 메이저는 UTC 날짜가 바뀔 때와 늦게 끝난 온라인 조회가 값을 바꿀 때 바뀐다. README는 이 경우를 적지 않았다. | 예시를 첫 호출의 날짜가 2026-12-13(오늘의 메이저 158)이고 그 뒤가 2026-12-14(159)인 시계로 돌리면 `version=156`에서 `UAError`가 났다. | 고침: `25c422c`. 증거: `README.md:59-63`, `README.md:73`, `test_documented_code_runs_offline_without_io[README.md]` | 2 | 닫힘 |
+| R-049 | 낮음 | `CHANGELOG.md:26`, `macwinua/_adapters.py:69-77` | 변경 기록이 `__version__`은 설치 정보가 없으면(소스 트리를 경로에 넣어 쓰는 경우) `"0+unknown"`이라고 적었다. `package_version`은 import한 소스의 정보가 아니라 경로에서 처음 찾은 `macwinua` 배포 정보를 읽으므로, 다른 버전이 깔린 환경에서 소스 트리를 경로에 넣어 쓰면 깔린 그 버전이 나온다. `0+unknown`은 배포 정보를 찾지 못할 때만이다. | 코드 읽기(`importlib.metadata.version("macwinua")`). 소스 트리만 경로에 두면 `0+unknown`이었고, 그 뒤에 0.5.250826의 배포 정보만 둔 디렉터리를 더하면 `0.5.250826`이었다. | 고침: `7074975`. 증거: `CHANGELOG.md:26` | 2 | 닫힘 |
+| R-050 | 낮음 | `CHANGELOG.md:44` | 변경 기록이 인자 검사는 API에 묻기 전에 한다고 적었다. 플랫폼, 버전의 타입, 추가 헤더는 묻기 전에 보지만 버전의 범위는 오늘의 메이저를 구한 뒤에 본다. README와 docstring은 바르게 적었다. | `macwinua/_generator.py:98-106`의 `_requested_major`는 범위를 `_current_major` 뒤에 본다. | 고침: `4df7994`. 증거: `CHANGELOG.md:44` | 2 | 닫힘 |
+| R-051 | 낮음 | `tools/update_release_data.py:113`, `tools/update_release_data.py:129` | 일정 도구가 깊게 겹친 JSON인 Dash 자료를 받으면 JSON 해석기가 낸 `RecursionError`를 잡지 않아 traceback을 내고 끝난다. API 쪽 except 절(`tools/update_release_data.py:141`)은 이 오류를 잡는다. | `[`를 10만 번 겹친 파일을 `--from-file`로 준 실행 | 고침: `80f3007`. 증거: `test_main_refuses_deeply_nested_dash_payload` | 2 | 닫힘 |
+| R-052 | 낮음 | `tests/test_workflows.py:24`, `tests/test_architecture.py:123-132` | 워크플로 검사가 확장자 `.yaml`인 파일만 읽어, `.yml` 워크플로가 허락하지 않은 액션을 써도 통과한다. 문장부호 검사가 워크플로와 `pyproject.toml`의 주석, 결함 대장을 보지 않는다. 지금 이 파일들에 위반은 없다. | GitHub Actions는 확장자 `.yml`과 `.yaml`을 모두 워크플로로 읽는다(<https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions>). `actions/cache@v4`를 쓰는 `extra.yml`을 잠깐 넣어도 고치기 전의 검사는 통과했다. | 고침: `58393f5`. 증거: `test_workflows_use_only_checkout_and_setup_uv_pinned_by_sha`, `test_prose_has_no_forbidden_punctuation[workflow-comments]`, `test_prose_has_no_forbidden_punctuation[pyproject.toml-comments]`, `test_prose_has_no_forbidden_punctuation[docs/review-1.0.0.md]` | 2 | 닫힘 |
+| R-053 | 낮음 | `tests/test_docs.py:232-403` | 문서 사실 시험 `test_docs_state_required_facts`의 37행 가운데 23행이, 결함 대장의 회귀 증거도 아니고 지원 정책, 개발과 릴리스 명령, 0.5 계열의 지위처럼 꼭 알려야 하는 사실도 아닌 문장 조각을 정규식으로 고정했다. 내용이 틀려도 문구가 맞으면 통과하고, 같은 뜻으로 고쳐 쓰면 실패한다. | 코드 읽기. 남긴 14행은 꼭 알려야 하는 사실을 보는 6행(R-018과 R-036의 증거가 이 안에 있다)과, 대장의 「증거:」가 쓰는 R-039, R-040, R-042, R-043, R-046, R-047의 행 8개다. | 고침: `c89d971`. 증거: `tests/test_docs.py:232-300` | 2 | 닫힘 |
+| R-054 | 낮음 | `tests/test_repo_hygiene.py:40` | 위생 시험이 `.git`이 없어 건너뛰는 이유를 sdist에서 돌릴 때라고 적었다. sdist에는 `tests/`가 없어 그런 경우가 없다. `.git` 없이 시험이 도는 것은 GitHub 소스 묶음 같은 사본이다. | `tools/check_dist.py`의 sdist 기대 목록, 아래 「배포물」 절의 sdist 파일 | 고침: `a1ad93d`. 증거: `tests/test_repo_hygiene.py:40` | 2 | 닫힘 |
 
 ## 헤더 캡처
 
@@ -275,18 +283,25 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 - R-037의 일정 도구 쪽은 API 수준 시험(`test_update_release_data_fails_when_dash_is_unreachable[http-500]`)이 Python 3.14에서만 빨강이다. 기본 Python 3.11에서는 가장 작은 시험(`test_r037_load_payload_closes_dash_error_response_before_raising`)으로 빨강을 보고, 3.14에서 API 수준 시험의 빨강과 초록을 따로 봤다. 순서 예외다.
 - 커밋 `88e27bd`(`structural: API 요청을 부를 때마다 만든 opener로 보냄`)는 동작을 바꿔 분류 기준으로는 `behavioral:`이다. `urllib.request.install_opener`로 깐 opener를 더는 쓰지 않고, 프록시 환경 변수를 프로세스의 첫 요청에서 한 번이 아니라 요청마다 읽는다. 이력은 다시 쓰지 않는다(R-038).
 - 1회차의 문서 결함을 고친 커밋(`596cbc0`, `5d277c9`, `ce28b2d`, `1966d16`, `bd3c1ac`)은 그 사실을 보는 시험 행을 먼저 빨강으로 본 TDD 단위라서 `behavioral:`로 두었다. `ce28b2d`의 헤더 대조 시험은 지금 캡처로 바로 통과해서, 날짜와 메이저가 맞지 않는 캡처를 `tests/data/`에 잠깐 넣어 빨강을 보고 뺐다.
+- 2회차의 문서 결함을 고친 커밋 넷은 `behavioral:`로 두었다. `6f3962c`는 그 사실을 보는 시험 행(`mixed-python-lock`)을 먼저 바꿔 빨강을 본 TDD 단위다. 그 커밋의 변경 기록 쪽과 `25c422c`, `7074975`, `4df7994`는 그 사실을 보는 시험이 없어, 저장소 밖에 둔 임시 확인으로 빨강을 보고 고친 뒤 초록을 봤다. 문구를 고정하는 시험 행을 다시 늘리지 않으려고 임시 확인은 저장소에 넣지 않았다(R-053). 임시 확인이 본 것은 차례로 다음과 같다.
+  - `6f3962c`: 변경 기록 1.0.0 절이 「1.0을 고를 수 없어」를 지우고 uv와 Poetry 1.8의 결과를 적었는지
+  - `25c422c`: 첫 호출 뒤에 날짜를 2026-12-13에서 2026-12-14로 넘기는 시계로 README 「버전」 예시가 끝까지 도는지
+  - `7074975`: 소스 트리 뒤에 0.5.250826의 배포 정보를 둔 경로에서 `__version__`이 `0.5.250826`인 것과, 변경 기록이 그 사실을 적었는지
+  - `4df7994`: 범위 밖 `version`만 오늘의 메이저를 구한 뒤 `UAError`가 되는 것과, 변경 기록이 그 순서를 적었는지
+- 커밋 `58393f5`는 지금 파일로 바로 통과하는 검사만 넓힌 `structural:` 커밋이다. 확장자가 `.yml`이고 `actions/cache@v4`를 쓰는 워크플로, 줄표가 든 워크플로 주석, 가운뎃점이 든 `pyproject.toml` 주석, 하이픈 둘을 이어 쓴 대장 글을 잠깐 넣어, 고치기 전의 검사는 모두 통과하고 고친 뒤의 검사는 네 곳에서 모두 실패하는 것을 보고 되돌렸다.
 
 ## 검토 회차
 
 독립 검토를 한 차례 돌 때마다 한 행을 더한다.
 
 - 「기준 커밋」은 그 회차의 리뷰어가 본 커밋이다.
-- 「지적 수」는 「새 결함 수」, 「중복 수」, 「결함 아님 수」의 합이다. 중복은 결함 표에 이미 있는 행과 같은 지적이다.
+- 「지적 수」는 「새 결함 수」, 「중복 수」, 「결함 아님 수」의 합이다. 중복은 결함 표에 이미 있는 행과 같은 지적이다. 같은 회차의 두 리뷰어가 같은 결함을 짚으면 하나만 새 결함으로 세고 나머지는 중복으로 센다.
 - 「중단」은 「아니오」 또는 「예」다. 새 결함이 남았는데도 다음 회차를 돌지 않고 멈춘 회차에만 「예」를 적는다.
 
 | 회차 | 날짜 | 리뷰어 | 기준 커밋 | 지적 수 | 새 결함 수 | 중복 수 | 결함 아님 수 | 중단 |
 |---|---|---|---|---|---|---|---|---|
 | 1 | 2026-11-29 | Opus, Sonnet | `210e4cb` | 18 | 9 | 0 | 9 | 아니오 |
+| 2 | 2026-11-29 | Opus, Sonnet | `1020ded` | 14 | 8 | 2 | 4 | 아니오 |
 
 ## 변경분 확인
 
@@ -320,7 +335,7 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 - coverage(Python 3.11, 분기 포함): 문장 417, 분기 114, 빠진 곳 없음. README 배지의 100%와 같다.
 - `uv lock --check`, `uv sync --locked`, `ruff format --check`, `ruff check`, `mypy`(소스 35개)가 통과했다.
 - `SYSTEM_DESIGN.md`는 1절을 바꾼 커밋 `5c7920b` 뒤로 바뀌지 않았고, 2~4절의 SHA-256(`e7d60998d35421f659e05916c74e270e5e97702b1cc8151e7ba7e04d20b7f076`)은 이 파일을 처음 넣은 커밋 `0ef4181`과 같다.
-- 커밋 검사: 기준 브랜치 뒤의 모든 커밋 제목이 `structural:`이나 `behavioral:`로 시작하고 한국어이며, 커밋 메시지에 가운뎃점, 줄표, 이어진 하이픈이 없다. 추적 파일과 커밋 메시지에 개인 작업 파일 이름이 없고, `macwinua`, `examples`, `tools`에 0.5 공개 API를 쓰는 곳이 없다.
+- 커밋 검사: 기준 브랜치 뒤의 모든 커밋 제목이 `structural:`이나 `behavioral:`로 시작하고 한국어이며, 커밋 메시지에 가운뎃점, 줄표, 이어진 하이픈이 없다. 추적 파일과 커밋 메시지에 개인 작업 파일 이름이 없고(그 파일을 무시하게 하는 `.gitignore`의 한 줄과 사용자가 쓴 규칙 문서 원문 `AGENTS.md`는 예외다), `macwinua`, `examples`, `tools`에 0.5 공개 API를 쓰는 곳이 없다.
 - 워크플로가 쓰는 액션은 `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1`(v7.0.1)과 `astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d`(v10.4.0) 둘뿐이다.
 
 #### 배포물
