@@ -10,7 +10,7 @@ from typing import Any, Self
 import pytest
 
 from macwinua import _chrome, _generator
-from tests._support import DASH_FIXTURE, HANGUL, ROOT
+from tests._support import DASH_FIXTURE, HANGUL, ROOT, FakeVersionHistoryApi
 from tools import update_release_data
 
 # 이 맥의 Chrome 158이 창을 띄운 채 최상위 탐색에 보낸 헤더다.
@@ -333,6 +333,41 @@ def test_r001_r032_generator_default_major_follows_schedule(
 
     expected = MAC_USER_AGENT_158.replace("Chrome/158.0.0.0", f"Chrome/{major}.0.0.0")
     assert user_agent == expected, f"{today}의 기본 메이저가 다름(기대 {major}): {user_agent}"
+
+
+@pytest.mark.usefixtures("online")
+def test_r022_generator_ignores_early_stable_major(fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch) -> None:
+    """R-022: 온라인에서는 배포 비율이 가장 큰 메이저를 쓴다. 극소수에게만 풀린 조기 stable 메이저를 최신으로 여기지 않는다.
+
+    가짜 API는 2026-11-29의 실제 응답을 낸다. 맨 위 버전은 159지만 158 계열의 비율 합이 0.995다.
+    날짜는 일정 추정이 157인 2026-11-20으로 고정해, 158이 추정이 아니라 API에서 온 값임을 본다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+
+    user_agent = _generator.HeaderGenerator().user_agent("mac")
+
+    assert fake_api.requests, "온라인인데 API에 묻지 않음"
+    assert user_agent == MAC_USER_AGENT_158, f"배포 비율이 가장 큰 158이 아님(추정은 157, 조기 stable은 159): {user_agent}"
+
+
+@pytest.mark.usefixtures("online")
+def test_r013_generator_queries_win64_stable_serving_releases(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-013: API에는 win64 stable 채널의 배포 중인 release만 묻는다.
+
+    라이브러리가 내는 Windows UA가 `Win64; x64`라서 플랫폼은 win64이고, `endtime=none`은 배포가 끝나지 않은 것만 고른다.
+    가짜 API는 이 경로가 아니면 404를 내므로, 다른 곳에 물으면 158을 얻지 못한다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+
+    user_agent = _generator.HeaderGenerator().user_agent("win")
+
+    targets = [request.target for request in fake_api.requests]
+    assert targets == ["/v1/chrome/platforms/win64/channels/stable/versions/all/releases?filter=endtime=none&pageSize=100"], (
+        f"API에 보낸 요청의 경로와 질의가 다름: {targets}"
+    )
+    assert user_agent == WIN_USER_AGENT_158, f"그 응답으로 정한 메이저 158의 UA가 아님: {user_agent}"
 
 
 def test_generator_uses_current_date_at_each_call(monkeypatch: pytest.MonkeyPatch) -> None:

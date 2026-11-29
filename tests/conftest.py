@@ -1,12 +1,15 @@
-"""모든 시험에 걸리는 보호막 고정물과 그 전용 도우미."""
+"""모든 시험에 걸리는 보호막 고정물과 그 전용 도우미, 온라인 경로 시험이 청해 쓰는 고정물."""
 
+import gc
 import ipaddress
 import socket
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
-from tests._support import NetworkGuardError
+from macwinua import _adapters
+from tests._support import GATE_TIMEOUT_SECONDS, FakeVersionHistoryApi, NetworkGuardError
 
 # 표준 라이브러리는 프록시 변수를 대문자와 소문자 이름으로 모두 읽는다.
 PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
@@ -50,3 +53,25 @@ def offline_guard(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
         return real_getaddrinfo(host, *args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
+
+
+@pytest.fixture
+def online(monkeypatch: pytest.MonkeyPatch) -> None:
+    """보호막이 켜 둔 오프라인 환경 변수를 지운다. 온라인 경로를 타야 하는 시험이 청한다."""
+    monkeypatch.delenv("MACWINUA_OFFLINE")
+
+
+@pytest.fixture
+def fake_api(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeVersionHistoryApi]:
+    """루프백에 가짜 Version History API를 띄우고 라이브러리가 그쪽으로 묻게 한다.
+
+    끝나면 막혀 있는 처리기를 풀고 서버를 닫은 뒤, 닫지 않은 소켓이 있으면 경고가 나게 쓰레기 수집을 돌린다.
+    """
+    api = FakeVersionHistoryApi()
+    monkeypatch.setattr(_adapters, "API_BASE_URL", api.base_url)
+    try:
+        yield api
+    finally:
+        api.stop()
+        gc.collect()
+    assert not api.gate_timed_out, f"가짜 API의 게이트가 {GATE_TIMEOUT_SECONDS}초 안에 열리지 않아 상한으로 풀림"

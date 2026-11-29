@@ -3,8 +3,8 @@
 import bisect
 import dataclasses
 import datetime
-from collections.abc import Mapping
-from typing import Literal, get_args
+from collections.abc import Iterable, Mapping
+from typing import Any, Literal, Protocol, Self, get_args
 
 Platform = Literal["mac", "win"]
 PLATFORMS: tuple[Platform, ...] = get_args(Platform)
@@ -128,6 +128,69 @@ class ReleaseSchedule:
         if latest == len(self._entries) - 1:
             return major + (effective - stable_date) // _RELEASE_CADENCE
         return major
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ServingRelease:
+    """Version History API가 알려 주는, 지금 배포 중인 release 하나."""
+
+    major: int
+    fraction: float
+    fraction_group: int
+    pinnable: bool
+
+    @classmethod
+    def from_api(cls, entry: Mapping[str, Any]) -> Self:
+        """API 응답의 `releases` 항목 하나를 읽는다.
+
+        메이저는 버전 문자열의 첫 마디다. 비율이 없으면 모두가 받는다는 뜻이라 1이고, 그룹 번호는 문자열로도 정수로도 온다.
+        """
+        return cls(
+            major=int(entry["version"].partition(".")[0]),
+            fraction=entry.get("fraction", 1),
+            fraction_group=int(entry["fractionGroup"]),
+            pinnable=entry["pinnable"],
+        )
+
+
+def dominant_major(releases: Iterable[ServingRelease]) -> int | None:
+    """배포 중인 release 가운데 가장 많은 사용자가 받는 메이저를 돌려준다. 정할 수 없으면 `None`이다.
+
+    메이저마다 배포 비율을 더해 합이 가장 큰 메이저를 고르고, 합이 같으면 큰 메이저를 고른다.
+    가장 높은 버전은 극소수에게만 먼저 풀린 것일 수 있어 버전 순서로는 정하지 않는다.
+    버전 고정용으로 따로 제공하는(pinnable) release는 먼저 빼고, 남은 것 가운데 번호가 가장 큰 비율 그룹만 본다.
+    비율은 같은 그룹 안에서만 견줄 수 있고, 2026-11-29에 잰 응답에서 일반 사용자에게 가는 그룹이 그 그룹이었다.
+    """
+    candidates = [release for release in releases if not release.pinnable]
+    if not candidates:
+        return None
+    group = max(release.fraction_group for release in candidates)
+    totals: dict[int, float] = {}
+    for release in candidates:
+        if release.fraction_group == group:
+            totals[release.major] = totals.get(release.major, 0) + release.fraction
+    total, major = max((total, major) for major, total in totals.items())
+    return major if total > 0 else None
+
+
+class MajorSource(Protocol):
+    """오늘의 Chrome 메이저를 알려 주는 출처. 바깥 층의 온라인 출처와 이 모듈의 `ReleaseSchedule`이 구현이다."""
+
+    def current_major(self, today: datetime.date) -> int | None:
+        """오늘 사용자 다수가 쓰는 메이저를 돌려준다. 알 수 없으면 `None`이다."""
+        ...
+
+
+def pick_major(today: datetime.date, sources: Iterable[MajorSource], schedule: ReleaseSchedule) -> int:
+    """믿을 만한 순서로 준 출처를 앞에서부터 물어 처음으로 답을 낸 출처의 메이저를 돌려준다.
+
+    답을 얻으면 그 뒤의 출처에는 묻지 않는다. 모두 모르면 출시 일정으로 어림한다. 일정은 늘 답을 낸다.
+    """
+    for source in sources:
+        major = source.current_major(today)
+        if major is not None:
+            return major
+    return schedule.current_major(today)
 
 
 def check_platform(platform: object) -> Platform:

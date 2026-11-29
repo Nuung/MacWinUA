@@ -41,7 +41,8 @@ PACKAGE = "macwinua"
 PACKAGE_IMPORTS: dict[str, frozenset[str]] = {
     "_release_schedule": frozenset(),
     "_chrome": frozenset(),
-    "_generator": frozenset({"_chrome", "_release_schedule"}),
+    "_adapters": frozenset({"_chrome"}),
+    "_generator": frozenset({"_chrome", "_adapters", "_release_schedule"}),
 }
 # 안쪽 모듈은 네트워크, 파일, 환경 변수에 닿지 않게 표준 라이브러리도 이 목록만 쓴다.
 INNER_STDLIB: dict[str, frozenset[str]] = {

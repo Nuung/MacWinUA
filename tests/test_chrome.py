@@ -1,10 +1,13 @@
 """Chrome 값 규칙을 Chromium 소스와 실제 Chrome에서 얻은 기대값으로 확인한다."""
 
 import datetime
+import json
+from typing import Any
 
 import pytest
 
 from macwinua import _chrome
+from tests._support import SERVING_FIXTURE
 
 # 손으로 만든 작은 일정표다. 세 메이저가 두 주 간격으로 화요일에 stable이 된다.
 SMALL_SCHEDULE = _chrome.ReleaseSchedule(
@@ -184,3 +187,123 @@ def test_allowed_majors_are_current_and_two_below() -> None:
     allowed = _chrome.allowed_majors(158)
 
     assert sorted(allowed) == [156, 157, 158], f"158일 때 허용 메이저가 156, 157, 158이 아님: {allowed}"
+
+
+def test_r022_dominant_major_ignores_early_stable() -> None:
+    """R-022: 다수 메이저는 맨 위 버전이 아니라 배포 비율로 정한다. 2026-11-29의 실제 응답에서는 158이다.
+
+    응답의 가장 높은 버전은 조기 stable로 0.5%에게만 풀린 159다. 158 계열의 비율 합은 손으로 더해
+    0.495 + 0.2475 + 0.2475 + 0.005 = 0.995다.
+    """
+    entries = json.loads(SERVING_FIXTURE.read_text(encoding="utf-8"))["releases"]
+    releases = [_chrome.ServingRelease.from_api(entry) for entry in entries]
+
+    highest = max(release.major for release in releases)
+    assert highest == 159, f"기준 자료의 가장 높은 메이저가 조기 stable 159가 아님: {highest}"
+    assert _chrome.dominant_major(releases) == 158, f"다수 메이저가 158이 아님: {_chrome.dominant_major(releases)}"
+
+
+def serving(major: int, fraction: float, group: int, *, pinnable: bool = False) -> _chrome.ServingRelease:
+    """배포 중인 release 하나를 짧게 만든다."""
+    return _chrome.ServingRelease(major=major, fraction=fraction, fraction_group=group, pinnable=pinnable)
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        pytest.param(serving(157, 1, 155, pinnable=True), id="pinnable-in-lower-group"),
+        pytest.param(serving(157, 1, 156, pinnable=True), id="pinnable-in-same-group"),
+        # 그룹부터 고르면 pinnable뿐인 그룹 200이 뽑혀 남는 것이 없다. pinnable을 먼저 빼야 한다.
+        pytest.param(serving(157, 1, 200, pinnable=True), id="pinnable-in-higher-group"),
+        pytest.param(serving(157, 1, 155), id="lower-group-not-pinnable"),
+    ],
+)
+def test_dominant_major_ignores_pinnable_releases(other: _chrome.ServingRelease) -> None:
+    """버전 고정용으로 따로 제공하는(pinnable) release는 먼저 빼고, 남은 것 가운데 번호가 가장 큰 비율 그룹만 본다.
+
+    비율은 같은 그룹 안에서만 견줄 수 있어 그룹을 넘어 더하면 틀린다. 2026-11-29의 실제 응답에서도
+    일반 사용자에게 가는 그룹 156은 모두 pinnable이 아니었고, 그룹 155는 비율이 1인 pinnable release 하나였다.
+    """
+    releases = [other, serving(158, 0.6, 156), serving(159, 0.4, 156)]
+
+    major = _chrome.dominant_major(releases)
+
+    assert major == 158, f"그룹 156에서 비율이 가장 큰 158이 아님: {major}"
+
+
+def entry(version: str, **fields: Any) -> dict[str, Any]:
+    """API 응답의 release 항목 하나를 만든다. 따로 주지 않은 필드는 그룹 1, pinnable 아님이다."""
+    return {"version": version, "fractionGroup": "1", "pinnable": False, **fields}
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        # 비율이 없는 항목은 모두가 받는 것(1)이다. 0으로 읽으면 0.9인 159가 뽑힌다.
+        pytest.param([entry("158.0.1.1"), entry("159.0.1.1", fraction=0.9)], 158, id="missing-fraction-is-one"),
+        # 그룹 번호는 문자열로도 정수로도 온다. 글자로 견주면 "9"가 "10"보다 커서 그룹 9의 157이 뽑힌다.
+        pytest.param(
+            [
+                entry("157.0.1.1", fraction=1, fractionGroup="9"),
+                entry("158.0.1.1", fraction=0.75, fractionGroup=10),
+                entry("159.0.1.1", fraction=0.25, fractionGroup="10"),
+            ],
+            158,
+            id="string-and-int-group",
+        ),
+        pytest.param(
+            [entry("158.0.1.1", fraction=0.5), entry("159.0.1.1", fraction=0.25), entry("159.0.1.2", fraction=0.25)],
+            159,
+            id="tie-prefers-higher-major",
+        ),
+        pytest.param([], None, id="empty"),
+        pytest.param([entry("158.0.1.1", fraction=1, pinnable=True)], None, id="only-pinnable"),
+        pytest.param([entry("158.0.1.1", fraction=0), entry("159.0.1.1", fraction=0)], None, id="zero-total"),
+    ],
+)
+def test_dominant_major_edge_cases(entries: list[dict[str, Any]], expected: int | None) -> None:
+    """다수 메이저의 경계 경우다. 정할 수 없으면 `None`이고, 결과는 항목이 온 순서에 기대지 않는다."""
+    releases = [_chrome.ServingRelease.from_api(item) for item in entries]
+
+    in_order = _chrome.dominant_major(releases)
+    reversed_order = _chrome.dominant_major(reversed(releases))
+
+    assert in_order == expected, f"다수 메이저가 다름(기대 {expected}): {in_order}"
+    assert reversed_order == expected, f"항목 순서를 뒤집으면 다수 메이저가 달라짐(기대 {expected}): {reversed_order}"
+
+
+class FixedSource:
+    """늘 같은 답을 내고, 물어 온 날짜를 적어 두는 출처."""
+
+    def __init__(self, major: int | None) -> None:
+        self.major = major
+        self.asked: list[datetime.date] = []
+
+    def current_major(self, today: datetime.date) -> int | None:
+        self.asked.append(today)
+        return self.major
+
+
+def test_pick_major_uses_first_available_source() -> None:
+    """출처를 앞에서부터 물어 처음으로 답을 낸 출처의 메이저를 쓴다. 그 뒤의 출처에는 묻지 않고, 모두 모르면 일정으로 어림한다."""
+    # 작은 일정표에서 101은 01-22에 stable이 되어 01-28부터 다수다. 01-30의 추정은 101이다.
+    today = datetime.date(2030, 1, 30)
+    unknown, known, later = FixedSource(None), FixedSource(105), FixedSource(106)
+
+    picked = _chrome.pick_major(today, [unknown, known, later], SMALL_SCHEDULE)
+
+    assert picked == 105, f"처음으로 답을 낸 출처의 105가 아님: {picked}"
+    assert unknown.asked == [today], f"모른다고 한 첫 출처에 오늘 날짜로 한 번 묻지 않음: {unknown.asked}"
+    assert known.asked == [today], f"답을 낸 출처에 오늘 날짜로 한 번 묻지 않음: {known.asked}"
+    assert later.asked == [], f"답을 얻은 뒤에도 다음 출처에 물음: {later.asked}"
+    all_unknown = _chrome.pick_major(today, [FixedSource(None), FixedSource(None)], SMALL_SCHEDULE)
+    assert all_unknown == 101, f"모든 출처가 모를 때 일정의 추정 101이 아님: {all_unknown}"
+    no_sources = _chrome.pick_major(today, [], SMALL_SCHEDULE)
+    assert no_sources == 101, f"출처가 없을 때 일정의 추정 101이 아님: {no_sources}"
+
+
+def test_pick_major_accepts_release_schedule_as_source() -> None:
+    """출시 일정도 출처로 쓸 수 있다. 끝 간격이 긴 일정표는 02-12에 아직 101이라고 답하고, 마지막 일정의 추정 102보다 앞선다."""
+    picked = _chrome.pick_major(datetime.date(2030, 2, 12), [UNEVEN_SCHEDULE], SMALL_SCHEDULE)
+
+    assert picked == 101, f"출처로 준 일정표의 답 101이 아님: {picked}"

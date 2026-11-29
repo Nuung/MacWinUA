@@ -1,10 +1,10 @@
-"""출시 일정과 날짜로 Chrome 메이저를 정해 헤더 값을 만드는 생성기."""
+"""오늘의 Chrome 메이저를 정해 헤더 값을 만드는 생성기. 온라인 출처와 내장 출시 일정을 여기서 조립한다."""
 
 import datetime
 import random
 from collections.abc import Callable, Mapping, Sequence
 
-from macwinua import _chrome, _release_schedule
+from macwinua import _adapters, _chrome, _release_schedule
 
 _SCHEDULE = _chrome.ReleaseSchedule(_release_schedule.SCHEDULE)
 # 플랫폼을 주지 않았을 때 후보 가운데 하나를 고르는 함수다. 시험이 바꿔 끼울 수 있게 모듈 전역에 둔다.
@@ -20,10 +20,12 @@ class HeaderGenerator:
     """실제 Chrome이 보내는 것과 같은 헤더 값을 만든다."""
 
     def __init__(self, *, offline: bool = False) -> None:
-        """`offline`이 참이면 네트워크와 파일을 쓰지 않고 내장 일정과 날짜만으로 메이저를 정한다.
+        """`offline`이 참이면 네트워크를 쓰지 않고 내장 일정과 날짜만으로 메이저를 정한다.
 
-        온라인 경로가 아직 없어 지금은 어느 값이든 그렇게 동작한다.
+        거짓이면 메이저가 필요할 때 Version History API에 묻는다. 만들 때는 어느 쪽이든 네트워크를 쓰지 않는다.
         """
+        # 메이저를 물어볼 출처를 믿을 만한 순서로 둔다. 오프라인이면 비어 있어 내장 일정만 쓴다.
+        self._sources: tuple[_chrome.MajorSource, ...] = () if offline else (_adapters.LiveMajorSource(),)
 
     def user_agent(self, platform: _chrome.Platform | None = None, version: int | None = None) -> str:
         """Chrome 메이저에 맞는 User-Agent 값을 돌려준다.
@@ -65,6 +67,6 @@ class HeaderGenerator:
         return _chrome.check_version(version, current)
 
     def _current_major(self) -> int:
-        """오늘의 Chrome 메이저를 돌려준다."""
+        """오늘의 Chrome 메이저를 돌려준다. 출처가 답을 내면 그 값이고, 아니면 내장 일정으로 어림한 값이다."""
         # 일정과 날짜는 부를 때마다 모듈 전역에서 찾는다. 이미 만든 인스턴스에도 바뀐 값이 먹게 하려는 것이다.
-        return _SCHEDULE.current_major(_today())
+        return _chrome.pick_major(_today(), self._sources, _SCHEDULE)

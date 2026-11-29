@@ -1,18 +1,112 @@
-"""여러 시험 파일이 함께 쓰는 저장소 경로, 설정 읽기 도우미, 보호막 오류, 공용 상수."""
+"""여러 시험 파일이 함께 쓰는 저장소 경로, 설정 읽기 도우미, 보호막 오류, 가짜 API 서버, 공용 상수."""
 
+import dataclasses
+import http.server
 import pathlib
 import re
+import threading
 import tomllib
 from typing import Any
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # Chromium Dash에서 2026-11-29에 받아 둔 출시 일정 응답이다.
 DASH_FIXTURE = ROOT / "tests" / "data" / "chromiumdash-schedule-2026-11-29.json"
+# Version History API에서 2026-11-29에 받아 둔 win64 stable의 배포 중 release 응답이다.
+# 맨 위 버전은 159지만 가장 큰 비율 그룹(156)에서 158 계열의 비율 합이 0.995, 159 계열은 0.005다.
+SERVING_FIXTURE = ROOT / "tests" / "data" / "versionhistory-win64-serving-2026-11-29.json"
+# 배포 중 release를 묻는 경로다. 가짜 API는 이 경로에만 답한다.
+RELEASES_PATH = "/v1/chrome/platforms/win64/channels/stable/versions/all/releases"
+# 가짜 API의 처리기가 게이트가 열리기를 기다리는 상한(초)이다. 시험이 게이트를 열지 않아도 멈추지 않게 한다.
+GATE_TIMEOUT_SECONDS = 10.0
 HANGUL = re.compile(r"[가-힣]")
 
 
 class NetworkGuardError(RuntimeError):
     """시험이 루프백 밖으로 연결하거나 이름을 조회하려 할 때 보호막이 내는 오류."""
+
+
+@dataclasses.dataclass(frozen=True)
+class CannedResponse:
+    """가짜 API가 요청 하나에 내는 응답."""
+
+    body: bytes
+    status: int = 200
+
+
+@dataclasses.dataclass(frozen=True)
+class ReceivedRequest:
+    """가짜 API가 받은 요청 하나. `target`은 요청 줄의 경로와 질의이고, 헤더 이름은 소문자로 바꿔 둔다."""
+
+    target: str
+    headers: dict[str, str]
+
+
+class _FakeApiHandler(http.server.BaseHTTPRequestHandler):
+    """받은 요청을 서버에 적고 서버가 고른 응답을 낸다."""
+
+    # 요청을 보내지 않는 연결 때문에 처리기 스레드가 끝없이 기다리지 않게 한다.
+    timeout = GATE_TIMEOUT_SECONDS
+
+    def do_GET(self) -> None:
+        """요청을 적고, 게이트가 열리기를 기다린 뒤 응답을 낸다."""
+        assert isinstance(self.server, FakeVersionHistoryApi), "가짜 API가 아닌 서버에 붙은 처리기"
+        headers = {name.lower(): value for name, value in self.headers.items()}
+        response = self.server.receive(ReceivedRequest(self.path, headers))
+        if not self.server.gate.wait(GATE_TIMEOUT_SECONDS):
+            self.server.gate_timed_out = True
+        self.send_response(response.status)
+        self.send_header("Content-Type", "application/json; charset=UTF-8")
+        self.send_header("Content-Length", str(len(response.body)))
+        self.end_headers()
+        self.wfile.write(response.body)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """요청마다 stderr에 찍는 기본 로그를 끈다."""
+
+
+class FakeVersionHistoryApi(http.server.ThreadingHTTPServer):
+    """루프백의 빈 포트에서 도는 가짜 Version History API.
+
+    받은 요청을 순서대로 적어 두고, 배포 중 release 경로로 온 요청에는 `responses`를 앞에서부터 하나씩 낸다.
+    하나가 남으면 그것을 되풀이한다. 처음에는 2026-11-29의 실제 응답 하나가 들어 있다. 다른 경로에는 404를 낸다.
+    `gate`를 닫아 두면 처리기가 응답을 내기 전에 멈춰 기다린다.
+    """
+
+    # `server_close()`가 처리기 스레드가 끝나기를 기다리게 한다. 시험이 끝난 뒤 소켓을 쥔 스레드가 남지 않는다.
+    daemon_threads = False
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), _FakeApiHandler)
+        self.requests: list[ReceivedRequest] = []
+        self.responses: list[CannedResponse] = [CannedResponse(SERVING_FIXTURE.read_bytes())]
+        self.gate = threading.Event()
+        self.gate.set()
+        self.gate_timed_out = False
+        self._lock = threading.Lock()
+        self._thread = threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        self._thread.start()
+
+    @property
+    def base_url(self) -> str:
+        """이 서버의 주소. 이름 조회 보호막에 걸리지 않게 호스트는 IP 글자로 쓴다."""
+        return f"http://127.0.0.1:{self.server_address[1]}"
+
+    def receive(self, request: ReceivedRequest) -> CannedResponse:
+        """요청을 적고 그 요청에 낼 응답을 돌려준다."""
+        with self._lock:
+            self.requests.append(request)
+            if request.target.partition("?")[0] != RELEASES_PATH:
+                return CannedResponse(b'{"error": {"code": 404, "status": "NOT_FOUND"}}', status=404)
+            if len(self.responses) > 1:
+                return self.responses.pop(0)
+            return self.responses[0]
+
+    def stop(self) -> None:
+        """막혀 있는 처리기를 풀고 서버를 닫는다. 처리기 스레드가 모두 끝난 뒤에 돌아온다."""
+        self.gate.set()
+        self.shutdown()
+        self._thread.join()
+        self.server_close()
 
 
 def load_pyproject() -> dict[str, Any]:
