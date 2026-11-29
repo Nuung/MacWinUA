@@ -77,7 +77,8 @@ class RecordingServer(http.server.ThreadingHTTPServer):
         self._first: CapturedRequest | None = None
         self._lock = threading.Lock()
         self._received = threading.Event()
-        self._thread = threading.Thread(target=self.serve_forever, daemon=True)
+        # 기본 poll_interval 0.5초는 shutdown이 그만큼 기다리게 한다.
+        self._thread = threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
 
     @property
     def port(self) -> int:
