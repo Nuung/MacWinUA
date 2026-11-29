@@ -73,6 +73,10 @@ WRONG_TOKEN_TYPE_BODY = json.dumps(
     }
 ).encode()
 SERVING_BODY = SERVING_FIXTURE.read_bytes()
+# 읽을 수 있는 응답 뒤에 공백을 1 MiB 붙여, 내용은 멀쩡하지만 크기가 상한을 넘는 본문이다.
+TOO_LARGE_BODY = SERVING_BODY + b" " * (1024 * 1024)
+# 여는 대괄호만 십만 겹 이어진 본문이다. JSON 해석기가 겹친 만큼 깊이 들어가다 `RecursionError`를 낸다.
+DEEPLY_NESTED_BODY = b"[" * 100_000
 
 
 def serving_body(major: int) -> bytes:
@@ -421,6 +425,8 @@ def test_r013_generator_queries_win64_stable_serving_releases(
         pytest.param(
             CannedResponse(SERVING_BODY[: len(SERVING_BODY) // 2], declared_length=len(SERVING_BODY)), id="cut-mid-response"
         ),
+        pytest.param(CannedResponse(TOO_LARGE_BODY), id="too-large"),
+        pytest.param(CannedResponse(DEEPLY_NESTED_BODY), id="deeply-nested"),
     ],
 )
 def test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api(

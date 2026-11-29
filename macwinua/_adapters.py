@@ -26,6 +26,8 @@ _SOCKET_TIMEOUT_SECONDS = 2.0
 _REPOSITORY_URL = "https://github.com/Nuung/MacWinUA"
 # 응답이 여러 쪽으로 나뉘어 오면 이만큼까지만 따라간다. 2026-11-29에 잰 응답은 release 8개가 한 쪽에 다 들어 있었다.
 _MAX_PAGES = 5
+# 응답 본문은 한 쪽에 이 바이트 수까지만 읽는다. 2026-11-29에 잰 응답은 3 KiB쯤이었다.
+_MAX_RESPONSE_BYTES = 1024 * 1024
 
 
 def package_version() -> str:
@@ -40,7 +42,11 @@ def _fetch_page(page_token: str) -> dict[str, Any]:
         url += "&pageToken=" + urllib.parse.quote(page_token, safe="")
     request = urllib.request.Request(url, headers={"User-Agent": f"macwinua/{package_version()} (+{_REPOSITORY_URL})"})
     with urllib.request.urlopen(request, timeout=_SOCKET_TIMEOUT_SECONDS) as response:
-        payload = json.load(response)
+        # 상한보다 한 바이트 더 읽어 보아, 그만큼 읽히면 본문이 상한을 넘은 것이다.
+        body = response.read(_MAX_RESPONSE_BYTES + 1)
+    if len(body) > _MAX_RESPONSE_BYTES:
+        raise ValueError(f"API 응답 본문이 상한 {_MAX_RESPONSE_BYTES}바이트를 넘는다")
+    payload = json.loads(body)
     if not isinstance(payload, dict):
         raise ValueError(f"API 응답이 JSON 객체가 아니다: {type(payload).__name__}")
     return payload
@@ -50,7 +56,8 @@ def fetch_serving_releases() -> list[_chrome.ServingRelease]:
     """Version History API에서 지금 배포 중인 win64 stable release를 받아 온다.
 
     응답에 다음 쪽 표가 있으면 따라가며 모으고, 다섯 쪽에서 멈춘다.
-    연결이나 HTTP가 실패하면 `OSError`나 `http.client.HTTPException`을, 응답을 읽을 수 없으면 `ValueError`를 낸다.
+    연결이나 HTTP가 실패하면 `OSError`나 `http.client.HTTPException`을 낸다.
+    응답이 너무 크거나 읽을 수 없으면 `ValueError`를, JSON이 너무 깊게 겹쳐 있으면 `RecursionError`를 낸다.
     """
     releases: list[_chrome.ServingRelease] = []
     page_token = ""
@@ -79,7 +86,7 @@ class LiveMajorSource:
         """
         try:
             releases = fetch_serving_releases()
-        except (OSError, http.client.HTTPException, ValueError) as error:
+        except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
             _LOGGER.debug("Version History API에서 배포 중인 release를 받지 못했다: %r", error)
             return None
         return _chrome.dominant_major(releases)
