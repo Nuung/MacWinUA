@@ -81,7 +81,7 @@ class HeaderGenerator:
         값을 빈 문자열이나 공백뿐인 문자열로 주면 그 이름의 헤더를 뺀다.
         매핑이 아니거나, 이름이나 값이 문자열이 아니거나, 이름이 비어 있으면 `UAError`를 낸다.
         이름에 HTTP token 글자가 아닌 것(공백, 콜론, 줄바꿈 등)이 있거나 값에 탭 말고 제어 문자가 있어도 `UAError`를 낸다.
-        이런 인자 검사는 오늘의 메이저를 API에 묻기 전에 한다.
+        플랫폼, 버전의 타입, 추가 헤더는 오늘의 메이저를 API에 묻기 전에 보고, 버전의 범위는 구한 뒤에 본다.
         """
         requested_platform = self._requested_platform(platform)
         extra = {} if extra_headers is None else _chrome.check_extra_headers(extra_headers)

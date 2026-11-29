@@ -32,7 +32,7 @@ Python 3.10과 3.11 이상을 함께 지원하는 프로젝트(예: `requires-py
 
 ## 쓰는 법
 
-공개 이름은 기본 인스턴스 `ua`, 클래스 `HeaderGenerator`, 예외 `UAError` 셋이다. 설치된 버전은 모듈 속성 `__version__`(문자열)으로 읽는다. 메서드는 `get_headers(platform, version, extra_headers)`와 `user_agent(platform, version)` 둘이다.
+공개 이름은 기본 인스턴스 `ua`, 클래스 `HeaderGenerator`, 예외 `UAError` 셋이다. 설치된 버전은 모듈 속성 `__version__`(문자열)으로 읽는다(경로에서 처음 찾은 배포 정보의 버전이고, 배포 정보가 없으면 `"0+unknown"`). 메서드는 `get_headers(platform, version, extra_headers)`와 `user_agent(platform, version)` 둘이다.
 
 ```python
 from macwinua import ua
