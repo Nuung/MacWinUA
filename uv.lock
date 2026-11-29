@@ -335,7 +335,7 @@ wheels = [
 
 [[package]]
 name = "macwinua"
-version = "0.5.250826"
+version = "1.0.0rc1"
 source = { editable = "." }
 
 [package.dev-dependencies]
@@ -350,7 +350,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "coverage", marker = "python_full_version >= '3.11'", specifier = ">=7.17.5" },
+    { name = "coverage", specifier = ">=7.17.5" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "pytest", specifier = ">=9.2" },
     { name = "ruff", specifier = ">=0.17.6" },
