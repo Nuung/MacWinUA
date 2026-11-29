@@ -196,6 +196,13 @@ def test_r004_r033_generator_headers_match_chrome_capture(
     major = int(record["chrome_version"].split(".")[0])
     captured_on = datetime.datetime.fromisoformat(record["captured_at"]).astimezone(datetime.UTC).date()
     pin_schedule_and_date(monkeypatch, captured_on)
+    # 새 메이저의 stable 날짜 바로 뒤에 받은 캡처는 지연 때문에 일정이 아직 옛 메이저를 낸다.
+    # 그 메이저가 다수가 되는 날까지 오늘을 미뤄 견준다(지연은 며칠이라 30일이면 넉넉함).
+    for _ in range(30):
+        if _generator._SCHEDULE.current_major(captured_on) >= major:
+            break
+        captured_on += datetime.timedelta(days=1)
+    pin_schedule_and_date(monkeypatch, captured_on)
 
     headers = _generator.HeaderGenerator(offline=True).get_headers("mac", version=major)
 
