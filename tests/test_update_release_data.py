@@ -3,6 +3,9 @@
 import datetime
 import itertools
 import json
+import pathlib
+
+import pytest
 
 from macwinua import _release_schedule
 from tests.conftest import ROOT
@@ -48,6 +51,34 @@ def test_generated_module_is_deterministic() -> None:
 
     assert first == EXPECTED_MODULE, f"만든 모듈 글이 기대한 글과 다름:\n{first}"
     assert second == first, "같은 입력인데 두 번째로 만든 글이 다름"
+
+
+def test_main_writes_module_from_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--from-file`을 주면 Dash에 묻지 않고 그 파일의 일정으로 출력 모듈을 다시 쓴다."""
+    output = tmp_path / "_release_schedule.py"
+    output.write_text("# 앞서 만든 내용\n", encoding="utf-8")
+    monkeypatch.setattr(update_release_data, "OUTPUT", output)
+    monkeypatch.setattr("sys.argv", ["update_release_data.py", "--from-file", str(DASH_FIXTURE)])
+    started_on = datetime.datetime.now(datetime.UTC).date()
+
+    exit_code = update_release_data.main()
+
+    finished_on = datetime.datetime.now(datetime.UTC).date()
+    assert exit_code == 0, f"종료 코드가 0이 아님: {exit_code}"
+    lines = output.read_text(encoding="utf-8").splitlines()
+    # 만든 날짜는 도구를 돌린 UTC 날짜다. 자정을 넘기며 돌아도 되게 앞뒤 날짜를 모두 받는다.
+    generated = [line for line in lines if line.startswith("GENERATED_ON")]
+    assert generated in ([f"GENERATED_ON = {started_on!r}"], [f"GENERATED_ON = {finished_on!r}"]), (
+        f"만든 날짜 줄이 도구를 돌린 날짜가 아님: {generated}"
+    )
+    entries = [line for line in lines if line.startswith("    (")]
+    assert len(entries) == 50, f"고정 자료의 마일스톤 50개를 모두 쓰지 않음: {len(entries)}개"
+    assert entries[0] == "    (149, datetime.date(2026, 6, 2)),", f"첫 항목이 다름: {entries[0]}"
+    assert entries[-1] == "    (198, datetime.date(2028, 7, 11)),", f"끝 항목이 다름: {entries[-1]}"
+    report = capsys.readouterr().out
+    assert "149부터 198까지 50개" in report, f"담은 범위를 알리지 않음: {report!r}"
 
 
 def test_embedded_schedule_is_sorted_and_contiguous() -> None:

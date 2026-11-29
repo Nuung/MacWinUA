@@ -2,6 +2,8 @@
 
 import datetime
 import json
+import types
+from typing import Self
 
 import pytest
 
@@ -19,6 +21,29 @@ MAC_USER_AGENT_158 = (
 WIN_USER_AGENT_158 = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
 )
+
+
+# UTC로는 2026-11-29 저녁이고 한국에서는 이미 11-30 새벽인 순간이다.
+FROZEN_INSTANT = datetime.datetime(2026, 11, 29, 18, 0, tzinfo=datetime.UTC)
+KOREA_TIME = datetime.timezone(datetime.timedelta(hours=9))
+
+
+class KoreaClock(datetime.datetime):
+    """한국 시각대 컴퓨터에서 `FROZEN_INSTANT`에 멈춘 시계. 시각대를 주지 않으면 지역 시각을 돌려준다."""
+
+    @classmethod
+    def now(cls, tz: datetime.tzinfo | None = None) -> Self:
+        local = FROZEN_INSTANT.astimezone(tz or KOREA_TIME)
+        return cls(local.year, local.month, local.day, local.hour, tzinfo=tz)
+
+
+class KoreaCalendar(datetime.date):
+    """같은 순간의 지역 날짜를 돌려주는 달력."""
+
+    @classmethod
+    def today(cls) -> Self:
+        local = FROZEN_INSTANT.astimezone(KOREA_TIME)
+        return cls(local.year, local.month, local.day)
 
 
 def pin_schedule_and_date(monkeypatch: pytest.MonkeyPatch, today: datetime.date) -> None:
@@ -55,3 +80,13 @@ def test_r003_generator_sec_ch_ua_matches_captured_chrome(monkeypatch: pytest.Mo
     headers = _generator.HeaderGenerator(offline=True).get_headers("mac")
 
     assert headers["sec-ch-ua"] == captured["sec-ch-ua"], f"sec-ch-ua가 Chrome 158 캡처와 다름: {headers['sec-ch-ua']}"
+
+
+def test_today_is_utc_date(monkeypatch: pytest.MonkeyPatch) -> None:
+    """오늘 날짜는 컴퓨터의 지역 날짜가 아니라 UTC 날짜다. 한국의 새벽은 UTC로 아직 전날이다."""
+    frozen = types.SimpleNamespace(datetime=KoreaClock, date=KoreaCalendar, UTC=datetime.UTC)
+    monkeypatch.setattr(_generator, "datetime", frozen)
+
+    today = _generator._today()
+
+    assert today == datetime.date(2026, 11, 29), f"UTC 날짜 2026-11-29가 아님(지역 날짜는 2026-11-30): {today}"
