@@ -12,7 +12,7 @@ import threading
 import time
 import types
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, Self
 
 import pytest
@@ -397,6 +397,35 @@ def test_generator_rejects_extra_header_with_non_token_name_or_control_character
 
     assert_korean_value_error(caught.value)
     assert "extra_headers" in str(caught.value), f"어느 인자가 잘못됐는지 알리지 않음: {caught.value}"
+
+
+class ChangingHeaders(Mapping[str, str]):
+    """처음 읽을 때는 멀쩡한 값을, 그다음부터는 줄바꿈이 든 값을 내는 추가 헤더 매핑. 검사한 값과 내보낸 값이 다르면 드러난다."""
+
+    def __init__(self) -> None:
+        self.reads = 0
+
+    def __getitem__(self, name: str) -> str:
+        if name != "X-Request-Id":
+            raise KeyError(name)
+        self.reads += 1
+        return "abc" if self.reads == 1 else "abc\r\nX-Injected: 1"
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(["X-Request-Id"])
+
+    def __len__(self) -> int:
+        return 1
+
+
+def test_generator_emits_the_extra_header_values_it_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """추가 헤더는 한 번만 읽어 둔 값을 검사하고 그 값을 그대로 얹는다. 검사한 뒤에 바뀐 값이 헤더로 나가지 않는다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    headers = generator.get_headers("mac", extra_headers=ChangingHeaders())
+
+    assert headers.get("X-Request-Id") == "abc", f"검사한 값이 아닌, 다시 읽은 값을 헤더로 냄: {headers.get('X-Request-Id')!r}"
 
 
 def test_generator_accepts_extra_header_with_every_token_character_and_tab_in_value(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -806,6 +835,39 @@ def test_generator_refetches_after_cache_ttl_expires(
     assert counts == [1, 1, 2, 2], (
         f"요청 수가 처음 1, 24시간 안에는 그대로 1, 24시간이 지난 뒤 2, 그 뒤 새 인스턴스에서도 2가 아님: {counts}"
     )
+
+
+@pytest.mark.usefixtures("online")
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda generator: generator.get_headers("mac", "139"), id="headers-version-is-a-string"),
+        pytest.param(lambda generator: generator.user_agent("mac", "139"), id="user-agent-version-is-a-string"),
+        pytest.param(lambda generator: generator.get_headers("mac", extra_headers={"X Y": "1"}), id="bad-extra-headers"),
+        pytest.param(lambda generator: generator.get_headers("linux"), id="unknown-platform"),
+    ],
+)
+def test_generator_validates_arguments_before_online_fetch(
+    call: Callable[[_generator.HeaderGenerator], object], fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """현재 메이저 없이 가릴 수 있는 잘못된 인자는 API에 묻기 전에 거부한다. API가 늦어도 그 오류는 바로 나온다.
+
+    가짜 API의 게이트를 닫고 마감을 0으로 둔다. 검사가 조회보다 늦으면 조회 스레드가 떠서 요청이 하나 생긴다.
+    게이트를 연 뒤 조회 스레드가 끝나기를 기다려 요청 수를 센다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
+    fake_api.gate.clear()
+    generator = _generator.HeaderGenerator()
+
+    with pytest.raises(_chrome.UAError) as caught:
+        call(generator)
+    fake_api.gate.set()
+    unfinished = join_fetch_threads()
+
+    assert_korean_value_error(caught.value)
+    assert not unfinished, f"게이트를 열었는데 조회 스레드가 끝나지 않음: {unfinished}"
+    assert not fake_api.requests, f"인자가 잘못됐는데 API에 먼저 물음: 요청 {len(fake_api.requests)}번"
 
 
 def test_generator_rejects_negative_cache_ttl() -> None:

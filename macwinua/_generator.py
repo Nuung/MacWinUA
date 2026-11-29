@@ -78,9 +78,11 @@ class HeaderGenerator:
         값을 빈 문자열이나 공백뿐인 문자열로 주면 그 이름의 헤더를 뺀다.
         매핑이 아니거나, 이름이나 값이 문자열이 아니거나, 이름이 비어 있으면 `UAError`를 낸다.
         이름에 HTTP token 글자가 아닌 것(공백, 콜론, 줄바꿈 등)이 있거나 값에 탭 말고 제어 문자가 있어도 `UAError`를 낸다.
+        이런 인자 검사는 오늘의 메이저를 API에 묻기 전에 한다.
         """
-        headers = _chrome.navigation_headers(self._requested_platform(platform), self._requested_major(version))
-        extra: Mapping[str, str] = {} if extra_headers is None else _chrome.check_extra_headers(extra_headers)
+        requested_platform = self._requested_platform(platform)
+        extra = {} if extra_headers is None else _chrome.check_extra_headers(extra_headers)
+        headers = _chrome.navigation_headers(requested_platform, self._requested_major(version))
         return _chrome.merge_headers(headers, extra)
 
     def _requested_platform(self, platform: _chrome.Platform | None) -> _chrome.Platform:
@@ -91,11 +93,14 @@ class HeaderGenerator:
         return _chrome.check_platform(platform)
 
     def _requested_major(self, version: int | None) -> int:
-        """요청한 버전을 확인해 돌려준다. 주지 않았으면 오늘의 메이저다."""
-        current = self._current_major()
+        """요청한 버전을 확인해 돌려준다. 주지 않았으면 오늘의 메이저다.
+
+        정수인지는 오늘의 메이저를 구하기 전에, 허용 범위 안인지는 구한 뒤에 본다.
+        """
         if version is None:
-            return current
-        return _chrome.check_version(_chrome.check_version_type(version), current)
+            return self._current_major()
+        requested = _chrome.check_version_type(version)
+        return _chrome.check_version(requested, self._current_major())
 
     def _current_major(self) -> int:
         """오늘의 Chrome 메이저를 돌려준다. 온라인 조회가 답을 내면 그 값이고, 아니면 내장 일정으로 어림한 값이다.
