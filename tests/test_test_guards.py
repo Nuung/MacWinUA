@@ -1,11 +1,29 @@
-"""모든 시험에 걸리는 보호막(오프라인 환경 변수, 루프백 밖 연결 차단)을 확인한다."""
+"""모든 시험에 걸리는 보호막(오프라인 환경 변수, 프록시 정리, 루프백 밖 연결과 이름 조회 차단)을 확인한다."""
 
 import os
 import socket
+import subprocess
+import sys
+from collections.abc import Iterator
 
 import pytest
 
-from tests.conftest import NetworkGuardError
+from tests.conftest import ROOT, NetworkGuardError
+
+# 모듈을 읽을 때는 아직 보호막이 걸리기 전이라 원래 함수다.
+REAL_CONNECT = socket.socket.connect
+REAL_GETADDRINFO = socket.getaddrinfo
+# urllib은 대문자와 소문자 이름을 모두 읽는다.
+PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def planted_proxy_env() -> Iterator[None]:
+    """이 파일의 시험이 도는 동안 프록시 변수를 심어 둔다. 개발자 환경에 없어도 보호막이 지우는지 볼 수 있다."""
+    with pytest.MonkeyPatch.context() as patch:
+        for name in PROXY_VARIABLES:
+            patch.setenv(name, "http://192.0.2.1:3128")
+        yield
 
 
 def test_network_guard_rejects_non_loopback_connect() -> None:
@@ -20,6 +38,48 @@ def test_network_guard_rejects_non_loopback_connect() -> None:
         assert sock.getsockname()[1] == 0, f"실제 연결을 시작해 로컬 포트가 잡힘: {sock.getsockname()}"
 
 
+def test_network_guard_rejects_non_loopback_getaddrinfo() -> None:
+    """루프백이 아닌 호스트의 이름 조회는 보호막이 막는다. 이름으로 연결하면 연결보다 먼저 DNS 질의가 나가기 때문이다."""
+    # 숫자 주소는 질의 없이 풀린다. 보호막이 없을 때 이 시험이 질의를 내기 전에 여기서 실패하게 먼저 본다.
+    with pytest.raises(NetworkGuardError, match=r"192\.0\.2\.1"):
+        socket.getaddrinfo("192.0.2.1", 80)
+    # `.invalid`는 실제 호스트가 없게 떼어 둔 최상위 도메인이다.
+    with pytest.raises(NetworkGuardError, match=r"example\.invalid"):
+        socket.getaddrinfo("example.invalid", 443)
+
+
 def test_offline_env_is_set_for_every_test() -> None:
     """시험은 따로 청하지 않아도 오프라인 환경 변수가 켜진 채로 돈다."""
     assert os.environ.get("MACWINUA_OFFLINE") == "1", f"MACWINUA_OFFLINE이 1이 아님: {os.environ.get('MACWINUA_OFFLINE')!r}"
+
+
+def test_proxy_env_is_cleared_for_every_test() -> None:
+    """시험은 프록시를 거치지 않는다. 프록시 변수는 지워지고 `no_proxy`가 모든 호스트를 가리킨다."""
+    assert os.environ.get("no_proxy") == "*", f"no_proxy가 *가 아님: {os.environ.get('no_proxy')!r}"
+    leftover = [name for name in PROXY_VARIABLES if name in os.environ]
+    assert not leftover, f"프록시 변수가 지워지지 않음: {leftover}"
+
+
+@pytest.mark.live
+def test_live_probe_runs_without_guard() -> None:
+    """`live` 표식이 붙은 시험은 실제 네트워크를 써야 하므로 보호막도 오프라인 환경 변수도 걸리지 않는다."""
+    assert "MACWINUA_OFFLINE" not in os.environ, f"live 시험에 MACWINUA_OFFLINE이 있음: {os.environ['MACWINUA_OFFLINE']!r}"
+    assert socket.socket.connect is REAL_CONNECT, "live 시험의 socket.connect가 보호막으로 바뀌어 있음"
+    assert socket.getaddrinfo is REAL_GETADDRINFO, "live 시험의 getaddrinfo가 보호막으로 바뀌어 있음"
+
+
+def test_live_marked_tests_are_not_guarded() -> None:
+    """`live` 표식 시험은 기본 실행에서 빠지므로, 표식을 골라 따로 돌려 보호막이 걸리지 않는지 본다."""
+    environment = {name: value for name, value in os.environ.items() if name != "MACWINUA_OFFLINE"}
+    probe = "tests/test_test_guards.py::test_live_probe_runs_without_guard"
+
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", "pytest", "-m", "live", "-p", "no:cacheprovider", "-q", probe],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, f"live 표식 시험이 보호막 없이 통과하지 못함:\n{result.stdout}{result.stderr}"
