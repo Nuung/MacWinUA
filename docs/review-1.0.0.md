@@ -28,7 +28,7 @@
 | 설명 | 무엇이 틀렸는지 |
 | 근거 | 틀렸다고 본 이유. 외부 사실은 URL을 적는다. |
 | 처리 | 닫힌 행은 「고침: 커밋. 증거: 회귀 증거」 또는 「안 고침: 이유」. 열린 행은 「예정: 붙일 회귀 증거」. |
-| 발견 회차 | 「초기」는 검토를 시작하기 전에 모은 후보다. 그 뒤는 검토 회차 번호를 적고, push 전에 한 전체 검토에서 찾은 행은 「전체 검토」를 적는다. |
+| 발견 회차 | 「초기」는 검토를 시작하기 전에 모은 후보다. 그 뒤는 검토 회차 번호를 적고, push 전에 한 전체 검토에서 찾은 행은 「전체 검토」를 적는다. 「변경분 확인」 절의 확인에서 찾은 행은 「변경분 확인 N」(그 절의 차례)을 적는다. |
 | 상태 | 「열림」 또는 「닫힘」 |
 
 회귀 증거는 세 가지다. 「증거:」 뒤에 백틱으로 감싸 적는다.
@@ -124,6 +124,10 @@
 | R-070 | 중간 | `CHANGELOG.md:9-27`, `README.md:251` | 변경 기록 「호환 깨짐」에 `get_headers`가 `Accept-Encoding`으로 br과 zstd까지 알리게 된 것이 없다. 0.5는 이 헤더를 내지 않아 HTTP 클라이언트의 기본값이 나갔다. 1.0의 헤더를 requests나 httpx에 디코더 없이 넘기면 br이나 zstd로 압축된 응답 바이트를 풀지 않은 채 받는다. README 대응표 「헤더 7개」 행도 이 대응을 적지 않았다. | `macwinua/_chrome.py:81`, R-004(0.5의 헤더에 `Accept-Encoding`이 없음). urllib3 2.8.0의 `BaseHTTPResponse.CONTENT_DECODERS`는 `brotli`와 zstd 모듈이 없으면 br과 zstd를 넣지 않고, httpx 0.28.1의 `Response._get_content_decoder`는 모르는 `Content-Encoding`을 건너뛰어 본문을 그대로 낸다(uv 캐시에 있던 두 패키지의 소스 읽기). | 고침: `f6bd5cb`. 증거: `test_docs_state_required_facts[changelog-accept-encoding-breaking]`, `README.md:251` | 전체 검토 | 닫힘 |
 | R-071 | 낮음 | `README.md:243`, `CHANGELOG.md:15` | README 대응표와 변경 기록의 `data_manager` 행이 대체가 없다고만 적었다. 0.5에서 `DataManager(cache_path=...)`로 캐시 위치만 옮긴 사용자가 1.0의 `cache_dir`에 무엇을 줄지 없다. `cache_dir`는 디렉터리를 받으므로 그 파일의 경로를 그대로 주면 파일 캐시가 꺼진다. | 기준 커밋 `3762618`의 `macwinua/core.py:217-224`(`DataManager`는 캐시 파일 경로를 받음), `macwinua/_adapters.py:337`. 이미 있는 파일의 경로를 캐시 디렉터리로 주면 `_write_cache`는 디렉터리를 만들지 못해 쓰지 않았고 `_read_cache`는 `None`이었다. | 고침: `f6bd5cb`. 증거: `README.md:243`, `CHANGELOG.md:15` | 전체 검토 | 닫힘 |
 | R-072 | 낮음 | `README.md:147` | README가 zstd를 requests(urllib3)로 푸는 안내를 urllib3 2.6.2부터의 동작이라고 적었다. 그 안내는 2.6.0부터 맞다. | urllib3 변경 기록(<https://github.com/urllib3/urllib3/blob/main/CHANGES.rst>)의 2.6.0 항목에서 `zstd` extra가 `backports.zstd`로 바뀌었고, 표준 라이브러리 `compression.zstd`로 푸는 것은 2.5.0부터다. | 고침: `f6bd5cb`. 증거: `README.md:147` | 전체 검토 | 닫힘 |
+| R-073 | 낮음 | `README.md:243`, `CHANGELOG.md:15` | 0.5의 캐시 파일 경로를 `cache_dir`로 주면 파일 캐시가 꺼진다는 안내가, 옛 캐시 파일이 그 경로에 남아 있을 때만 맞았다. 그 경로에 아무것도 없으면 그 자리에 디렉터리를 만들고 캐시가 그대로 쓰인다. | 직접 재현(빈 경로는 0700 디렉터리와 `chrome-stable-major.json`이 생기고, 옛 파일이 있으면 `FileExistsError`가 DEBUG 로그로만 남고 캐시가 꺼짐) | 고침: `a2b8cb9`. 증거: `README.md:243`, `CHANGELOG.md:15` | 변경분 확인 1 | 닫힘 |
+| R-074 | 낮음 | `README.md:283` | README 「처음 한 번」 절의 다섯째 항목(정식 판에서 개발 단계 분류자를 올림)이 「워크플로 파일로는 할 수 없는 저장소 설정」이라는 절 첫머리와 맞지 않았다. | 절 첫머리 문장. 이 항목은 「릴리스 절차」 셋째 단계로 옮겼다. | 고침: `a2b8cb9`. 증거: `README.md:295` | 변경분 확인 1 | 닫힘 |
+| R-075 | 낮음 | 커밋 `05b0a1d` | `structural:`로 적었지만 캡처 도구 기록 서버의 `poll_interval`을 0.5초에서 0.01초로 바꿔 `shutdown()`이 기다리는 시간이 달라졌다(기록 결과는 같음). | 표준 라이브러리 `socketserver`의 `serve_forever`와 `shutdown` | 안 고침: 이력은 다시 쓰지 않는다. 아래 「규칙 해석」에 적었다. | 변경분 확인 1 | 닫힘 |
+| R-076 | 낮음 | 커밋 `f6bd5cb` | 커밋 제목의 두 주제(처음 배포 준비, 빠진 호환 깨짐)와 상관없는 urllib3 시작 판 고침(R-072)이 같은 커밋에 들어갔다. | AGENTS.md의 커밋 조건(한 논리 단위) | 안 고침: 이력은 다시 쓰지 않는다. 아래 「규칙 해석」에 적었다. | 변경분 확인 1 | 닫힘 |
 
 ## 헤더 캡처
 
@@ -321,6 +325,7 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
   - `b27b32a`(R-065): 그 사실을 보는 시험 행(`accept-encoding-override-by-user`)을 먼저 더해 빨강을 본 TDD 단위라서 `behavioral:`로 두었다. 이 행은 대장의 회귀 증거라서 문서 사실 시험에 남기는 행의 기준(R-053)에 든다.
 - 커밋 `58393f5`는 지금 파일로 바로 통과하는 검사만 넓힌 `structural:` 커밋이다. 확장자가 `.yml`이고 `actions/cache@v4`를 쓰는 워크플로, 줄표가 든 워크플로 주석, 가운뎃점이 든 `pyproject.toml` 주석, 하이픈 둘을 이어 쓴 대장 글을 잠깐 넣어, 고치기 전의 검사는 모두 통과하고 고친 뒤의 검사는 네 곳에서 모두 실패하는 것을 보고 되돌렸다.
 - 커밋 `cdb5819`(`structural: 감사 훅이 파일 속성과 링크 변경도 잡음`)는 빨강을 먼저 본 시험 기반 변경인데, `6259bc5`의 선례처럼 `structural:`로 남았다. 이력은 다시 쓰지 않는다.
+- 커밋 `05b0a1d`(R-075)는 기록 결과는 같지만 서버의 종료 대기 시간을 바꿔 엄밀히는 동작 변경이고, 커밋 `f6bd5cb`(R-076)는 urllib3 판 고침을 다른 두 주제와 함께 담았다. 둘 다 이력은 다시 쓰지 않는다.
 - `tests/test_adapters.py`의 `FORK_HOOK_PROBE`는 하위 프로세스에 넘기는 문자열 프로그램이다. `os.register_at_fork`를 바꾼 뒤에 `macwinua._adapters`를 import하는 순서가 이 시험의 핵심이라, 그 안의 import는 파일 맨 위 import 규칙의 대상이 아니다.
 - 두 단위 이상을 담은 커밋이 있다. `840343f`, `0128392`, `b549243`은 시험 보강과 대장 글과 정리를 함께 담았고, `b38c957`과 `81befdb`는 제목에 동작 둘을 적었다. 이력은 다시 쓰지 않는다.
 - push 전 전체 검토의 결함을 고친 커밋은 다음과 같이 빨강을 봤다.
@@ -353,6 +358,8 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 
 | 차례 | 날짜 | 리뷰어 | 비교 범위 | 지적 수 | 새 결함 수 |
 |---|---|---|---|---|---|
+| 1 | 2026-11-29 | 새 code-reviewer 둘(Opus, Sonnet) | `09950c7..d658557` | 4 | 4 |
+| 2 | 2026-11-29 | 새 code-reviewer 하나(Opus) | `d658557..a2b8cb9` | 0 | 0 |
 
 ## 검증
 
