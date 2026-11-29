@@ -89,6 +89,15 @@
 | R-035 | 중간 | `.github/workflows/publish.yaml:3-5`, `.github/workflows/publish.yaml:13-16`, `.github/workflows/publish.yaml:25`, `.github/workflows/publish.yaml:29-31` | 장기 토큰으로 배포하고, `setup-python@v4`와 없어진 `--no-dev`를 쓰며, 빌드와 배포 작업이 나뉘어 있지 않다. | 코드 읽기, <https://docs.astral.sh/uv/guides/package/> | 고침: `da3444b`, `77c4749`, `3ad5e0e`. 증거: `test_r035_publish_jobs_are_hardened` | 초기 | 닫힘 |
 | R-036 | 낮음 | `README.md:28-36`, `README.md:307-375` | README가 Poetry 설치와 개발 절차, Python 3.10 요구, pre-commit을 안내한다. | 코드 읽기 | 고침: `b147d25`. 증거: `test_docs_state_required_facts[uv-dev-commands]` | 초기 | 닫힘 |
 | R-037 | 낮음 | `macwinua/_adapters.py:132`, `tools/update_release_data.py:92`(커밋 `b66c7de` 기준) | API나 Dash가 HTTP 오류나 리다이렉트로 답할 때 올라온 `HTTPError`의 응답을 닫지 않는다. Python 3.14부터 그 객체가 수집될 때 `ResourceWarning`이 나서, 경고를 오류로 바꾸는 시험이 3.14에서 실패했다. | 아래 「검증」 절의 다섯 버전 실행. `HTTPError`는 받은 응답을 쥔 `tempfile._TemporaryFileWrapper`이고, Python 3.14의 `tempfile`은 닫지 않은 채 수집되는 이 래퍼에 경고를 낸다(3.13까지는 내지 않음). | 고침: `d90bdd1`, `eb20f4f`. 증거: `test_r037_generator_closes_api_error_response`, `test_r037_fetch_closes_http_error_response_before_raising`, `test_r037_load_payload_closes_dash_error_response_before_raising` | 초기 | 닫힘 |
+| R-038 | 낮음 | `macwinua/_adapters.py:131-134`(커밋 `88e27bd`가 바꾼 곳) | 커밋 `88e27bd`를 `structural:`로 적었지만 동작이 바뀌었다. API 요청을 `urllib.request.urlopen` 대신 부를 때마다 만든 opener로 보내서, `urllib.request.install_opener`로 깐 opener를 쓰지 않게 됐고 프록시 환경 변수를 읽는 때가 프로세스의 첫 요청에서 요청마다로 바뀌었다. | 커밋 `88e27bd`의 변경, 아래 「규칙 해석」의 커밋 분류 기준 | 안 고침: 이력은 다시 쓰지 않는다. 분류 예외를 아래 「규칙 해석」에 적었고, 사용자에게 알릴 호환 깨짐은 R-039에서 변경 기록에 적었다. | 1 | 닫힘 |
+| R-039 | 낮음 | `CHANGELOG.md:9-26` | 변경 기록 「호환 깨짐」에 `urllib.request.install_opener`로 깐 opener를 1.0이 쓰지 않는다는 줄이 없다. 0.5는 `urllib.request.urlopen`으로 물어 그 opener를 거쳤다. | 코드 읽기(`macwinua/_adapters.py`의 `_fetch_page`, 기준 커밋 `3762618`의 `macwinua/core.py:115`) | 고침: `596cbc0`. 증거: `test_docs_state_required_facts[changelog-installed-opener-not-used]` | 1 | 닫힘 |
+| R-040 | 낮음 | `README.md:200`, `CHANGELOG.md:46` | Windows에서 캐시 디렉터리의 0700이 Python 3.12.4 이상에서만 걸린다고 적었다. 같은 수정이 든 3.11.10 이상의 3.11에서도 걸린다. | Python 3.12.4와 3.11.10 변경 기록의 gh-118486 항목(<https://docs.python.org/release/3.12.4/whatsnew/changelog.html>, <https://docs.python.org/release/3.11.10/whatsnew/changelog.html>). Windows의 `os.mkdir`이 `mode=0o700`을 받아 새 디렉터리를 현재 사용자에게만 열게 한 수정이고 CVE-2024-4030을 고쳤다. | 고침: `5d277c9`. 증거: `test_docs_state_required_facts[windows-0700-python-README.md]`, `test_docs_state_required_facts[windows-0700-python-CHANGELOG.md]` | 1 | 닫힘 |
+| R-041 | 낮음 | `tools/update_release_data.py:36-45` | 일정 도구가 모양이 틀린 Dash 자료(최상위가 목록, `mstones` 없음, 항목에 `stable_date`가 없거나 null)를 받으면 `KeyError`나 `TypeError`의 traceback을 내고 끝난다. 한국어 안내와 종료 코드 1을 내는 except 절이 이 오류를 잡지 않는다. | 코드 읽기, `--from-file`로 그런 자료를 준 실행 | 고침: `669c7ce`. 증거: `test_main_refuses_malformed_dash_payload`, `test_extract_schedule_rejects_malformed_payload` | 1 | 닫힘 |
+| R-042 | 중간 | `tests/test_generator.py:176-197`, `README.md:271` | 릴리스 절차가 Chrome 헤더를 다시 받으라고 하지만 헤더 대조 시험은 158 캡처 파일 두 개와 날짜 2026-11-29에 묶여 있어, 새로 받은 캡처를 견주지 않는다. HTTP/2 캡처를 받는 법도 절차에 없다. | 코드 읽기. 날짜와 메이저가 맞지 않는 캡처를 `tests/data/`에 넣어도 고치기 전의 시험은 통과했다. | 고침: `ce28b2d`. 증거: `test_r004_r033_generator_headers_match_chrome_capture`, `test_docs_state_required_facts[release-h2-capture-command]` | 1 | 닫힘 |
+| R-043 | 중간 | `README.md:186`, `README.md:199-200` | README 예시가 남이 먼저 만들 수 있는 `/var/tmp` 아래를 캐시 위치로 보인다. 라이브러리는 이미 있는 디렉터리의 소유자와 권한을 보지 않으므로, 남이 만든 디렉터리의 캐시 파일을 읽게 될 수 있다. | `macwinua/_adapters.py:240`의 `mkdir(mode=0o700, parents=True, exist_ok=True)`는 이미 있는 디렉터리를 그대로 쓴다. `/var/tmp`는 누구나 하위 디렉터리를 만들 수 있다. | 고침: `1966d16`. 증거: `test_docs_state_required_facts[cache-dir-owned-by-user]` | 1 | 닫힘 |
+| R-044 | 낮음 | `tests/test_docs.py:235-240` | 문서 사실 시험의 `uv-dev-commands` 행이 README의 uv 버전을 글자 `0.13.10`으로 박아 두어 워크플로 값과 견주지 않는다. 워크플로의 uv를 올려도 README와 변경 기록이 옛 값을 적은 채 통과한다. | 코드 읽기 | 고침: `56c5eb1`. 증거: `test_docs_state_ci_uv_version_pinned_in_workflows` | 1 | 닫힘 |
+| R-045 | 낮음 | `macwinua/_generator.py:60-65` | `HeaderGenerator.user_agent`의 docstring에 받는 버전 범위와 `UAError`를 내는 조건이 없다. `get_headers`의 docstring은 적는다. | 코드 읽기 | 고침: `1813f34`. 증거: `macwinua/_generator.py:60-68` | 1 | 닫힘 |
+| R-046 | 낮음 | `README.md:30`, `README.md:244`, `CHANGELOG.md:11` | README와 변경 기록이 `__version__`을 공개 이름에 넣어 넷으로 적었다. 패키지의 공개 이름은 `ua`, `HeaderGenerator`, `UAError` 셋이다. | `macwinua/__init__.py:7`의 `__all__`, `test_public_surface_matches_1_0_minimum` | 고침: `bd3c1ac`. 증거: `test_docs_state_required_facts[public-names-README.md]`, `test_docs_state_required_facts[public-names-CHANGELOG.md]` | 1 | 닫힘 |
 
 ## 헤더 캡처
 
@@ -264,6 +273,8 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 - 커밋 `3dd617a`(`behavioral: 버전을 1.0.0rc1로 올림`)의 `uv.lock` 변경에는 버전 줄 말고도, 다시 잠그면서 dev 그룹 `coverage` 줄의 군더더기 표식(`python_full_version >= '3.11'`)이 빠진 정리가 끼어 있다. 잠금 파일의 뜻은 같다. 이력은 다시 쓰지 않는다.
 - 커밋 `cb3b51e`(`behavioral: 일정 도구가 Dash 응답이 끊겨도 알리고 1로 끝남`)에는 바로 통과한 검사 하나(`test_main_fails_when_from_file_is_missing`)가 함께 들어 있다. 같은 except 절이 지키는 동작이라 한 단위로 두었다. 이력은 다시 쓰지 않는다.
 - R-037의 일정 도구 쪽은 API 수준 시험(`test_update_release_data_fails_when_dash_is_unreachable[http-500]`)이 Python 3.14에서만 빨강이다. 기본 Python 3.11에서는 가장 작은 시험(`test_r037_load_payload_closes_dash_error_response_before_raising`)으로 빨강을 보고, 3.14에서 API 수준 시험의 빨강과 초록을 따로 봤다. 순서 예외다.
+- 커밋 `88e27bd`(`structural: API 요청을 부를 때마다 만든 opener로 보냄`)는 동작을 바꿔 분류 기준으로는 `behavioral:`이다. `urllib.request.install_opener`로 깐 opener를 더는 쓰지 않고, 프록시 환경 변수를 프로세스의 첫 요청에서 한 번이 아니라 요청마다 읽는다. 이력은 다시 쓰지 않는다(R-038).
+- 1회차의 문서 결함을 고친 커밋(`596cbc0`, `5d277c9`, `ce28b2d`, `1966d16`, `bd3c1ac`)은 그 사실을 보는 시험 행을 먼저 빨강으로 본 TDD 단위라서 `behavioral:`로 두었다. `ce28b2d`의 헤더 대조 시험은 지금 캡처로 바로 통과해서, 날짜와 메이저가 맞지 않는 캡처를 `tests/data/`에 잠깐 넣어 빨강을 보고 뺐다.
 
 ## 검토 회차
 
@@ -275,6 +286,7 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 
 | 회차 | 날짜 | 리뷰어 | 기준 커밋 | 지적 수 | 새 결함 수 | 중복 수 | 결함 아님 수 | 중단 |
 |---|---|---|---|---|---|---|---|---|
+| 1 | 2026-11-29 | Opus, Sonnet | `210e4cb` | 18 | 9 | 0 | 9 | 아니오 |
 
 ## 변경분 확인
 
