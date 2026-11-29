@@ -4,13 +4,15 @@ import datetime
 import inspect
 import json
 import logging
+import os
+import pathlib
 import types
 from collections.abc import Sequence
 from typing import Any, Self
 
 import pytest
 
-from macwinua import _chrome, _generator
+from macwinua import _adapters, _chrome, _generator
 from tests._support import (
     DASH_FIXTURE,
     HANGUL,
@@ -83,6 +85,16 @@ def serving_body(major: int) -> bytes:
     """한 메이저가 모든 사용자에게 배포 중이라고 답하는 API 응답 본문을 만든다."""
     release = {"version": f"{major}.0.1.1", "fraction": 1, "fractionGroup": "1", "pinnable": False}
     return json.dumps({"releases": [release], "nextPageToken": ""}).encode()
+
+
+# 캐시 시험에서 「지금」으로 고정하는 순간이다. 메이저를 정하는 날짜와는 따로 고정한다.
+CACHE_NOW = datetime.datetime(2026, 11, 20, 12, 0, tzinfo=datetime.UTC)
+CACHE_FILE_NAME = "chrome-stable-major.json"
+
+
+def cache_body(major: Any, fetched_at: Any, schema: Any = 1) -> bytes:
+    """메이저와 받은 시각이 든 캐시 파일 내용을 만든다. 시각은 UTC ISO 8601 문자열이다."""
+    return json.dumps({"schema": schema, "major": major, "fetched_at": fetched_at}).encode()
 
 
 # UTC로는 2026-11-29 저녁이고 한국에서는 이미 11-30 새벽인 순간이다.
@@ -628,6 +640,141 @@ def test_generator_distrusts_live_major_far_from_schedule(
         assert explained, f"API 값을 믿지 않은 까닭(두 메이저 {live}, {estimate})을 로그로 남기지 않음: {caplog.messages}"
 
 
+@pytest.mark.usefixtures("online")
+def test_r015_generator_reuses_cache_across_instances(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """R-015: 캐시를 둘 디렉터리를 생성자에서 받는다. 같은 디렉터리를 쓰는 다음 인스턴스는 API에 다시 묻지 않는다.
+
+    디렉터리는 문자열로도 경로 객체로도 받고, 아직 없으면 위 디렉터리까지 만든다.
+    날짜의 추정은 157이라서, 둘째 인스턴스의 158은 캐시에서 온 값이다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    monkeypatch.setattr(_adapters, "_now", lambda: CACHE_NOW)
+    cache_dir = tmp_path / "new" / "cache"
+
+    first = _generator.HeaderGenerator(cache_dir=str(cache_dir)).user_agent("mac")
+    written = {path.name: json.loads(path.read_text(encoding="utf-8")) for path in tmp_path.rglob("*") if path.is_file()}
+    second = _generator.HeaderGenerator(cache_dir=cache_dir).user_agent("mac")
+
+    assert first == MAC_USER_AGENT_158, f"첫 인스턴스가 API의 다수 메이저 158을 쓰지 않음: {first}"
+    assert written == {CACHE_FILE_NAME: {"schema": 1, "major": 158, "fetched_at": "2026-11-20T12:00:00+00:00"}}, (
+        f"받은 디렉터리에 메이저와 받은 시각을 적은 캐시 파일 하나를 쓰지 않음: {written}"
+    )
+    assert second == MAC_USER_AGENT_158, f"둘째 인스턴스가 캐시의 158을 쓰지 않음: {second}"
+    assert len(fake_api.requests) == 1, f"둘째 인스턴스가 캐시를 두고 API에 다시 물음: 요청 {len(fake_api.requests)}번"
+
+
+@pytest.mark.usefixtures("online")
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b'{"schema": 1, "major": 15', id="cut-json"),
+        pytest.param(b"\xff\xfe\x00", id="not-utf8"),
+        pytest.param(b"[]", id="json-list"),
+        pytest.param(b"[" * 100_000, id="deeply-nested"),
+        pytest.param(cache_body(156, "2026-11-20T11:00:00+00:00", schema=2), id="other-schema"),
+        pytest.param(b'{"schema": 1, "fetched_at": "2026-11-20T11:00:00+00:00"}', id="missing-major"),
+        # R-026: 메이저 자리에 정수가 아닌 값이 있다.
+        pytest.param(cache_body("156", "2026-11-20T11:00:00+00:00"), id="major-is-a-string"),
+        pytest.param(cache_body(True, "2026-11-20T11:00:00+00:00"), id="major-is-a-bool"),
+        # R-024: 받은 시각 자리에 시각으로 읽을 수 없는 값이 있다.
+        pytest.param(cache_body(156, 1795176000), id="fetched-at-is-a-number"),
+        pytest.param(cache_body(156, "어제"), id="fetched-at-is-not-a-time"),
+        pytest.param(cache_body(156, "2026-11-20T11:00:00"), id="fetched-at-without-timezone"),
+        # R-025: 받은 시각이 고정한 「지금」보다 1초 뒤다.
+        pytest.param(cache_body(156, "2026-11-20T12:00:01+00:00"), id="fetched-at-in-future"),
+    ],
+)
+def test_r024_r025_r026_generator_ignores_bad_cache_file(
+    content: bytes, fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """R-024, R-025, R-026: 캐시 파일이 깨졌거나 모양이나 타입이 틀렸거나 시각이 미래면 예외 없이 무시하고 API에 묻는다.
+
+    경우마다 바른 캐시(메이저 156, 한 시간 전에 받음)에서 한 군데만 틀리게 했다. 받은 값으로 캐시를 바르게 다시 쓴다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    monkeypatch.setattr(_adapters, "_now", lambda: CACHE_NOW)
+    cache_file = tmp_path / CACHE_FILE_NAME
+    cache_file.write_bytes(content)
+
+    user_agent = _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
+
+    assert len(fake_api.requests) == 1, f"쓸 수 없는 캐시인데 API에 한 번 묻지 않음: 요청 {len(fake_api.requests)}번"
+    assert user_agent == MAC_USER_AGENT_158, f"API의 다수 메이저 158이 아님: {user_agent}"
+    rewritten = json.loads(cache_file.read_text(encoding="utf-8"))
+    assert rewritten == {"schema": 1, "major": 158, "fetched_at": "2026-11-20T12:00:00+00:00"}, (
+        f"쓸 수 없던 캐시를 받은 값으로 다시 쓰지 않음: {rewritten}"
+    )
+
+
+@pytest.mark.usefixtures("online")
+def test_r010_generator_keeps_previous_cache_file_when_replace_fails(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """R-010: 캐시는 다른 이름으로 다 쓴 뒤 이름을 바꿔 넣는다. 이름 바꾸기가 실패해도 있던 캐시 파일은 그대로다.
+
+    유효 기간을 0으로 두어 캐시가 있어도 API에 묻고 새로 쓰게 한다. 쓰지 못해도 예외는 없고, 받은 메이저는 그대로 쓴다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    monkeypatch.setattr(_adapters, "_now", lambda: CACHE_NOW)
+    cache_file = tmp_path / CACHE_FILE_NAME
+    previous = cache_body(157, "2026-11-20T11:00:00+00:00")
+    cache_file.write_bytes(previous)
+
+    def refuse_to_replace(source: Any, destination: Any) -> None:
+        raise OSError(f"이름을 바꿀 수 없게 해 둠: {source} -> {destination}")
+
+    monkeypatch.setattr(os, "replace", refuse_to_replace)
+
+    user_agent = _generator.HeaderGenerator(cache_dir=tmp_path, cache_ttl=datetime.timedelta(0)).user_agent("mac")
+
+    assert len(fake_api.requests) == 1, f"유효 기간이 0인데 API에 한 번 묻지 않음: 요청 {len(fake_api.requests)}번"
+    assert user_agent == MAC_USER_AGENT_158, f"캐시를 쓰지 못했을 때 API에서 받은 158을 쓰지 않음: {user_agent}"
+    assert cache_file.read_bytes() == previous, f"이름 바꾸기가 실패했는데 있던 캐시 파일이 달라짐: {cache_file.read_bytes()!r}"
+    left = sorted(path.name for path in tmp_path.iterdir())
+    assert left == [CACHE_FILE_NAME], f"쓰다 만 임시 파일이 캐시 디렉터리에 남음: {left}"
+
+
+@pytest.mark.usefixtures("online")
+def test_generator_refetches_after_cache_ttl_expires(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """얻은 메이저는 24시간 동안 다시 묻지 않고 쓴다. 24시간이 지나면 기억해 둔 값도 파일 캐시도 버리고 API에 다시 묻는다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    clock = [CACHE_NOW]
+    monkeypatch.setattr(_adapters, "_now", lambda: clock[0])
+    generator = _generator.HeaderGenerator(cache_dir=tmp_path)
+    counts: list[int] = []
+
+    generator.user_agent("mac")
+    counts.append(len(fake_api.requests))
+    clock[0] = CACHE_NOW + datetime.timedelta(hours=23, minutes=59)
+    generator.user_agent("mac")
+    _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
+    counts.append(len(fake_api.requests))
+    clock[0] = CACHE_NOW + datetime.timedelta(hours=24, minutes=1)
+    generator.user_agent("mac")
+    counts.append(len(fake_api.requests))
+    # 방금 다시 받아 쓴 파일 캐시는 새것이라, 새 인스턴스는 묻지 않는다.
+    _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
+    counts.append(len(fake_api.requests))
+
+    assert counts == [1, 1, 2, 2], (
+        f"요청 수가 처음 1, 24시간 안에는 그대로 1, 24시간이 지난 뒤 2, 그 뒤 새 인스턴스에서도 2가 아님: {counts}"
+    )
+
+
+def test_generator_rejects_negative_cache_ttl() -> None:
+    """캐시 유효 기간은 0 이상만 받는다. 음수면 만들 때 까닭을 알리며 거부한다. 오프라인이어도 같다."""
+    for offline in (False, True):
+        with pytest.raises(_chrome.UAError) as caught:
+            _generator.HeaderGenerator(offline=offline, cache_ttl=datetime.timedelta(seconds=-1))
+
+        assert_korean_value_error(caught.value)
+        assert "cache_ttl" in str(caught.value), f"어느 인자가 잘못됐는지 알리지 않음: {caught.value}"
+
+
 def test_generator_uses_current_date_at_each_call(monkeypatch: pytest.MonkeyPatch) -> None:
     """만들어 둔 생성기도 부를 때마다 그날 날짜로 메이저를 정한다. 오래 도는 프로세스에서도 메이저가 따라 오른다."""
     pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
@@ -708,6 +855,16 @@ def test_generator_rejects_unknown_platform(platform: Any, monkeypatch: pytest.M
     ("method", "contract"),
     [
         pytest.param(
+            "__init__",
+            [
+                ("self", inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.empty),
+                ("offline", inspect.Parameter.KEYWORD_ONLY, False),
+                ("cache_dir", inspect.Parameter.KEYWORD_ONLY, None),
+                ("cache_ttl", inspect.Parameter.KEYWORD_ONLY, datetime.timedelta(hours=24)),
+            ],
+            id="init",
+        ),
+        pytest.param(
             "get_headers",
             [
                 ("self", inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.empty),
@@ -729,7 +886,10 @@ def test_generator_rejects_unknown_platform(platform: Any, monkeypatch: pytest.M
     ],
 )
 def test_r007_public_method_signatures_match_1_0_contract(method: str, contract: list[tuple[str, Any, Any]]) -> None:
-    """R-007: 공개 메서드는 `*args`와 `**kwargs` 없이 이름 있는 매개변수만 받는다. 이름, 종류, 기본값이 1.0 계약과 같다."""
+    """R-007: 공개 메서드는 `*args`와 `**kwargs` 없이 이름 있는 매개변수만 받는다. 이름, 종류, 기본값이 1.0 계약과 같다.
+
+    생성자의 설정은 모두 키워드로만 받는다.
+    """
     parameters = inspect.signature(getattr(_generator.HeaderGenerator, method)).parameters.values()
 
     actual = [(parameter.name, parameter.kind, parameter.default) for parameter in parameters]

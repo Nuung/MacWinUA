@@ -1,14 +1,21 @@
 """패키지 밖과 닿는 부분(API 조회, 로그 설정)을 확인한다. `live` 표식 시험만 실제 API를 부른다."""
 
+import datetime
 import json
 import logging
+import pathlib
 
 import pytest
 
 from macwinua import _adapters, _chrome, _generator
-from tests._support import RELEASES_PATH, CannedResponse, FakeVersionHistoryApi
+from tests._support import HANGUL, RELEASES_PATH, CannedResponse, FakeVersionHistoryApi
 
 FIRST_PAGE_TARGET = f"{RELEASES_PATH}?filter=endtime=none&pageSize=100"
+# 온라인 출처는 API가 알려 주는 지금 상태를 쓰므로 날짜를 보지 않는다. 자리를 채우는 값이다.
+ANY_DAY = datetime.date(2026, 11, 20)
+# 캐시의 받은 시각과 견줄 「지금」으로 고정하는 순간이다.
+NOW = datetime.datetime(2026, 11, 20, 12, 0, tzinfo=datetime.UTC)
+ONE_DAY = datetime.timedelta(hours=24)
 
 
 def page(major: int, next_page_token: str) -> CannedResponse:
@@ -61,6 +68,52 @@ def test_follows_next_page_token_up_to_five_pages(
     assert requested == targets, f"쪽마다 보낸 요청의 경로와 질의가 다름: {requested}"
     collected = [release.major for release in releases]
     assert collected == majors, f"물은 쪽의 release를 차례로 모으지 않음: {collected}"
+
+
+def test_r009_reads_cache_once(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """R-009: 메이저를 한 번 정하는 동안 캐시 파일은 한 번만 읽는다. 읽은 값은 기억해 두어 다음 호출에서도 다시 읽지 않는다."""
+    monkeypatch.setattr(_adapters, "_now", lambda: NOW)
+    cache_file = tmp_path / "chrome-stable-major.json"
+    cache_file.write_text('{"schema": 1, "major": 156, "fetched_at": "2026-11-20T11:00:00+00:00"}', encoding="utf-8")
+    reads: list[pathlib.Path] = []
+    real_read_bytes = pathlib.Path.read_bytes
+
+    def counting_read_bytes(self: pathlib.Path) -> bytes:
+        reads.append(self)
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(pathlib.Path, "read_bytes", counting_read_bytes)
+    source = _adapters.LiveMajorSource(tmp_path, ONE_DAY)
+
+    first = source.current_major(ANY_DAY)
+    reads_in_first_call = list(reads)
+    second = source.current_major(ANY_DAY)
+
+    assert (first, second) == (156, 156), f"한 시간 전에 받은 캐시의 메이저 156을 쓰지 않음: {first}, {second}"
+    assert reads_in_first_call == [cache_file], f"첫 호출이 캐시 파일을 한 번 읽지 않음: {reads_in_first_call}"
+    assert reads == [cache_file], f"읽은 값을 기억하지 않고 다음 호출에서 캐시 파일을 다시 읽음: {reads}"
+
+
+def test_cache_write_failure_does_not_raise(
+    fake_api: FakeVersionHistoryApi, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """캐시 디렉터리를 만들 수 없어 캐시를 쓰지 못해도 예외를 내지 않고 API에서 받은 메이저를 돌려준다.
+
+    쓰지 못한 까닭은 한국어 DEBUG 로그로만 남긴다.
+    """
+    blocker = tmp_path / "not-a-directory"
+    blocker.write_bytes(b"")
+    caplog.set_level(logging.DEBUG, logger="macwinua")
+    source = _adapters.LiveMajorSource(blocker / "cache", ONE_DAY)
+
+    major = source.current_major(ANY_DAY)
+
+    assert major == 158, f"캐시를 쓰지 못했을 때 API의 다수 메이저 158을 돌려주지 않음: {major}"
+    assert len(fake_api.requests) == 1, f"API에 한 번 묻지 않음: 요청 {len(fake_api.requests)}번"
+    explained = [message for message in caplog.messages if "캐시" in message and HANGUL.search(message)]
+    assert explained, f"캐시를 쓰지 못한 까닭을 로그로 남기지 않음: {caplog.messages}"
+    loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
+    assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
 
 
 @pytest.mark.live

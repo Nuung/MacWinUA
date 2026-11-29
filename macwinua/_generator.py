@@ -2,6 +2,8 @@
 
 import datetime
 import logging
+import os
+import pathlib
 import random
 from collections.abc import Callable, Mapping, Sequence
 
@@ -21,13 +23,25 @@ def _today() -> datetime.date:
 class HeaderGenerator:
     """실제 Chrome이 보내는 것과 같은 헤더 값을 만든다."""
 
-    def __init__(self, *, offline: bool = False) -> None:
-        """`offline`이 참이면 네트워크를 쓰지 않고 내장 일정과 날짜만으로 메이저를 정한다.
+    def __init__(
+        self,
+        *,
+        offline: bool = False,
+        cache_dir: str | os.PathLike[str] | None = None,
+        cache_ttl: datetime.timedelta = datetime.timedelta(hours=24),
+    ) -> None:
+        """`offline`이 참이면 네트워크와 파일을 쓰지 않고 내장 일정과 날짜만으로 메이저를 정한다.
 
-        거짓이면 메이저가 필요할 때 Version History API에 묻는다. 만들 때는 어느 쪽이든 네트워크를 쓰지 않는다.
+        거짓이면 메이저가 필요할 때 Version History API에 묻고, 얻은 메이저를 `cache_ttl` 동안 다시 묻지 않고 쓴다.
+        `cache_dir`를 주면 그 디렉터리의 캐시 파일에도 적어 다른 인스턴스와 프로세스가 함께 쓴다.
+        `cache_ttl`이 0이면 부를 때마다 API에 묻고, 음수면 `UAError`를 낸다.
+        만들 때는 어느 쪽이든 네트워크와 파일을 쓰지 않는다.
         """
         # 메이저를 물어볼 출처를 믿을 만한 순서로 둔다. 오프라인이면 비어 있어 내장 일정만 쓴다.
-        self._sources: tuple[_chrome.MajorSource, ...] = () if offline else (_adapters.LiveMajorSource(),)
+        if cache_ttl < datetime.timedelta(0):
+            raise _chrome.UAError(f"cache_ttl은 0 이상이어야 한다: {cache_ttl!r}")
+        directory = None if cache_dir is None else pathlib.Path(cache_dir)
+        self._sources: tuple[_chrome.MajorSource, ...] = () if offline else (_adapters.LiveMajorSource(directory, cache_ttl),)
 
     def user_agent(self, platform: _chrome.Platform | None = None, version: int | None = None) -> str:
         """Chrome 메이저에 맞는 User-Agent 값을 돌려준다.
