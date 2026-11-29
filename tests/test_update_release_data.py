@@ -271,6 +271,47 @@ def test_update_release_data_fails_when_api_is_unreachable(
     assert HANGUL.search(error) and "API" in error, f"API에 닿지 못한 까닭을 stderr에 한국어로 알리지 않음: {error!r}"
 
 
+@pytest.mark.parametrize(
+    "response",
+    [
+        # 응답 대신 Dash 주소를 아무도 듣지 않는 포트로 돌려, 연결 자체가 거부되게 한다.
+        pytest.param(None, id="connection-refused"),
+        pytest.param(CannedResponse(b"<html>Internal Server Error</html>", status=500), id="http-500"),
+    ],
+)
+def test_update_release_data_fails_when_dash_is_unreachable(
+    response: CannedResponse | None,
+    fake_api: FakeVersionHistoryApi,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Chromium Dash에 닿지 못하면 traceback 없이 실패로 끝나고 출력 모듈을 건드리지 않으며 API에도 묻지 않는다.
+
+    닿지 못한 까닭은 stderr에 한국어로 알린다. HTTP 오류는 Dash 주소를 가짜 API로 돌려 첫 응답을 500으로 낸다.
+    """
+    if response is None:
+        monkeypatch.setattr(update_release_data, "DASH_URL", closed_loopback_url())
+    else:
+        fake_api.responses = [response, CannedResponse(SERVING_FIXTURE.read_bytes())]
+        monkeypatch.setattr(update_release_data, "DASH_URL", fake_api.base_url + RELEASES_PATH)
+    output = tmp_path / "_release_schedule.py"
+    output.write_text("# 앞서 만든 내용\n", encoding="utf-8")
+    monkeypatch.setattr(update_release_data, "OUTPUT", output)
+    monkeypatch.setattr(update_release_data, "_today", lambda: datetime.date(2026, 11, 29))
+    monkeypatch.setattr(sys, "argv", ["update_release_data.py"])
+
+    exit_code = update_release_data.main()
+
+    assert exit_code == 1, f"Dash에 닿지 못했는데 종료 코드가 1이 아님: {exit_code}"
+    kept = output.read_text(encoding="utf-8")
+    assert kept == "# 앞서 만든 내용\n", f"Dash 일정을 받지 못했는데 출력 모듈을 다시 씀:\n{kept}"
+    dash_requests = 0 if response is None else 1
+    assert len(fake_api.requests) == dash_requests, f"Dash에서 멈추지 않고 API에도 물음: 요청 {len(fake_api.requests)}번"
+    error = capsys.readouterr().err
+    assert HANGUL.search(error) and "Dash" in error, f"Dash에 닿지 못한 까닭을 stderr에 한국어로 알리지 않음: {error!r}"
+
+
 def test_embedded_schedule_is_sorted_and_contiguous() -> None:
     """패키지에 넣은 일정은 메이저가 1씩 늘고 날짜도 늘어난다. 날짜로 이분 탐색하는 쪽의 전제다."""
     schedule = _release_schedule.SCHEDULE

@@ -102,7 +102,7 @@ def load_payload(from_file: pathlib.Path | None) -> dict[str, Any]:
 def main() -> int:
     """명령줄 인자를 읽어 일정 모듈을 다시 쓰고 담은 범위와 견준 두 메이저를 알린다.
 
-    Dash 자료를 읽을 수 없거나, 일정이 잘못됐거나, API에 닿지 못했거나,
+    Dash에 닿지 못했거나, Dash 자료를 읽을 수 없거나, 일정이 잘못됐거나, API에 닿지 못했거나,
     그 일정의 추정이 API의 다수 메이저와 크게 다르면 쓰지 않고 실패로 끝낸다.
     """
     parser = argparse.ArgumentParser(description="Chromium Dash의 Chrome 출시 일정으로 패키지에 넣을 일정 모듈을 만든다.")
@@ -111,7 +111,7 @@ def main() -> int:
 
     try:
         schedule = extract_schedule(load_payload(options.from_file))
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         print(f"Dash 자료를 읽을 수 없어 다시 쓰지 않음: {error}", file=sys.stderr)
         return 1
     # 패키지는 날짜로 이분 탐색하므로, 비었거나 순서가 어긋난 일정은 쓰기 전에 막는다.
