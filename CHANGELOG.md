@@ -8,7 +8,7 @@ MacWinUA의 릴리스마다 바뀐 점을 적는다. 1.x 동안 공개 이름은
 
 ### 호환 깨짐
 
-옛 이름을 남겨 두는 호환 계층 없이 공개 표면을 줄였다. 공개 이름은 기본 인스턴스 `ua`, 클래스 `HeaderGenerator`, 예외 `UAError`, 버전 문자열 `__version__`이고, 메서드는 `get_headers`와 `user_agent` 둘이다.
+옛 이름을 남겨 두는 호환 계층 없이 공개 표면을 줄였다. 공개 이름은 기본 인스턴스 `ua`, 클래스 `HeaderGenerator`, 예외 `UAError` 셋이고, 메서드는 `get_headers`와 `user_agent` 둘이다.
 
 - 패키지의 `MacWinUA`(`HeaderGenerator`의 별칭), 모듈 함수 `get_chrome_headers()`와 `force_update()`를 없앴다. 기본 인스턴스의 메서드 `ua.get_headers()`와 `ua.user_agent()`를 쓴다.
 - `HeaderGenerator`의 속성 `ua.chrome`, `ua.random`, `ua.mac`, `ua.windows`, `ua.latest`와 메서드 `ua.force_update()`를 없앴다. User-Agent는 `ua.user_agent("mac")`처럼 메서드로 얻는다. 강제 갱신은 대체가 없다. 24시간마다 저절로 다시 묻고, 한 번 새로 받으려면 `HeaderGenerator(cache_ttl=timedelta(0))`으로 만든 인스턴스로 부른다. 새로 받은 값은 그 인스턴스와 캐시 파일에만 들어가서, 이미 값을 얻은 기본 `ua`는 최대 24시간 옛 값을 낼 수 있다. 조회가 실패한 뒤 10분 동안은 같은 캐시 파일을 쓰는 새 인스턴스도 다시 묻지 않고, 첫 호출은 조회를 2초까지만 기다린다.
@@ -23,7 +23,7 @@ MacWinUA의 릴리스마다 바뀐 점을 적는다. 1.x 동안 공개 이름은
 - Version History API에 물을 때마다 opener를 새로 만들므로, `urllib.request.install_opener`로 깐 opener를 1.0은 쓰지 않는다. 0.5는 `urllib.request.urlopen`으로 물어 깔아 둔 opener를 거쳤다. 프록시 환경 변수(`HTTPS_PROXY`, `no_proxy` 등)는 물을 때마다 읽어 따르고, 조회가 실패하면 예외 없이 내장 일정의 추정으로 돌아간다.
 - 캐시 유효 기간의 기본값이 7일에서 24시간으로 바뀌었다. `cache_ttl`로 바꿀 수 있다.
 - 캐시 위치가 `~/.macwinua/`에서 운영체제별 사용자 캐시 디렉터리로 바뀌었다(macOS는 `~/Library/Caches/macwinua/`). 위치는 `cache_dir`로 바꿀 수 있고, 1.0은 `~/.macwinua/`를 쓰지 않으므로 지워도 된다.
-- `__version__`은 코드에 적은 글자가 아니라 설치 정보에서 읽는다. 설치 정보가 없으면(소스 트리를 경로에 넣어 쓰는 경우) `"0+unknown"`이다.
+- 모듈 속성 `__version__`은 공개 이름 셋과 따로 두고, 코드에 적은 글자가 아니라 설치 정보에서 읽는다. 설치 정보가 없으면(소스 트리를 경로에 넣어 쓰는 경우) `"0+unknown"`이다.
 - Python 3.10 지원을 끝냈다. Python 3.11 이상이 필요하다. uv, Poetry 같은 lock 도구로 3.10과 3.11 이상을 함께 지원하는 프로젝트는 1.0을 고를 수 없어 0.5.250826에 조용히 머무르므로, `macwinua<1`로 고정해 두고 3.10을 뺄 때 옮긴다.
 
 ### 동작 변화

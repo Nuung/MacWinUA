@@ -27,7 +27,7 @@ uv, Poetry 같은 lock 도구로 Python 3.10과 3.11 이상을 함께 지원하�
 
 ## 쓰는 법
 
-공개 이름은 기본 인스턴스 `ua`, 클래스 `HeaderGenerator`, 예외 `UAError`, 버전 문자열 `__version__`이다. 메서드는 `get_headers(platform, version, extra_headers)`와 `user_agent(platform, version)` 둘이다.
+공개 이름은 기본 인스턴스 `ua`, 클래스 `HeaderGenerator`, 예외 `UAError` 셋이다. 설치된 버전은 모듈 속성 `__version__`(문자열)으로 읽는다. 메서드는 `get_headers(platform, version, extra_headers)`와 `user_agent(platform, version)` 둘이다.
 
 ```python
 from macwinua import ua
@@ -243,7 +243,7 @@ print(offline.user_agent("mac"))
 
 ## 버전 정책
 
-- 1.x 동안 공개 이름(`ua`, `HeaderGenerator`, `UAError`, `__version__`, `get_headers`, `user_agent`)은 그대로 둔다. 헤더 값은 실제 Chrome을 따라 바뀐다(같은 1.x 안에서도).
+- 1.x 동안 공개 이름 셋(`ua`, `HeaderGenerator`, `UAError`)과 메서드 둘(`get_headers`, `user_agent`), 모듈 속성 `__version__`은 그대로 둔다. 헤더 값은 실제 Chrome을 따라 바뀐다(같은 1.x 안에서도).
 - Python 3.11 이상을 지원한다. 3.11 지원이 끝나는 2027-10 뒤 첫 릴리스에서 하한을 3.12로 올리고, 그때 타입 별칭과 제네릭을 PEP 695 문법으로 바꾼다. 그 뒤로도 CPython 지원 종료를 따른다.
 
 ## 개발

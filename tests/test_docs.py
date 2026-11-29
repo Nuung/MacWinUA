@@ -33,6 +33,10 @@ FIXED_MAJOR = re.compile(
 ZERO_FIVE_STATUS = (r"Python 3\.10에서는 pip가 0\.5\.250826을 고른다", r"0\.5 계열은 보안 수정을 포함해 더 내지 않는다")
 # Windows에서 `os.mkdir`의 0700이 걸리는 Python이다. 이 권한은 CVE-2024-4030을 고친 판부터 먹는다.
 WINDOWS_0700_PYTHONS = (r"CVE-2024-4030", r"3\.11\.10 이상의 3\.11", r"3\.12\.4 이상")
+# 공개 이름은 `macwinua.__all__`의 셋이다. `__version__`은 그 셋과 따로 적는 모듈 속성이다.
+PUBLIC_NAMES = (r"공개 이름은 .{0,40}`ua`, .{0,20}`HeaderGenerator`, .{0,20}`UAError` 셋", r"모듈 속성 `__version__`")
+# `__version__`을 공개 이름과 함께 늘어놓은 꼴이다.
+VERSION_AMONG_PUBLIC_NAMES = ("버전 문자열 `__version__`", "`UAError`, `__version__`")
 # 0.5.250826 소스(`macwinua/__init__.py`, `ua.py`, `core.py`, `constants.py`, `exceptions.py`)에서 손으로 뽑은,
 # 1.0에서 없어지거나 바뀐 이름이다. 끝의 둘은 옛 캐시 디렉터리와 3.10을 함께 지원하는 프로젝트가 걸 고정이다.
 REMOVED_0_5_NAMES = (
@@ -377,6 +381,10 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
         ),
         pytest.param("README.md#캐시", WINDOWS_0700_PYTHONS, (), id="windows-0700-python-README.md"),
         pytest.param(f"CHANGELOG.md#{CHANGELOG_1_0_HEADING}", WINDOWS_0700_PYTHONS, (), id="windows-0700-python-CHANGELOG.md"),
+        pytest.param("README.md", PUBLIC_NAMES, VERSION_AMONG_PUBLIC_NAMES, id="public-names-README.md"),
+        pytest.param(
+            f"CHANGELOG.md#{CHANGELOG_1_0_HEADING}", PUBLIC_NAMES, VERSION_AMONG_PUBLIC_NAMES, id="public-names-CHANGELOG.md"
+        ),
         # R-018: 0.5의 SECURITY.md는 GitHub 템플릿 그대로였고 버전 표가 실제와 달랐다.
         pytest.param(
             "SECURITY.md",
