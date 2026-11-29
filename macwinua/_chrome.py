@@ -224,11 +224,16 @@ def allowed_majors(current: int) -> tuple[int, int, int]:
     return (current, current - 1, current - 2)
 
 
-def check_version(version: object, current: int) -> int:
-    """요청한 버전이 정수이고 허용 범위 안이면 그대로 돌려주고, 아니면 까닭을 알리는 `UAError`를 낸다."""
+def check_version_type(version: object) -> int:
+    """요청한 버전이 정수이면 그대로 돌려주고, 아니면 까닭을 알리는 `UAError`를 낸다. 현재 메이저 없이 할 수 있는 검사다."""
     # 불 값은 정수의 하위 타입이라 따로 거른다.
     if isinstance(version, bool) or not isinstance(version, int):
         raise UAError(f"version은 정수여야 한다: {version!r} ({type(version).__name__})")
+    return version
+
+
+def check_version(version: int, current: int) -> int:
+    """요청한 버전이 허용 범위 안이면 그대로 돌려주고, 아니면 쓸 수 있는 값을 알리는 `UAError`를 낸다."""
     allowed = allowed_majors(current)
     if version not in allowed:
         raise UAError(f"쓸 수 없는 version이다: {version!r}. 지금 쓸 수 있는 값은 {', '.join(map(str, allowed))}이다.")

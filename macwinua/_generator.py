@@ -95,7 +95,7 @@ class HeaderGenerator:
         current = self._current_major()
         if version is None:
             return current
-        return _chrome.check_version(version, current)
+        return _chrome.check_version(_chrome.check_version_type(version), current)
 
     def _current_major(self) -> int:
         """오늘의 Chrome 메이저를 돌려준다. 온라인 조회가 답을 내면 그 값이고, 아니면 내장 일정으로 어림한 값이다.
