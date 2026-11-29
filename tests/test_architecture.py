@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from tests._support import HANGUL, ROOT, load_pyproject, pyproject_value
+from tests._support import HANGUL, ROOT, load_pyproject, pyproject_value, workflow_files
 
 SOURCE_DIRS = ("macwinua", "tests", "tools", "examples")
 # 도구에게 하는 말이라 사람이 읽는 글이 아닌 주석의 머리말.
@@ -27,6 +27,8 @@ HYPHEN_RUN = re.compile(r"-{2,}")
 MARKDOWN_FENCE = re.compile(r"\s*```")
 MARKDOWN_CODE_SPAN = re.compile(r"`[^`]*`")
 MARKDOWN_TABLE_DIVIDER = re.compile(r"\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-*:?\s*")
+# YAML과 TOML의 주석이다. 줄 처음이나 공백 뒤의 `#`부터 줄 끝까지다.
+HASH_COMMENT = re.compile(r"(?:^|\s)#(.*)$")
 PACKAGE = "macwinua"
 # 모듈마다 패키지 안에서 import해도 되는 모듈. 의존은 안쪽(값 규칙과 자료)으로만 향한다.
 PACKAGE_IMPORTS: dict[str, frozenset[str]] = {
@@ -89,6 +91,14 @@ def markdown_prose(source: str) -> Iterator[tuple[int, str]]:
     assert not in_code_block, "코드 블록 울타리가 홀수 개라서 닫히지 않은 블록 뒤의 글을 검사하지 못함"
 
 
+def hash_comments(source: str) -> Iterator[tuple[int, str]]:
+    """YAML과 TOML 파일에서 `#` 주석의 줄 번호와 `#`을 뗀 글을 차례로 낸다."""
+    for number, line in enumerate(source.splitlines(), start=1):
+        found = HASH_COMMENT.search(line)
+        if found is not None:
+            yield number, found[1].strip()
+
+
 def imported_modules(tree: ast.Module) -> set[str]:
     """모듈이 import하는 모듈의 전체 이름을 돌려준다. 상대 import는 패키지 이름을 붙여 푼다."""
     names: set[str] = set()
@@ -128,6 +138,9 @@ def test_r021_comments_and_docstrings_are_korean() -> None:
         pytest.param(lambda: [ROOT / "README.md"], markdown_prose, id="README.md"),
         pytest.param(lambda: [ROOT / "CHANGELOG.md"], markdown_prose, id="CHANGELOG.md"),
         pytest.param(lambda: [ROOT / "SECURITY.md"], markdown_prose, id="SECURITY.md"),
+        pytest.param(lambda: [ROOT / "docs" / "review-1.0.0.md"], markdown_prose, id="docs/review-1.0.0.md"),
+        pytest.param(workflow_files, hash_comments, id="workflow-comments"),
+        pytest.param(lambda: [ROOT / "pyproject.toml"], hash_comments, id="pyproject.toml-comments"),
     ],
 )
 def test_prose_has_no_forbidden_punctuation(

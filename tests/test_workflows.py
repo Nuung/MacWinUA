@@ -5,9 +5,8 @@ from collections.abc import Callable
 
 import pytest
 
-from tests._support import ROOT, load_pyproject, pyproject_value, python_classifier_minors
+from tests._support import ROOT, load_pyproject, pyproject_value, python_classifier_minors, workflow_files
 
-WORKFLOWS = ROOT / ".github" / "workflows"
 ALLOWED_ACTIONS = {"actions/checkout", "astral-sh/setup-uv"}
 PUBLISH_JOBS = {"publish-testpypi", "publish-pypi"}
 # 문서가 CI의 uv 버전을 적는 꼴이다. 「CI는 uv 0.13.10을 쓴다」처럼 버전 뒤에 조사가 붙는다.
@@ -21,7 +20,7 @@ def without_comments(text: str) -> str:
 
 def workflow_texts() -> dict[str, str]:
     """워크플로 파일 이름별 본문을 주석을 지운 채 돌려준다."""
-    return {path.name: without_comments(path.read_text(encoding="utf-8")) for path in sorted(WORKFLOWS.glob("*.yaml"))}
+    return {path.name: without_comments(path.read_text(encoding="utf-8")) for path in workflow_files()}
 
 
 def workflow_text(name: str) -> str:

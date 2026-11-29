@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+WORKFLOWS = ROOT / ".github" / "workflows"
 # Chromium Dash에서 2026-11-29에 받아 둔 출시 일정 응답이다.
 DASH_FIXTURE = ROOT / "tests" / "data" / "chromiumdash-schedule-2026-11-29.json"
 # Version History API에서 2026-11-29에 받아 둔 win64 stable의 배포 중 release 응답이다.
@@ -209,6 +210,11 @@ def join_fetch_threads() -> list[threading.Thread]:
     for thread in threads:
         thread.join(GATE_TIMEOUT_SECONDS)
     return [thread for thread in threads if thread.is_alive()]
+
+
+def workflow_files() -> list[pathlib.Path]:
+    """GitHub Actions 워크플로 파일을 이름 순으로 돌려준다. GitHub은 확장자 `.yml`과 `.yaml`을 모두 워크플로로 읽는다."""
+    return sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
 
 
 def load_pyproject() -> dict[str, Any]:
