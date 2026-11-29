@@ -274,6 +274,37 @@ def test_generator_rejects_malformed_extra_headers(extra_headers: Any, monkeypat
 
 
 @pytest.mark.parametrize(
+    "extra_headers",
+    [
+        pytest.param({"X-Request-Id\r\nX-Injected": "abc"}, id="name-cr-lf"),
+        pytest.param({"X-Request-Id\nX-Injected": "abc"}, id="name-lf"),
+        pytest.param({"X-Request-Id\rX-Injected": "abc"}, id="name-cr"),
+        pytest.param({"X-Request-Id\0": "abc"}, id="name-nul"),
+        pytest.param({"X-Request-Id": "abc\r\nX-Injected: 1"}, id="value-cr-lf"),
+        pytest.param({"X-Request-Id": "abc\nX-Injected: 1"}, id="value-lf"),
+        pytest.param({"X-Request-Id": "abc\rX-Injected: 1"}, id="value-cr"),
+        pytest.param({"X-Request-Id": "abc\0"}, id="value-nul"),
+        # 줄바꿈뿐인 값도 헤더를 빼라는 공백 값으로 보지 않고 거부한다.
+        pytest.param({"Priority": "\n"}, id="value-only-lf"),
+    ],
+)
+def test_generator_rejects_extra_header_with_line_break(extra_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """추가 헤더의 이름이나 값에 줄바꿈(CR, LF)이나 NUL 문자가 있으면 거부한다.
+
+    그대로 내보내면 받는 HTTP 라이브러리에 따라 사용자가 뜻하지 않은 헤더 줄이 요청에 끼어들 수 있다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 29))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    with pytest.raises(_chrome.UAError) as caught:
+        generator.get_headers("mac", extra_headers=extra_headers)
+
+    assert_korean_value_error(caught.value)
+    assert "extra_headers" in str(caught.value), f"어느 인자가 잘못됐는지 알리지 않음: {caught.value}"
+    assert "줄바꿈" in str(caught.value), f"줄바꿈 때문이라고 알리지 않음: {caught.value}"
+
+
+@pytest.mark.parametrize(
     ("today", "major"),
     [
         # 표본 안의 날짜다. 기대값은 그날 실제로 다수였던 메이저다(Version History API의 배포 비율 이력).

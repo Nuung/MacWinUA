@@ -44,7 +44,7 @@ class HeaderGenerator:
         `version`을 주지 않으면 오늘의 메이저를 쓴다. 현재 메이저와 그 아래 둘만 받는다.
         `extra_headers`는 이름의 대소문자를 가리지 않고 얹는다. 같은 이름은 그 자리에서 바뀌고 새 이름은 끝에 붙는다.
         값을 빈 문자열이나 공백뿐인 문자열로 주면 그 이름의 헤더를 뺀다.
-        매핑이 아니거나, 이름이나 값이 문자열이 아니거나, 이름이 비어 있으면 `UAError`를 낸다.
+        매핑이 아니거나, 이름이나 값이 문자열이 아니거나, 이름이 비어 있거나, 이름이나 값에 줄바꿈이 있으면 `UAError`를 낸다.
         """
         headers = _chrome.navigation_headers(self._requested_platform(platform), self._requested_major(version))
         extra: Mapping[str, str] = {} if extra_headers is None else _chrome.check_extra_headers(extra_headers)

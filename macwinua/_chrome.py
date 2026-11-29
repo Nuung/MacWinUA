@@ -154,10 +154,15 @@ def check_version(version: object, current: int) -> int:
     return version
 
 
+# 헤더의 이름이나 값에 들어가면 헤더 줄을 끊거나 자르는 문자다. CR, LF, NUL 순이다.
+_HEADER_BREAKING_CHARACTERS = ("\r", "\n", "\0")
+
+
 def check_extra_headers(extra_headers: object) -> Mapping[str, str]:
     """요청한 추가 헤더가 이름과 값이 문자열인 매핑이면 그대로 돌려주고, 아니면 까닭을 알리는 `UAError`를 낸다.
 
     이름은 비어 있거나 공백뿐이면 안 된다. 비어 있거나 공백뿐인 값은 그 이름의 헤더를 빼라는 뜻이라 받는다.
+    이름과 값에는 줄바꿈이나 NUL 문자가 있으면 안 된다. 받는 쪽에서 다른 헤더 줄로 읽힐 수 있기 때문이다.
     """
     if not isinstance(extra_headers, Mapping):
         kind = type(extra_headers).__name__
@@ -167,6 +172,10 @@ def check_extra_headers(extra_headers: object) -> Mapping[str, str]:
             raise UAError(f"extra_headers의 이름은 문자열이어야 한다: {name!r} ({type(name).__name__})")
         if not name.strip():
             raise UAError(f"extra_headers의 이름은 비어 있거나 공백뿐이면 안 된다: {name!r}")
+        if any(character in name for character in _HEADER_BREAKING_CHARACTERS):
+            raise UAError(f"extra_headers의 이름에는 줄바꿈이나 NUL 문자가 있으면 안 된다: {name!r}")
         if not isinstance(value, str):
             raise UAError(f"extra_headers에서 {name!r}의 값은 문자열이어야 한다: {value!r} ({type(value).__name__})")
+        if any(character in value for character in _HEADER_BREAKING_CHARACTERS):
+            raise UAError(f"extra_headers에서 {name!r}의 값에는 줄바꿈이나 NUL 문자가 있으면 안 된다: {value!r}")
     return extra_headers
