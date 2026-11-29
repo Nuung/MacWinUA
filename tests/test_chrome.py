@@ -1,8 +1,19 @@
 """Chrome 값 규칙을 Chromium 소스와 실제 Chrome에서 얻은 기대값으로 확인한다."""
 
+import datetime
+
 import pytest
 
 from macwinua import _chrome
+
+# 손으로 만든 작은 일정표다. 세 메이저가 두 주 간격으로 화요일에 stable이 된다.
+SMALL_SCHEDULE = _chrome.ReleaseSchedule(
+    (
+        (100, datetime.date(2030, 1, 8)),
+        (101, datetime.date(2030, 1, 22)),
+        (102, datetime.date(2030, 2, 5)),
+    )
+)
 
 
 @pytest.mark.parametrize(
@@ -83,3 +94,39 @@ def test_merge_headers_ignores_case() -> None:
         ("X-New", "1"),
     ], f"병합한 헤더의 이름, 순서, 값이 다름: {list(merged.items())}"
     assert base == {"User-Agent": "기본 UA", "Accept": "*/*", "Priority": "u=0, i"}, f"받은 기본 헤더를 고침: {base}"
+
+
+def test_release_schedule_estimate_before_first_entry() -> None:
+    """일정표의 첫 메이저가 다수가 되기 전 날짜에는 그 바로 앞 메이저를 돌려준다. 더 앞으로 거슬러 세지는 않는다."""
+    day_before_majority = SMALL_SCHEDULE.estimate_major(datetime.date(2030, 1, 13))
+    long_before = SMALL_SCHEDULE.estimate_major(datetime.date(2029, 6, 1))
+
+    assert day_before_majority == 99, f"첫 메이저 100이 다수가 되기 하루 전의 추정이 99가 아님: {day_before_majority}"
+    assert long_before == 99, f"일정표보다 한참 앞 날짜의 추정이 99가 아님: {long_before}"
+
+
+@pytest.mark.parametrize(
+    ("today", "major"),
+    [
+        # 끝 메이저 102는 02-05에 stable이 되고 엿새 뒤인 02-11에 다수가 된다. 그 뒤로는 14일마다 하나씩 오른다.
+        pytest.param(datetime.date(2030, 2, 11), 102, id="last-entry-majority-day"),
+        pytest.param(datetime.date(2030, 2, 24), 102, id="13-days-later"),
+        pytest.param(datetime.date(2030, 2, 25), 103, id="14-days-later"),
+        pytest.param(datetime.date(2030, 3, 10), 103, id="27-days-later"),
+        pytest.param(datetime.date(2030, 3, 11), 104, id="28-days-later"),
+    ],
+)
+def test_release_schedule_extrapolates_14_days_past_end(today: datetime.date, major: int) -> None:
+    """일정표가 끝난 뒤의 날짜에는 끝 메이저에서 두 주마다 하나씩 올려 센다."""
+    estimated = SMALL_SCHEDULE.estimate_major(today)
+
+    assert estimated == major, f"{today}의 추정이 다름(기대 {major}): {estimated}"
+
+
+def test_release_schedule_lag_boundary_day() -> None:
+    """새 메이저는 stable 날짜에서 엿새째 되는 날부터 센다. 그 전날까지는 앞 메이저다."""
+    fifth_day = SMALL_SCHEDULE.estimate_major(datetime.date(2030, 1, 27))
+    sixth_day = SMALL_SCHEDULE.estimate_major(datetime.date(2030, 1, 28))
+
+    assert fifth_day == 100, f"101이 stable이 되고 닷새째의 추정이 100이 아님: {fifth_day}"
+    assert sixth_day == 101, f"101이 stable이 되고 엿새째의 추정이 101이 아님: {sixth_day}"

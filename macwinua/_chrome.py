@@ -1,5 +1,6 @@
 """Chrome이 보내는 값의 규칙. 네트워크, 파일, 시계를 쓰지 않는다."""
 
+import bisect
 import dataclasses
 import datetime
 from collections.abc import Mapping
@@ -93,6 +94,14 @@ def merge_headers(base: Mapping[str, str], extra: Mapping[str, str]) -> dict[str
     return {name: value for name, value in merged if value}
 
 
+# 새 메이저는 stable 날짜부터 조금씩 풀려 엿새쯤 뒤에 다수가 된다. 154부터 158까지 다섯 번의 배포 비율 이력에서 쟀다.
+# https://versionhistory.googleapis.com/v1/chrome/platforms/win64/channels/stable/versions/all/releases
+_MAJORITY_LAG = datetime.timedelta(days=6)
+# Chrome 153부터 메이저는 두 주마다 나온다. 일정표가 끝난 뒤의 날짜는 이 주기로 이어 센다.
+# https://developer.chrome.com/blog/chrome-two-week-release
+_RELEASE_CADENCE = datetime.timedelta(days=14)
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class ReleaseSchedule:
     """Chrome stable 출시 일정. 메이저와 stable 날짜의 쌍을 날짜가 이른 것부터 가진다."""
@@ -100,6 +109,16 @@ class ReleaseSchedule:
     _entries: tuple[tuple[int, datetime.date], ...]
 
     def estimate_major(self, today: datetime.date) -> int:
-        """오늘까지 stable 날짜가 지난 메이저 가운데 가장 늦은 것을 돌려준다."""
-        released = [major for major, stable_date in self._entries if stable_date <= today]
-        return released[-1]
+        """오늘 사용자 다수가 쓰는 메이저를 어림한다. stable이 되고 엿새가 지난 메이저 가운데 가장 늦은 것이다.
+
+        일정표의 첫 메이저도 아직 다수가 아닌 날짜에는 그 바로 앞 메이저를 돌려주고,
+        일정표가 끝난 뒤의 날짜에는 끝 메이저에서 두 주마다 하나씩 올려 센다.
+        """
+        effective = today - _MAJORITY_LAG
+        latest = bisect.bisect_right(self._entries, effective, key=lambda entry: entry[1]) - 1
+        if latest < 0:
+            return self._entries[0][0] - 1
+        major, stable_date = self._entries[latest]
+        if latest == len(self._entries) - 1:
+            return major + (effective - stable_date) // _RELEASE_CADENCE
+        return major

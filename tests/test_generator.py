@@ -141,7 +141,7 @@ def test_r034_generator_never_emits_empty_header(platform: _chrome.Platform, mon
 
         headers = generator.get_headers(platform)
 
-        assert f"Chrome/{major}.0.0.0" in headers["User-Agent"], f"{today}의 메이저가 {major}이 아님: {headers['User-Agent']}"
+        assert f"Chrome/{major}.0.0.0" in headers["User-Agent"], f"{today}의 메이저가 다름(기대 {major}): {headers['User-Agent']}"
         empty = [name for name, value in headers.items() if not name.strip() or not value.strip()]
         assert not empty, f"{platform} {major}에서 이름이나 값이 빈 헤더가 있음: {empty}"
 
@@ -232,6 +232,50 @@ def test_generator_extra_header_with_empty_value_removes_it(monkeypatch: pytest.
         "Accept-Encoding",
         "Accept-Language",
     ], f"빈 값을 준 헤더가 빠지지 않았거나 다른 헤더가 달라짐: {list(headers)}"
+
+
+@pytest.mark.parametrize(
+    ("today", "major"),
+    [
+        # 표본 안의 날짜다. 기대값은 그날 실제로 다수였던 메이저다(Version History API의 배포 비율 이력).
+        pytest.param(datetime.date(2026, 9, 28), 154, id="2026-09-28"),
+        pytest.param(datetime.date(2026, 10, 22), 155, id="2026-10-22"),
+        pytest.param(datetime.date(2026, 10, 26), 156, id="2026-10-26"),
+        pytest.param(datetime.date(2026, 11, 20), 157, id="2026-11-20"),
+        pytest.param(datetime.date(2026, 11, 24), 158, id="2026-11-24"),
+        pytest.param(datetime.date(2026, 11, 29), 158, id="2026-11-29"),
+        # 표본 밖의 날짜다. Dash 일정에서 엿새 전까지 stable이 된 마지막 메이저를 손으로 찾았다.
+        # 연말에는 간격이 3주와 4주로 늘어나 159는 12-08, 160은 01-05, 161은 01-19에 stable이 된다.
+        pytest.param(datetime.date(2027, 1, 6), 159, id="2027-01-06"),
+        pytest.param(datetime.date(2027, 1, 20), 160, id="2027-01-20"),
+    ],
+)
+def test_r001_r032_generator_default_major_follows_schedule(
+    today: datetime.date, major: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-001, R-032: 버전을 주지 않으면 출시 일정과 오늘 날짜로 정한 메이저를 쓴다.
+
+    낡은 고정 목록이나 4주 주기 산술이 아니라 일정표를 따르고, stable이 된 뒤 다수가 되기까지의 지연을 뺀다.
+    """
+    pin_schedule_and_date(monkeypatch, today)
+
+    user_agent = _generator.HeaderGenerator(offline=True).user_agent("mac")
+
+    expected = MAC_USER_AGENT_158.replace("Chrome/158.0.0.0", f"Chrome/{major}.0.0.0")
+    assert user_agent == expected, f"{today}의 기본 메이저가 다름(기대 {major}): {user_agent}"
+
+
+def test_generator_uses_current_date_at_each_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """만들어 둔 생성기도 부를 때마다 그날 날짜로 메이저를 정한다. 오래 도는 프로세스에서도 메이저가 따라 오른다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    generator = _generator.HeaderGenerator(offline=True)
+
+    before = generator.user_agent("mac")
+    monkeypatch.setattr(_generator, "_today", lambda: datetime.date(2026, 11, 24))
+    after = generator.user_agent("mac")
+
+    assert "Chrome/157.0.0.0" in before, f"2026-11-20의 메이저가 다름(기대 157): {before}"
+    assert "Chrome/158.0.0.0" in after, f"날짜가 2026-11-24로 바뀐 뒤의 메이저가 다름(기대 158): {after}"
 
 
 def test_today_is_utc_date(monkeypatch: pytest.MonkeyPatch) -> None:
