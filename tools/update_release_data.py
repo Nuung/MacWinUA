@@ -126,7 +126,8 @@ def main() -> int:
 
     try:
         schedule = extract_schedule(load_payload(options.from_file))
-    except (OSError, http.client.HTTPException, ValueError) as error:
+    # 깊게 겹친 JSON은 해석기가 `RecursionError`를 낸다.
+    except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
         print(f"Dash 자료를 읽을 수 없어 다시 쓰지 않음: {error}", file=sys.stderr)
         return 1
     # 패키지는 날짜로 이분 탐색하므로, 비었거나 순서가 어긋난 일정은 쓰기 전에 막는다.

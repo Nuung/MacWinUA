@@ -180,6 +180,30 @@ def test_main_refuses_malformed_dash_payload(
     assert HANGUL.search(error) and "Dash" in error, f"읽지 못한 까닭을 stderr에 한국어로 알리지 않음: {error!r}"
 
 
+def test_main_refuses_deeply_nested_dash_payload(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Dash 자료가 깊게 겹친 JSON이면 traceback 없이 1로 끝나고 출력 모듈을 건드리지 않는다.
+
+    `[`를 10만 번 겹친 100 KB 남짓의 자료다. 1 MiB 상한 안이라 크기가 아니라 겹친 깊이 때문에 읽지 못한다.
+    JSON 해석기는 이런 자료에서 `RecursionError`를 낸다. 읽지 못한 까닭은 stderr에 한국어로 알린다.
+    """
+    source = tmp_path / "schedule.json"
+    source.write_text("[" * 100_000, encoding="utf-8")
+    output = tmp_path / "_release_schedule.py"
+    output.write_text("# 앞서 만든 내용\n", encoding="utf-8")
+    monkeypatch.setattr(update_release_data, "OUTPUT", output)
+    monkeypatch.setattr(sys, "argv", ["update_release_data.py", "--from-file", str(source)])
+
+    exit_code = update_release_data.main()
+
+    assert exit_code == 1, f"깊게 겹친 Dash 자료인데 종료 코드가 1이 아님: {exit_code}"
+    kept = output.read_text(encoding="utf-8")
+    assert kept == "# 앞서 만든 내용\n", f"깊게 겹친 Dash 자료로 출력 모듈을 다시 씀:\n{kept}"
+    error = capsys.readouterr().err
+    assert HANGUL.search(error) and "Dash" in error, f"읽지 못한 까닭을 stderr에 한국어로 알리지 않음: {error!r}"
+
+
 def test_main_fails_when_from_file_is_missing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
