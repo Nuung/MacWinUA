@@ -114,7 +114,7 @@ class ReleaseSchedule:
 
     _entries: tuple[tuple[int, datetime.date], ...]
 
-    def estimate_major(self, today: datetime.date) -> int:
+    def current_major(self, today: datetime.date) -> int:
         """오늘 사용자 다수가 쓰는 메이저를 어림한다. stable이 되고 엿새가 지난 메이저 가운데 가장 늦은 것이다.
 
         일정표의 첫 메이저도 아직 다수가 아닌 날짜에는 그 바로 앞 메이저를 돌려주고,
