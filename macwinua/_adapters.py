@@ -18,7 +18,7 @@ import threading
 import urllib.parse
 import urllib.request
 import weakref
-from typing import Any, Self
+from typing import IO, Any, Self
 
 from macwinua import _chrome
 
@@ -88,7 +88,7 @@ def default_cache_dir(platform: str) -> pathlib.Path | None:
     """캐시 디렉터리를 받지 않았을 때 쓸, 운영체제의 관례에 맞는 사용자 캐시 디렉터리를 돌려준다.
 
     `platform`은 `sys.platform` 값이다. macOS는 `~/Library/Caches/macwinua`다.
-    Windows는 `LOCALAPPDATA` 아래 `macwinua/Cache`이고, 그 변수가 없으면 `~/AppData/Local`을 대신 쓴다.
+    Windows는 `LOCALAPPDATA` 아래 `macwinua/Cache`이고, 그 변수가 없거나 절대 경로가 아니면 `~/AppData/Local`을 대신 쓴다.
     그 밖은 `XDG_CACHE_HOME` 아래 `macwinua`이고, 그 변수가 없거나 절대 경로가 아니면 `~/.cache`를 대신 쓴다.
     홈 디렉터리를 알아낼 수 없으면 예외 없이 `None`을 돌려준다. 그때는 파일 캐시를 쓰지 않는다.
     """
@@ -96,12 +96,28 @@ def default_cache_dir(platform: str) -> pathlib.Path | None:
         if platform == "darwin":
             return pathlib.Path.home() / "Library" / "Caches" / "macwinua"
         if platform == "win32":
-            local = os.environ.get("LOCALAPPDATA")
-            return (pathlib.Path(local) if local else pathlib.Path.home() / "AppData" / "Local") / "macwinua" / "Cache"
+            local = pathlib.Path(os.environ.get("LOCALAPPDATA", ""))
+            return (local if local.is_absolute() else pathlib.Path.home() / "AppData" / "Local") / "macwinua" / "Cache"
         # https://specifications.freedesktop.org/basedir-spec/latest/
         xdg = pathlib.Path(os.environ.get("XDG_CACHE_HOME", ""))
         return (xdg if xdg.is_absolute() else pathlib.Path.home() / ".cache") / "macwinua"
     except RuntimeError:
+        return None
+
+
+class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
+    """API 응답이 리다이렉트여도 따라가지 않는다. 그 응답은 HTTP 오류로 올라와 조회 실패가 된다."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        """옮겨 갈 요청을 만들지 않는다."""
         return None
 
 
@@ -111,8 +127,8 @@ def _fetch_page(page_token: str) -> dict[str, Any]:
     if page_token:
         url += "&pageToken=" + urllib.parse.quote(page_token, safe="")
     request = urllib.request.Request(url, headers={"User-Agent": f"macwinua/{package_version()} (+{_REPOSITORY_URL})"})
-    # 부를 때마다 새로 만들어, 그때의 프록시 환경 변수를 읽는다.
-    opener = urllib.request.build_opener()
+    # 부를 때마다 새로 만들어, 그때의 프록시 환경 변수를 읽는다. 리다이렉트는 따라가지 않는다.
+    opener = urllib.request.build_opener(_RefuseRedirect)
     with opener.open(request, timeout=_SOCKET_TIMEOUT_SECONDS) as response:
         # 상한보다 한 바이트 더 읽어 보아, 그만큼 읽히면 본문이 상한을 넘은 것이다.
         body = response.read(_MAX_RESPONSE_BYTES + 1)
@@ -157,13 +173,18 @@ class _FetchedMajor:
 
     @classmethod
     def from_cache(cls, content: object) -> Self | None:
-        """캐시 파일에서 꺼낸 JSON 값을 읽는다. 형식 번호가 다르거나 메이저나 시각의 모양이 틀리면 `None`이다."""
+        """캐시 파일에서 꺼낸 JSON 값을 읽는다. 형식 번호가 다르거나 메이저나 시각의 모양이 틀리면 `None`이다.
+
+        메이저가 1부터 9999까지의 범위 밖이어도 `None`이다.
+        """
         if not isinstance(content, dict) or content.get("schema") != _CACHE_SCHEMA:
             return None
         major = content.get("major")
         fetched_at = content.get("fetched_at")
-        # 불 값은 정수의 하위 타입이라 따로 거른다.
-        if isinstance(major, bool) or not isinstance(major, int) or not isinstance(fetched_at, str):
+        # 불 값은 정수의 하위 타입이라 따로 거른다. 메이저는 API에서 받을 때와 같은 범위만 받는다.
+        if isinstance(major, bool) or not isinstance(major, int) or major not in _chrome.PLAUSIBLE_MAJORS:
+            return None
+        if not isinstance(fetched_at, str):
             return None
         try:
             moment = datetime.datetime.fromisoformat(fetched_at)

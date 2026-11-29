@@ -281,6 +281,7 @@ def test_dominant_major_edge_cases(entries: list[dict[str, Any]], expected: int 
         pytest.param({"fraction": 1, "fractionGroup": "1", "pinnable": False}, id="version-missing"),
         pytest.param({"version": 158, "fractionGroup": "1", "pinnable": False}, id="version-not-a-string"),
         pytest.param(entry("stable.0.1.1"), id="version-without-major"),
+        pytest.param(entry("10000.0.1.1"), id="major-over-9999"),
         # 전각 숫자도 `isdigit()`은 숫자로 읽고 `int()`도 받는다. 메이저는 ASCII 숫자만 받는다.
         pytest.param(entry("\uff11\uff15\uff18.0.1.2"), id="version-with-fullwidth-digits"),
         pytest.param(entry("158.0.1.1", fraction="0.5"), id="fraction-is-a-string"),
@@ -304,6 +305,14 @@ def test_rejects_malformed_release_entries(malformed: Any) -> None:
 
     assert not isinstance(caught.value, _chrome.UAError), f"요청 인자 오류로 알림: {caught.value!r}"
     assert HANGUL.search(str(caught.value)), f"오류 메시지에 한글이 없음: {caught.value}"
+
+
+@pytest.mark.parametrize("major", [1, 9999])
+def test_reads_release_major_at_range_edges(major: int) -> None:
+    """메이저는 1부터 9999까지 받는다. 범위의 양 끝도 그대로 읽는다."""
+    release = _chrome.ServingRelease.from_api(entry(f"{major}.0.1.1"))
+
+    assert release.major == major, f"범위 끝의 메이저 {major}를 그대로 읽지 않음: {release.major}"
 
 
 class FixedLive:

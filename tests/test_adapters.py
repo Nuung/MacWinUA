@@ -250,6 +250,8 @@ def test_offline_env_accepts_only_truthy_words(value: str | None, offline: bool,
         pytest.param("darwin", {}, "home/Library/Caches/macwinua", id="darwin"),
         pytest.param("win32", {"LOCALAPPDATA": "{root}/local"}, "local/macwinua/Cache", id="win32-with-localappdata"),
         pytest.param("win32", {}, "home/AppData/Local/macwinua/Cache", id="win32-without-localappdata"),
+        # XDG 처리와 같게, 절대 경로가 아닌 값은 없는 것으로 본다.
+        pytest.param("win32", {"LOCALAPPDATA": "local"}, "home/AppData/Local/macwinua/Cache", id="win32-localappdata-relative"),
         pytest.param("linux", {"XDG_CACHE_HOME": "{root}/xdg"}, "xdg/macwinua", id="linux-xdg-absolute"),
         # XDG 규격은 절대 경로가 아닌 값을 무시하라고 한다.
         pytest.param("linux", {"XDG_CACHE_HOME": "xdg"}, "home/.cache/macwinua", id="linux-xdg-relative"),

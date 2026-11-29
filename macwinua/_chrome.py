@@ -145,6 +145,10 @@ class ReleaseSchedule:
         return fresh and abs(major - self.current_major(today)) > MAX_TRUSTED_GAP
 
 
+# 받아들이는 메이저의 범위다. 밖의 값은 API나 캐시에서 왔어도 버린다. 수천 자리 메이저로 터무니없이 긴 UA가 나오는 것을 막는다.
+PLAUSIBLE_MAJORS = range(1, 10_000)
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class ServingRelease:
     """Version History API가 알려 주는, 지금 배포 중인 release 하나."""
@@ -158,7 +162,8 @@ class ServingRelease:
     def from_api(cls, entry: object) -> Self:
         """API 응답의 `releases` 항목 하나를 읽는다.
 
-        메이저는 버전 문자열의 첫 마디다. 비율이 없으면 모두가 받는다는 뜻이라 1이고, 그룹 번호는 문자열로도 정수로도 온다.
+        메이저는 버전 문자열의 첫 마디이고 1부터 9999까지만 받는다.
+        비율이 없으면 모두가 받는다는 뜻이라 1이고, 그룹 번호는 문자열로도 정수로도 온다.
         항목의 모양이 기대와 다르면 어림해 읽지 않고 까닭을 알리는 `ValueError`를 낸다.
         """
         if not isinstance(entry, Mapping):
@@ -167,6 +172,8 @@ class ServingRelease:
         head = version.partition(".")[0] if isinstance(version, str) else ""
         if not (head.isascii() and head.isdigit()):
             raise ValueError(f"release의 version이 메이저 번호로 시작하는 문자열이 아니다: {version!r}")
+        if int(head) not in PLAUSIBLE_MAJORS:
+            raise ValueError(f"release의 메이저가 1부터 {PLAUSIBLE_MAJORS[-1]}까지의 범위 밖이다: {version!r}")
         fraction = entry.get("fraction", 1)
         # 불 값은 정수의 하위 타입이라 따로 거른다. NaN은 어느 비교도 참이 아니라서 범위 검사에 걸린다.
         if isinstance(fraction, bool) or not isinstance(fraction, int | float) or not 0 <= fraction <= 1:

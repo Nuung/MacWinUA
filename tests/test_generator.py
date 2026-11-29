@@ -526,6 +526,9 @@ def test_r013_generator_queries_win64_stable_serving_releases(
         ),
         pytest.param(CannedResponse(TOO_LARGE_BODY), id="too-large"),
         pytest.param(CannedResponse(DEEPLY_NESTED_BODY), id="deeply-nested"),
+        # 메이저가 4001자리면 UA가 4천 글자를 넘는다. 메이저는 1부터 9999까지만 받는다.
+        pytest.param(CannedResponse(serving_body(10**4000)), id="major-with-4001-digits"),
+        pytest.param(CannedResponse(serving_body(0)), id="major-zero"),
     ],
 )
 def test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api(
@@ -551,6 +554,26 @@ def test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api(
     assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
     not_korean = [record.getMessage() for record in caplog.records if not HANGUL.search(record.getMessage())]
     assert not not_korean, f"한글이 없는 로그 메시지가 있음: {not_korean}"
+
+
+@pytest.mark.usefixtures("online")
+@pytest.mark.parametrize("status", [301, 302, 307])
+def test_generator_does_not_follow_api_redirect(
+    status: int, fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """API 응답이 리다이렉트면 따라가지 않고 조회 실패로 보아 일정 추정을 쓴다. 옮겨 가라는 곳에는 요청을 보내지 않는다."""
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    fake_api.responses = [CannedResponse(b"", status=status, location=f"{fake_api.base_url}/moved")]
+    caplog.set_level(logging.DEBUG, logger="macwinua")
+
+    user_agent = _generator.HeaderGenerator().user_agent("mac")
+
+    targets = [request.target for request in fake_api.requests]
+    assert not [target for target in targets if target.startswith("/moved")], f"리다이렉트를 따라감: {targets}"
+    assert len(targets) == 1, f"API에 한 번 묻지 않음: {targets}"
+    assert user_agent == MAC_USER_AGENT_157, f"리다이렉트를 실패로 보지 않아 일정 추정 157이 아님: {user_agent}"
+    loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
+    assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
 
 
 @pytest.mark.usefixtures("online")
@@ -757,6 +780,9 @@ def test_r015_generator_default_cache_dir_per_platform(
         pytest.param(cache_body(156, "2026-11-20T11:00:00"), id="fetched-at-without-timezone"),
         # R-025: 받은 시각이 고정한 「지금」보다 1초 뒤다.
         pytest.param(cache_body(156, "2026-11-20T12:00:01+00:00"), id="fetched-at-in-future"),
+        # 메이저는 1부터 9999까지만 받는다.
+        pytest.param(cache_body(0, "2026-11-20T11:00:00+00:00"), id="major-zero"),
+        pytest.param(cache_body(10000, "2026-11-20T11:00:00+00:00"), id="major-over-9999"),
     ],
 )
 def test_r024_r025_r026_generator_ignores_bad_cache_file(
