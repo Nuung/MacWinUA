@@ -980,6 +980,32 @@ def test_r010_generator_keeps_previous_cache_file_when_replace_fails(
 
 
 @pytest.mark.usefixtures("online")
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("bad\0dir", id="nul"),
+        pytest.param("bad\ud800dir", id="lone-surrogate"),
+    ],
+)
+def test_r061_generator_keeps_api_major_when_cache_path_is_unusable(
+    name: str, fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """R-061: 캐시 디렉터리 경로에 NUL이나 외톨이 대리 글자가 있어 캐시를 쓰지 못해도 API에서 받은 메이저를 쓴다.
+
+    조회 실패 억제도 걸지 않는다. 유효 기간을 0으로 두어, 억제가 걸리면 둘째 호출은 API에 묻지 않고 일정 추정 157을 낸다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    generator = _generator.HeaderGenerator(cache_dir=tmp_path / name, cache_ttl=datetime.timedelta(0))
+
+    user_agents = [generator.user_agent("mac") for _ in range(2)]
+
+    assert user_agents == [MAC_USER_AGENT_158] * 2, f"캐시 경로를 쓸 수 없을 때 API의 다수 메이저 158을 버림: {user_agents}"
+    assert len(fake_api.requests) == 2, (
+        f"캐시를 쓰지 못한 조회 뒤 조회 실패 억제가 걸려 다시 묻지 않음: 요청 {len(fake_api.requests)}번"
+    )
+
+
+@pytest.mark.usefixtures("online")
 def test_generator_refetches_after_cache_ttl_expires(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:

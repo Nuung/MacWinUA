@@ -238,6 +238,24 @@ def test_cache_write_failure_does_not_raise(
 
 
 @pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("bad\0dir", id="nul"),
+        pytest.param("bad\ud800dir", id="lone-surrogate"),
+    ],
+)
+def test_r061_write_cache_does_not_raise_for_unusable_path(name: str, tmp_path: pathlib.Path) -> None:
+    """R-061: 캐시 경로에 NUL이나 외톨이 대리 글자가 있어도 캐시 쓰기는 예외 없이 끝난다.
+
+    이런 경로로 디렉터리를 만들면 `OSError`가 아니라 `ValueError`(`UnicodeEncodeError` 포함)가 난다.
+    """
+    try:
+        _adapters._write_cache(tmp_path / name / "chrome-stable-major.json", _adapters._FetchedMajor(158, NOW))
+    except ValueError as error:
+        pytest.fail(f"캐시 경로를 쓸 수 없을 때 캐시 쓰기가 예외를 냄: {error!r}")
+
+
+@pytest.mark.parametrize(
     ("value", "offline"),
     [
         pytest.param("1", True, id="1"),

@@ -213,6 +213,7 @@ def _read_cache(path: pathlib.Path) -> _FetchedMajor | None:
     """캐시 파일을 한 번 읽어 돌려준다. 파일이 없거나, 읽을 수 없거나, 형식이 틀리면 예외 없이 `None`이다.
 
     일반 파일만 읽는다. 링크, 디렉터리, FIFO가 그 자리에 있거나 파일이 4 KiB를 넘어도 `None`이다.
+    경로에 NUL이나 외톨이 대리 글자가 있어 열지 못해도 `None`이다.
     """
     try:
         descriptor = os.open(path, _CACHE_OPEN_FLAGS)
@@ -234,7 +235,7 @@ def _write_cache(path: pathlib.Path, fetched: _FetchedMajor) -> None:
 
     디렉터리가 없으면 위 디렉터리까지 만들고, 캐시 디렉터리 자체는 사용자만 들어갈 수 있게(0700) 만든다.
     이름 바꾸기는 한 번에 일어나므로, 함께 읽는 다른 프로세스가 반쯤 쓰인 파일을 보지 않는다.
-    쓰지 못하면 있던 파일을 그대로 두고, 예외 없이 까닭을 DEBUG 로그로 남긴다.
+    쓰지 못하면 있던 파일을 그대로 두고, 예외 없이 까닭을 DEBUG 로그로 남긴다. 경로에 NUL이나 외톨이 대리 글자가 있어도 같다.
     """
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -246,7 +247,9 @@ def _write_cache(path: pathlib.Path, fetched: _FetchedMajor) -> None:
         finally:
             # 이름을 바꿨으면 임시 파일은 이미 없다. 바꾸지 못했으면 여기서 치운다.
             pathlib.Path(temporary).unlink(missing_ok=True)
-    except OSError as error:
+    # 경로에 NUL이나 외톨이 대리 글자가 있으면 운영체제에 넘기기 전에 `OSError`가 아니라 `ValueError`가 난다.
+    # 외톨이 대리 글자는 그 하위 타입인 `UnicodeEncodeError`다.
+    except (OSError, ValueError) as error:
         _LOGGER.debug("캐시 파일을 쓰지 못했다: %r", error)
 
 
