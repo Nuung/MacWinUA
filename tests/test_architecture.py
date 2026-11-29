@@ -120,6 +120,7 @@ def test_r021_comments_and_docstrings_are_korean() -> None:
         pytest.param(checked_files, docstrings, id="docstrings"),
         pytest.param(lambda: [ROOT / "README.md"], markdown_prose, id="README.md"),
         pytest.param(lambda: [ROOT / "CHANGELOG.md"], markdown_prose, id="CHANGELOG.md"),
+        pytest.param(lambda: [ROOT / "SECURITY.md"], markdown_prose, id="SECURITY.md"),
     ],
 )
 def test_prose_has_no_forbidden_punctuation(

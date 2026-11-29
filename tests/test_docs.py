@@ -22,6 +22,8 @@ CODE_SPAN = re.compile(r"`([^`]+)`")
 PLACEHOLDER = re.compile(r"<[^<>\s]+>")
 # Chrome 메이저를 숫자로 박아 쓴 꼴이다. UA 안의 버전, `version` 인자, `sec-ch-ua`의 브랜드 버전, 위치 인자로 준 버전.
 FIXED_MAJOR = re.compile(r'Chrome/\d+|version\s*=\s*"?\d+|;v=\\?"\d+|(?:user_agent|get_headers)\(\s*"(?:mac|win)"\s*,\s*"?\d+')
+# README와 SECURITY.md가 같은 꼴로 적는 0.5 계열의 지위다. 3.10 사용자가 받는 버전과, 그 계열에 수정이 더 나오지 않는다는 것.
+ZERO_FIVE_STATUS = (r"Python 3\.10에서는 pip가 0\.5\.250826을 고른다", r"0\.5 계열은 보안 수정을 포함해 더 내지 않는다")
 # 0.5.250826 소스(`macwinua/__init__.py`, `ua.py`, `core.py`, `constants.py`, `exceptions.py`)에서 손으로 뽑은,
 # 1.0에서 없어지거나 바뀐 이름이다. 끝의 둘은 옛 캐시 디렉터리와 3.10을 함께 지원하는 프로젝트가 걸 고정이다.
 REMOVED_0_5_NAMES = (
@@ -306,6 +308,21 @@ def test_readme_migration_table_1_0_column_runs_offline() -> None:
         pytest.param("README.md", (r"다음 메이저.{0,60}받지 않는다",), (), id="next-major-not-requestable"),
         pytest.param("README.md", (r"로거 이름 `macwinua`로 DEBUG 로그만",), (), id="logging-debug-only"),
         pytest.param("README.md", (r"오류 메시지는 한국어.{0,60}문구가 아니라 예외 타입",), (), id="compare-errors-by-type"),
+        # R-018: 0.5의 SECURITY.md는 GitHub 템플릿 그대로였고 버전 표가 실제와 달랐다.
+        pytest.param(
+            "SECURITY.md",
+            (
+                r"\| `1\.0\.x` \| 지원한다 \|",
+                r"\| `< 1\.0` \| 지원하지 않는다\. 수정이 나오지 않는다\. \|",
+                r"저장소의 Security 탭에서 「Report a vulnerability」",
+            ),
+            ("Use this section", "5.1.x"),
+            id="security-supported-versions-and-reporting-path",
+        ),
+        *(
+            pytest.param(document, ZERO_FIVE_STATUS, (), id=f"readme-and-security-agree-on-0-5-status-{document}")
+            for document in ("README.md", "SECURITY.md")
+        ),
     ],
 )
 def test_docs_state_required_facts(document: str, required: tuple[str, ...], forbidden: tuple[str, ...]) -> None:

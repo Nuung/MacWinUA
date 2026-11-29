@@ -1,21 +1,24 @@
-# Security Policy
+# 보안 정책
 
-## Supported Versions
+## 지원하는 버전
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+보안 수정은 1.0 계열에만 낸다.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+| 버전 | 보안 수정 |
+|---|---|
+| `1.0.x` | 지원한다 |
+| `< 1.0` | 지원하지 않는다. 수정이 나오지 않는다. |
 
-## Reporting a Vulnerability
+Python 3.10에서는 pip가 0.5.250826을 고른다. 0.5 계열은 보안 수정을 포함해 더 내지 않는다. 보안 수정을 받으려면 Python 3.11 이상으로 올리고 1.0으로 옮긴다(README의 「0.5에서 1.0으로 옮기기」).
 
-Use this section to tell people how to report a vulnerability.
+## 취약점 알리기
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+취약점은 공개 이슈나 PR에 적지 않는다. 저장소의 Security 탭에서 「Report a vulnerability」를 눌러 비공개로 알린다(<https://github.com/Nuung/MacWinUA/security/advisories/new>). 보낸 내용은 저장소 관리자만 본다.
+
+알릴 때 넣어 주면 좋은 것:
+
+- 영향을 받는 버전과 Python 버전
+- 재현하는 방법(가능하면 짧은 코드)
+- 예상하는 영향
+
+받은 보고는 그 보고의 비공개 대화에서 이어 이야기한다. 고치기로 하면 수정 버전을 낸 뒤 보안 권고를 공개하고 변경 기록(`CHANGELOG.md`)에 적는다.
