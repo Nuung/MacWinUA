@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import pathlib
+import sys
 import tempfile
 import threading
 import urllib.parse
@@ -56,6 +57,27 @@ def _now() -> datetime.datetime:
 def package_version() -> str:
     """설치된 이 패키지의 버전을 돌려준다. 버전은 `pyproject.toml` 한 곳에만 적고 여기서는 설치 정보에서 읽는다."""
     return importlib.metadata.version("macwinua")
+
+
+def default_cache_dir(platform: str) -> pathlib.Path | None:
+    """캐시 디렉터리를 받지 않았을 때 쓸, 운영체제의 관례에 맞는 사용자 캐시 디렉터리를 돌려준다.
+
+    `platform`은 `sys.platform` 값이다. macOS는 `~/Library/Caches/macwinua`다.
+    Windows는 `LOCALAPPDATA` 아래 `macwinua/Cache`이고, 그 변수가 없으면 `~/AppData/Local`을 대신 쓴다.
+    그 밖은 `XDG_CACHE_HOME` 아래 `macwinua`이고, 그 변수가 없거나 절대 경로가 아니면 `~/.cache`를 대신 쓴다.
+    홈 디렉터리를 알아낼 수 없으면 예외 없이 `None`을 돌려준다. 그때는 파일 캐시를 쓰지 않는다.
+    """
+    try:
+        if platform == "darwin":
+            return pathlib.Path.home() / "Library" / "Caches" / "macwinua"
+        if platform == "win32":
+            local = os.environ.get("LOCALAPPDATA")
+            return (pathlib.Path(local) if local else pathlib.Path.home() / "AppData" / "Local") / "macwinua" / "Cache"
+        # https://specifications.freedesktop.org/basedir-spec/latest/
+        xdg = pathlib.Path(os.environ.get("XDG_CACHE_HOME", ""))
+        return (xdg if xdg.is_absolute() else pathlib.Path.home() / ".cache") / "macwinua"
+    except RuntimeError:
+        return None
 
 
 def _fetch_page(page_token: str) -> dict[str, Any]:
@@ -177,11 +199,12 @@ class LiveMajorSource:
     """
 
     def __init__(self, cache_dir: pathlib.Path | None, cache_ttl: datetime.timedelta) -> None:
-        """`cache_dir`는 캐시 파일을 둘 디렉터리다. `None`이면 파일 캐시를 쓰지 않는다. 만들 때는 파일을 건드리지 않는다.
+        """`cache_dir`는 캐시 파일을 둘 디렉터리다. `None`이면 운영체제의 기본 캐시 디렉터리를 쓴다.
 
+        기본 디렉터리는 만들 때 정하지 않고 조회할 때마다 찾는다. 만들 때는 환경 변수도 파일도 건드리지 않는다.
         `cache_ttl`은 얻은 메이저를 다시 묻지 않고 쓰는 기간이다. 0이면 부를 때마다 API에 묻는다.
         """
-        self._cache_file = None if cache_dir is None else cache_dir / _CACHE_FILE_NAME
+        self._cache_dir = cache_dir
         self._cache_ttl = cache_ttl
         # 아래 상태는 호출하는 스레드와 조회 스레드가 함께 쓰므로 락을 쥐고 읽고 쓴다. 락을 쥔 채로 기다리지는 않는다.
         self._lock = threading.Lock()
@@ -249,8 +272,10 @@ class LiveMajorSource:
         API에서 얻은 메이저는 파일 캐시에 적는다. API에 닿지 못하거나 응답을 읽을 수 없으면 까닭을 DEBUG 로그로 남기고
         `None`을 돌려준다. 응답은 읽었지만 다수 메이저를 정할 수 없을 때도 같다. 정한 메이저도 DEBUG 로그로 남긴다.
         """
-        if self._cache_file is not None:
-            cached = _read_cache(self._cache_file)
+        cache_dir = default_cache_dir(sys.platform) if self._cache_dir is None else self._cache_dir
+        cache_file = None if cache_dir is None else cache_dir / _CACHE_FILE_NAME
+        if cache_file is not None:
+            cached = _read_cache(cache_file)
             if cached is not None and cached.is_fresh(now, self._cache_ttl):
                 return cached
         try:
@@ -264,8 +289,8 @@ class LiveMajorSource:
             return None
         _LOGGER.debug("Version History API의 배포 비율로 정한 메이저는 %d이다", major)
         fetched = _FetchedMajor(major, now)
-        if self._cache_file is not None:
-            _write_cache(self._cache_file, fetched)
+        if cache_file is not None:
+            _write_cache(cache_file, fetched)
         return fetched
 
     def reset_after_fork(self) -> None:

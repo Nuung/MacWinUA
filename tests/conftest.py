@@ -2,6 +2,7 @@
 
 import gc
 import ipaddress
+import pathlib
 import socket
 from collections.abc import Iterator
 from typing import Any
@@ -66,15 +67,30 @@ def unhurried(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def online(monkeypatch: pytest.MonkeyPatch, unhurried: None) -> None:
+def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
+    """사용자 홈과 캐시 위치를 가리키는 환경 변수를 시험마다 새로 만든 임시 디렉터리로 돌리고 그 디렉터리를 돌려준다.
+
+    캐시 디렉터리를 주지 않은 생성기는 운영체제의 기본 캐시 디렉터리를 쓴다. 시험이 사용자의 실제 캐시에 닿지 않게 한다.
+    """
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("LOCALAPPDATA", str(home / "AppData" / "Local"))
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    return home
+
+
+@pytest.fixture
+def online(monkeypatch: pytest.MonkeyPatch, unhurried: None, isolated_home: pathlib.Path) -> None:
     """보호막이 켜 둔 오프라인 환경 변수를 지운다. 온라인 경로를 타야 하는 시험이 청한다."""
     monkeypatch.delenv("MACWINUA_OFFLINE")
 
 
 @pytest.fixture
-def fake_api(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeVersionHistoryApi]:
+def fake_api(monkeypatch: pytest.MonkeyPatch, isolated_home: pathlib.Path) -> Iterator[FakeVersionHistoryApi]:
     """루프백에 가짜 Version History API를 띄우고 라이브러리가 그쪽으로 묻게 한다.
 
+    조회가 성공하면 캐시 파일이 쓰이므로, 기본 캐시 디렉터리가 임시 디렉터리 아래에 잡히게 홈도 함께 돌린다.
     끝나면 막혀 있는 처리기를 풀고 서버를 닫은 뒤, 라이브러리가 뒤에서 돌리던 조회 스레드가 끝나기를 기다린다.
     그다음 닫지 않은 소켓이 있으면 경고가 나게 쓰레기 수집을 돌린다. 다음 시험으로 넘어가는 조회 스레드는 없다.
     """

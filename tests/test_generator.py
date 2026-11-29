@@ -675,6 +675,40 @@ def test_r015_generator_reuses_cache_across_instances(
 
 
 @pytest.mark.usefixtures("online")
+def test_r015_generator_default_cache_dir_per_platform(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """R-015: 캐시 디렉터리를 주지 않으면 운영체제의 관례에 맞는 사용자 캐시 디렉터리를 쓴다.
+
+    지금 돌고 있는 운영체제의 경우만 본다. 홈과 캐시 위치를 가리키는 환경 변수를 임시 디렉터리로 돌려 두고,
+    캐시 파일이 그 아래 관례에 맞는 자리에 생기는지, 다음 인스턴스가 그 캐시를 쓰는지 본다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("LOCALAPPDATA", str(home / "AppData" / "Local"))
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    conventional = {
+        "darwin": home / "Library" / "Caches" / "macwinua",
+        "win32": home / "AppData" / "Local" / "macwinua" / "Cache",
+    }.get(sys.platform, home / ".cache" / "macwinua")
+
+    first = _generator.HeaderGenerator().user_agent("mac")
+    written = sorted(path for path in home.rglob("*") if path.is_file())
+    second = _generator.HeaderGenerator().user_agent("mac")
+
+    assert first == MAC_USER_AGENT_158, f"첫 인스턴스가 API의 다수 메이저 158을 쓰지 않음: {first}"
+    assert written == [conventional / CACHE_FILE_NAME], (
+        f"{sys.platform}의 관례에 맞는 자리에 캐시 파일 하나를 쓰지 않음: {written}"
+    )
+    assert second == MAC_USER_AGENT_158, f"둘째 인스턴스가 캐시의 158을 쓰지 않음: {second}"
+    assert len(fake_api.requests) == 1, (
+        f"둘째 인스턴스가 기본 위치의 캐시를 두고 API에 다시 물음: 요청 {len(fake_api.requests)}번"
+    )
+
+
+@pytest.mark.usefixtures("online")
 @pytest.mark.parametrize(
     "content",
     [

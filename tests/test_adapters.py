@@ -123,6 +123,64 @@ def test_cache_write_failure_does_not_raise(
     assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
 
 
+@pytest.mark.parametrize(
+    ("platform", "environment", "expected"),
+    [
+        # 변수 값의 `{root}`는 시험의 임시 디렉터리로 바뀐다. 기대값은 그 디렉터리에서 본 경로이고, 홈은 그 아래 `home`이다.
+        pytest.param("darwin", {}, "home/Library/Caches/macwinua", id="darwin"),
+        pytest.param("win32", {"LOCALAPPDATA": "{root}/local"}, "local/macwinua/Cache", id="win32-with-localappdata"),
+        pytest.param("win32", {}, "home/AppData/Local/macwinua/Cache", id="win32-without-localappdata"),
+        pytest.param("linux", {"XDG_CACHE_HOME": "{root}/xdg"}, "xdg/macwinua", id="linux-xdg-absolute"),
+        # XDG 규격은 절대 경로가 아닌 값을 무시하라고 한다.
+        pytest.param("linux", {"XDG_CACHE_HOME": "xdg"}, "home/.cache/macwinua", id="linux-xdg-relative"),
+        pytest.param("linux", {}, "home/.cache/macwinua", id="linux-without-xdg"),
+    ],
+)
+def test_default_cache_dir_follows_os_convention(
+    platform: str, environment: dict[str, str], expected: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """기본 캐시 디렉터리는 운영체제마다 사용자 캐시를 두는 관례를 따른다. 경로만 셈하고 디렉터리를 만들지는 않는다."""
+    monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    for name in ("LOCALAPPDATA", "XDG_CACHE_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value.format(root=tmp_path))
+
+    cache_dir = _adapters.default_cache_dir(platform)
+
+    assert cache_dir == tmp_path.joinpath(*expected.split("/")), f"{platform}의 기본 캐시 디렉터리가 관례와 다름: {cache_dir}"
+    assert not list(tmp_path.iterdir()), f"경로를 셈하면서 파일이나 디렉터리를 만듦: {list(tmp_path.iterdir())}"
+
+
+@pytest.mark.parametrize("platform", ["darwin", "win32", "linux"])
+def test_default_cache_dir_is_unknown_without_home(platform: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """홈 디렉터리를 알아낼 수 없으면 예외를 내지 않고 기본 캐시 디렉터리가 없다고 답한다."""
+
+    def unknown_home(cls: type[pathlib.Path]) -> pathlib.Path:
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(pathlib.Path, "home", classmethod(unknown_home))
+    for name in ("LOCALAPPDATA", "XDG_CACHE_HOME"):
+        monkeypatch.delenv(name, raising=False)
+
+    cache_dir = _adapters.default_cache_dir(platform)
+
+    assert cache_dir is None, f"홈을 모르는데 기본 캐시 디렉터리를 돌려줌: {cache_dir}"
+
+
+@pytest.mark.usefixtures("unhurried")
+def test_source_skips_file_cache_when_default_cache_dir_is_unknown(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """기본 캐시 디렉터리를 알 수 없으면 파일 캐시 없이 돈다. 예외 없이 API에서 받은 메이저를 돌려준다."""
+    monkeypatch.setattr(_adapters, "default_cache_dir", lambda platform: None)
+    source = _adapters.LiveMajorSource(None, ONE_DAY)
+
+    major = source.current_major(ANY_DAY)
+
+    assert major == 158, f"파일 캐시를 쓸 수 없을 때 API의 다수 메이저 158을 돌려주지 않음: {major}"
+
+
 @pytest.mark.usefixtures("unhurried")
 def test_after_fork_hook_resets_fetch_state(fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch) -> None:
     """fork 뒤 자식에서 도는 재설정 함수는 살아 있는 출처의 락을 풀린 새 락으로 바꾸고 진행 중이던 조회 표시를 지운다.
