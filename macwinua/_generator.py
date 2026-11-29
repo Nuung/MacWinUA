@@ -60,7 +60,10 @@ class HeaderGenerator:
     def user_agent(self, platform: _chrome.Platform | None = None, version: int | None = None) -> str:
         """Chrome 메이저에 맞는 User-Agent 값을 돌려준다.
 
-        `platform`을 주지 않으면 mac과 win 가운데 하나를 고르고, `version`을 주지 않으면 오늘의 메이저를 쓴다.
+        `platform`을 주지 않으면 mac과 win 가운데 하나를 고른다.
+        `version`을 주지 않으면 오늘의 메이저를 쓴다. 현재 메이저와 그 아래 둘만 받는다.
+        `platform`이 `"mac"`이나 `"win"`이 아니거나, `version`이 정수가 아니거나 받는 범위 밖이면 `UAError`를 낸다.
+        불 값은 정수로 보지 않는다. 플랫폼과 버전의 타입은 오늘의 메이저를 API에 묻기 전에, 범위는 구한 뒤에 본다.
         """
         return _chrome.user_agent(self._requested_platform(platform), self._requested_major(version))
 
