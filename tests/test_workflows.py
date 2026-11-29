@@ -357,6 +357,29 @@ def test_tag_push_build_compares_tag_with_project_version() -> None:
     assert "GITHUB_REF_NAME" in steps[0], "태그 확인 단계가 태그 이름을 보지 않음"
 
 
+def test_publish_build_checks_distributions_before_passing_them_on() -> None:
+    """배포 build 작업은 배포물을 만든 뒤 파일 목록을 검사하고 배포물마다 설치본 스모크를 돌린 다음에야 작업 출력을 쓴다.
+
+    배포 작업은 작업 출력으로 받은 배포물을 그대로 올리므로, 두 검사가 출력 단계보다 뒤에 있으면 검사하지 않은 파일이 올라간다.
+    """
+    steps = step_blocks(job_blocks(workflow_text("publish.yaml")).get("build", ""))
+    markers = {
+        "빌드": "uv build --no-sources",
+        "파일 목록 검사": "uv run python tools/check_dist.py dist",
+        # wheel과 sdist를 하나씩 새 환경에 설치해 돌린다.
+        "설치본 스모크": (
+            "for file in dist/*.whl dist/*.tar.gz; do\n"
+            '            uv run --isolated --no-project --with "${file}" python -I tools/smoke_installed.py\n'
+        ),
+        "작업 출력": '>> "${GITHUB_OUTPUT}"',
+    }
+    positions = {name: [index for index, step in enumerate(steps) if marker in step] for name, marker in markers.items()}
+
+    assert all(len(found) == 1 for found in positions.values()), f"build 작업에서 단계마다 하나씩 찾지 못함: {positions}"
+    order = sorted(markers, key=lambda name: positions[name][0])
+    assert order == list(markers), f"build 작업의 단계 순서가 빌드, 파일 목록 검사, 설치본 스모크, 작업 출력이 아님: {order}"
+
+
 def test_publish_jobs_verify_checksums_before_uploading() -> None:
     """배포 작업은 올리기 전에 되살린 배포물의 SHA-256을 확인한다."""
     violations = [
