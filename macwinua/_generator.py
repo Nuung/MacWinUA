@@ -33,17 +33,16 @@ class HeaderGenerator:
         """`offline`이 참이면 네트워크와 파일을 쓰지 않고 내장 일정과 날짜만으로 메이저를 정한다.
 
         환경 변수 `MACWINUA_OFFLINE`을 켜도 같다. 그 변수는 메이저를 정할 때마다 읽어, 만든 뒤에 켜거나 꺼도 먹는다.
-
-        거짓이면 메이저가 필요할 때 Version History API에 묻고, 얻은 메이저를 `cache_ttl` 동안 다시 묻지 않고 쓴다.
+        `offline`이 거짓이면 메이저가 필요할 때 Version History API에 묻고, 얻은 메이저를 `cache_ttl` 동안 다시 묻지 않고 쓴다.
         얻은 메이저는 `cache_dir`의 캐시 파일에도 적어 다른 인스턴스와 프로세스가 함께 쓴다.
         `cache_dir`를 주지 않으면 운영체제의 사용자 캐시 디렉터리 아래 `macwinua`를 쓴다.
         `cache_ttl`이 0이면 부를 때마다 API에 묻고, 음수면 `UAError`를 낸다.
         만들 때는 어느 쪽이든 네트워크와 파일을 쓰지 않는다.
         """
-        # 메이저를 물어볼 출처를 믿을 만한 순서로 둔다. 오프라인이면 비어 있어 내장 일정만 쓴다.
         if cache_ttl < datetime.timedelta(0):
             raise _chrome.UAError(f"cache_ttl은 0 이상이어야 한다: {cache_ttl!r}")
         directory = None if cache_dir is None else pathlib.Path(cache_dir)
+        # 메이저를 물어볼 출처를 믿을 만한 순서로 둔다. 오프라인이면 비어 있어 내장 일정만 쓴다.
         self._sources: tuple[_chrome.MajorSource, ...] = () if offline else (_adapters.LiveMajorSource(directory, cache_ttl),)
 
     def user_agent(self, platform: _chrome.Platform | None = None, version: int | None = None) -> str:
