@@ -11,8 +11,9 @@ from collections.abc import Callable
 import pytest
 
 from examples import basic_usage
-from macwinua import HeaderGenerator, UAError, _generator
-from tests._support import ROOT
+from macwinua import HeaderGenerator, UAError, _chrome, _generator
+from tests._support import DASH_FIXTURE, ROOT
+from tools import update_release_data
 
 README = ROOT / "README.md"
 # 절 제목은 앞의 `## `를 뺀 글이다.
@@ -65,7 +66,11 @@ REMOVED_0_5_NAMES = (
 )
 # 3.10을 함께 지원하는 프로젝트가 걸 고정이다. README 대응표에서는 0.5 칸이 아니라 설명 칸에 있다.
 VERSION_PIN = "macwinua<1"
-# 내장 일정으로 오늘의 메이저가 158에서 159로 바뀌는 날이다. 159의 stable 날짜 2026-12-08에서 6일 뒤다.
+# 메이저가 바뀌는 시험은 내장 일정 대신 저장소에 둔 Dash 고정 자료의 일정을 쓴다. 일정을 새로 받아 지난 마일스톤이 빠져도
+# 같은 날에 같은 메이저가 나온다. 자료를 받아 둔 날짜는 2026-11-29다.
+DASH_SCHEDULE = tuple(update_release_data.extract_schedule(json.loads(DASH_FIXTURE.read_text(encoding="utf-8"))))
+DASH_FETCHED_ON = datetime.date(2026, 11, 29)
+# 그 일정으로 오늘의 메이저가 158에서 159로 바뀌는 날이다. 159의 stable 날짜 2026-12-08에서 6일 뒤다.
 MAJOR_CHANGE_DAY = datetime.date(2026, 12, 14)
 
 
@@ -145,16 +150,19 @@ def test_documented_code_runs_offline_without_io(document: str) -> None:
     assert printed, f"{document}의 예시가 아무것도 찍지 않음"
 
 
+# R-060: 내장 일정에 158과 159가 있다고 전제해, 일정을 새로 받아 지난 마일스톤이 빠지면 실패했다.
 @pytest.mark.usefixtures("isolated_home")
 def test_r056_example_survives_major_change_between_calls(monkeypatch: pytest.MonkeyPatch) -> None:
     """R-056: 예시는 첫 호출 뒤에 오늘의 메이저가 바뀌어도 `UAError`로 멈추지 않고 끝까지 돈다.
 
-    첫 호출의 날짜는 2026-12-13(오늘의 메이저 158)이고 그 뒤는 2026-12-14(159)다.
+    일정은 Dash 고정 자료의 것으로 바꿔 끼운다. 첫 호출의 날짜는 2026-12-13(오늘의 메이저 158)이고 그 뒤는 2026-12-14(159)다.
     """
+    schedule = _chrome.ReleaseSchedule(DASH_SCHEDULE, DASH_FETCHED_ON)
     day_before = MAJOR_CHANGE_DAY - datetime.timedelta(days=1)
-    majors = [_generator._SCHEDULE.current_major(day) for day in (day_before, MAJOR_CHANGE_DAY)]
-    assert majors == [158, 159], f"내장 일정에서 {day_before}와 {MAJOR_CHANGE_DAY}의 메이저가 158과 159가 아님: {majors}"
+    majors = [schedule.current_major(day) for day in (day_before, MAJOR_CHANGE_DAY)]
+    assert majors == [158, 159], f"Dash 고정 자료에서 {day_before}와 {MAJOR_CHANGE_DAY}의 메이저가 158과 159가 아님: {majors}"
     days = iter([day_before])
+    monkeypatch.setattr(_generator, "_SCHEDULE", schedule)
     monkeypatch.setattr(_generator, "_today", lambda: next(days, MAJOR_CHANGE_DAY))
 
     try:
@@ -163,20 +171,23 @@ def test_r056_example_survives_major_change_between_calls(monkeypatch: pytest.Mo
         pytest.fail(f"예시가 두 호출 사이에 메이저가 바뀌자 UAError로 멈춤: {error}")
 
 
+# R-060: 내장 일정에 158과 159가 있다고 전제해, 일정을 새로 받아 지난 마일스톤이 빠지면 실패했다.
 @pytest.mark.usefixtures("isolated_home")
 def test_r048_readme_example_survives_major_change_between_calls() -> None:
     """R-048: README 예시는 블록의 첫 호출 뒤에 오늘의 메이저가 바뀌어도 `UAError`로 멈추지 않고 끝까지 돈다.
 
-    블록마다 앞에 시계를 거는 준비 코드를 붙여 이어 돌린다. 시계는 블록의 첫 호출에 2026-12-13(오늘의 메이저 158)을,
-    그 뒤에는 2026-12-14(159)를 낸다. 시계를 한 번만 걸면 첫 블록이 앞날을 써 버려 뒤 블록은 바뀐 날만 본다.
-    네트워크와 파일 사건도 없어야 한다.
+    블록마다 앞에 일정과 시계를 바꿔 끼우는 준비 코드를 붙여 이어 돌린다. 일정은 Dash 고정 자료의 것이다.
+    시계는 블록의 첫 호출에 2026-12-13(오늘의 메이저 158)을, 그 뒤에는 2026-12-14(159)를 낸다.
+    시계를 한 번만 걸면 첫 블록이 앞날을 써 버려 뒤 블록은 바뀐 날만 본다. 네트워크와 파일 사건도 없어야 한다.
     """
     day_before = MAJOR_CHANGE_DAY - datetime.timedelta(days=1)
-    majors = [_generator._SCHEDULE.current_major(day) for day in (day_before, MAJOR_CHANGE_DAY)]
-    assert majors == [158, 159], f"내장 일정에서 {day_before}와 {MAJOR_CHANGE_DAY}의 메이저가 158과 159가 아님: {majors}"
+    schedule = _chrome.ReleaseSchedule(DASH_SCHEDULE, DASH_FETCHED_ON)
+    majors = [schedule.current_major(day) for day in (day_before, MAJOR_CHANGE_DAY)]
+    assert majors == [158, 159], f"Dash 고정 자료에서 {day_before}와 {MAJOR_CHANGE_DAY}의 메이저가 158과 159가 아님: {majors}"
     clock = (
         "import datetime\n"
-        "from macwinua import _generator\n"
+        "from macwinua import _chrome, _generator\n"
+        f"_generator._SCHEDULE = _chrome.ReleaseSchedule({DASH_SCHEDULE!r}, {DASH_FETCHED_ON!r})\n"
         f"_days = iter([{day_before!r}])\n"
         f"_generator._today = lambda: next(_days, {MAJOR_CHANGE_DAY!r})\n"
     )
