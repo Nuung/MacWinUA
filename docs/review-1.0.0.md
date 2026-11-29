@@ -52,42 +52,43 @@
 
 | 번호 | 심각도 | 위치 | 설명 | 근거 | 처리 | 발견 회차 | 상태 |
 |---|---|---|---|---|---|---|---|
-| R-001 | 높음 | `macwinua/constants.py:15-16` | API가 실패할 때 쓰는 대체 버전이 139, 138, 137로 낡았다. | 설치된 Chrome은 158이다(로컬 확인). | 예정: `test_r001_r032_generator_default_major_follows_schedule` | 초기 | 열림 |
-| R-002 | 높음 | `macwinua/constants.py:22` | mac 플랫폼 토큰에 `Mac OS X 14_0` 변형이 있다. 실제 Chrome은 `10_15_7`로 고정해 보낸다. | <https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/components/embedder_support/user_agent_utils.cc>의 `GetUnifiedPlatform`, 캡처(아래 「Windows 근거」) | 예정: `test_r002_generator_user_agent_matches_chromium_source`, `test_r002_platform_token_matches_chromium_unified_platform` | 초기 | 열림 |
-| R-003 | 치명 | `macwinua/core.py:204` | `sec-ch-ua`의 GREASE 브랜드와 순서가 `"Not/A)Brand";v="99"`로 고정이다. 실제 값은 메이저마다 바뀐다. | 같은 파일의 `GetGreasedUserAgentBrandVersion`, `GetRandomOrder`, `GenerateBrandVersionList`, 캡처(아래 「Windows 근거」) | 예정: `test_r003_generator_sec_ch_ua_matches_captured_chrome`, `test_r003_sec_ch_ua_order_depends_on_major` | 초기 | 열림 |
-| R-004 | 높음 | `macwinua/constants.py:30-38`, `macwinua/ua.py:118-124` | 탐색 요청의 `Sec-Fetch-*`, `Accept-Encoding`, `Priority`가 없고 헤더 순서가 실제 Chrome과 다르다. | 실제 Chrome 캡처(아래 「헤더 캡처」 절) | 예정: `test_r004_r033_generator_headers_match_chrome_capture` | 초기 | 열림 |
-| R-005 | 낮음 | `macwinua/macwinua_cache.json` | 쓰이지 않는 캐시 파일이 저장소와 배포물에 들어 있다. | 코드 읽기, 배포된 0.5.250826 wheel의 파일 목록(<https://pypi.org/pypi/macwinua/0.5.250826/json>) | 예정: `test_r005_package_has_no_legacy_modules_or_data` | 초기 | 열림 |
-| R-006 | 중간 | `macwinua/core.py:140-171`, `README.md:252-253`, `README.md:293-301` | `APIFetchError`와 `CacheError`는 안에서 잡혀 사용자에게 올라오지 않는데 README는 잡으라고 안내한다. | 코드 읽기 | 예정: `test_public_surface_matches_1_0_minimum`, README 대응표 | 초기 | 열림 |
-| R-007 | 낮음 | `macwinua/__init__.py:19` | `get_chrome_headers(*args, **kwargs)`가 매개변수와 반환 타입 정보를 잃는다. | 코드 읽기 | 예정: `test_r007_public_method_signatures_match_1_0_contract` | 초기 | 열림 |
+| R-001 | 높음 | `macwinua/constants.py:15-16` | API가 실패할 때 쓰는 대체 버전이 139, 138, 137로 낡았다. | 설치된 Chrome은 158이다(로컬 확인). | 고침: `4091826`. 증거: `test_r001_r032_generator_default_major_follows_schedule` | 초기 | 닫힘 |
+| R-002 | 높음 | `macwinua/constants.py:22` | mac 플랫폼 토큰에 `Mac OS X 14_0` 변형이 있다. 실제 Chrome은 `10_15_7`로 고정해 보낸다. | <https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/components/embedder_support/user_agent_utils.cc>의 `GetUnifiedPlatform`, 캡처(아래 「Windows 근거」) | 고침: `e4a642e`, `d13af40`. 증거: `test_r002_generator_user_agent_matches_chromium_source`, `test_r002_platform_token_matches_chromium_unified_platform` | 초기 | 닫힘 |
+| R-003 | 치명 | `macwinua/core.py:204` | `sec-ch-ua`의 GREASE 브랜드와 순서가 `"Not/A)Brand";v="99"`로 고정이다. 실제 값은 메이저마다 바뀐다. | 같은 파일의 `GetGreasedUserAgentBrandVersion`, `GetRandomOrder`, `GenerateBrandVersionList`, 캡처(아래 「Windows 근거」) | 고침: `f7718ad`. 증거: `test_r003_generator_sec_ch_ua_matches_captured_chrome`, `test_r003_sec_ch_ua_order_depends_on_major` | 초기 | 닫힘 |
+| R-004 | 높음 | `macwinua/constants.py:30-38`, `macwinua/ua.py:118-124` | 탐색 요청의 `Sec-Fetch-*`, `Accept-Encoding`, `Priority`가 없고 헤더 순서가 실제 Chrome과 다르다. | 실제 Chrome 캡처(아래 「헤더 캡처」 절) | 고침: `c5bfe31`. 증거: `test_r004_r033_generator_headers_match_chrome_capture` | 초기 | 닫힘 |
+| R-005 | 낮음 | `macwinua/macwinua_cache.json` | 쓰이지 않는 캐시 파일이 저장소와 배포물에 들어 있다. | 코드 읽기, 배포된 0.5.250826 wheel의 파일 목록(<https://pypi.org/pypi/macwinua/0.5.250826/json>) | 고침: `f3f650e`. 증거: `test_r005_package_has_no_legacy_modules_or_data` | 초기 | 닫힘 |
+| R-006 | 중간 | `macwinua/core.py:140-171`, `README.md:252-253`, `README.md:293-301` | `APIFetchError`와 `CacheError`는 안에서 잡혀 사용자에게 올라오지 않는데 README는 잡으라고 안내한다. | 코드 읽기 | 고침: `893b3fb`, `b147d25`. 증거: `test_public_surface_matches_1_0_minimum`, `README.md:211-233` | 초기 | 닫힘 |
+| R-007 | 낮음 | `macwinua/__init__.py:19` | `get_chrome_headers(*args, **kwargs)`가 매개변수와 반환 타입 정보를 잃는다. | 코드 읽기 | 고침: `9f1ab5f`, `6f229e1`, `893b3fb`. 증거: `test_r007_public_method_signatures_match_1_0_contract` | 초기 | 닫힘 |
 | R-008 | 중간 | `pyproject.toml:22`, `.github/workflows/ci.yaml:14` | Python `^3.10`을 선언했지만 CI는 3.11부터 3.13만 돌려 3.10은 검증된 적이 없다. | 코드 읽기. 3.10은 2026-10에 지원이 끝났다(<https://devguide.python.org/versions/>). | 고침: `90a6337`, `da3444b`. 증거: `test_r008_python_support_declarations_agree`, `test_r008_ci_matrix_matches_python_classifiers` | 초기 | 닫힘 |
-| R-009 | 낮음 | `macwinua/core.py:49-75` | `CacheManager.is_valid()`와 `load()`가 캐시 파일을 두 번 읽는다. 그 사이에 파일이 바뀔 수 있다. | 코드 읽기 | 예정: `test_r009_reads_cache_once` | 초기 | 열림 |
-| R-010 | 중간 | `macwinua/core.py:77-91` | 캐시 쓰기가 원자적이지 않다. 여러 프로세스가 함께 쓰고 읽으면 깨진 JSON을 볼 수 있다. | 코드 읽기 | 예정: `test_r010_generator_keeps_previous_cache_file_when_replace_fails` | 초기 | 열림 |
-| R-011 | 중간 | `macwinua/core.py:215` | `DataManager._lock`이 클래스 변수라 모든 인스턴스가 락 하나를 나눠 쓴다. | 코드 읽기 | 예정: `test_r011_r027_instances_do_not_block_each_other` | 초기 | 열림 |
-| R-012 | 중간 | `macwinua/constants.py:11`, `macwinua/core.py:115` | 첫 호출이 사용자 코드 경로에서 네트워크를 최대 10초 기다린다. | 코드 읽기 | 예정: `test_r012_generator_first_call_does_not_wait_for_slow_api` | 초기 | 열림 |
-| R-013 | 중간 | `macwinua/constants.py:9`, `macwinua/core.py:109` | 버전을 `win` 플랫폼의 `/versions`에서만 가져와 mac에도 쓴다. 배포 비율과 쪽 넘김을 보지 않는다. | <https://developer.chrome.com/docs/web-platform/versionhistory/reference>, 아래 「Version History API」 절 | 예정: `test_r013_generator_queries_win64_stable_serving_releases` | 초기 | 열림 |
-| R-014 | 낮음 | `macwinua/core.py:113` | API 요청의 User-Agent가 `MacWinUA/1.0.0`으로 고정이라 패키지 버전과 다르다. | 코드 읽기 | 예정: `test_r014_api_request_user_agent_has_package_version` | 초기 | 열림 |
-| R-015 | 낮음 | `macwinua/core.py:36` | 캐시 위치가 홈 디렉터리의 `.macwinua`로 고정이고 공개 API로 바꿀 수 없다. | 코드 읽기 | 예정: `test_r015_generator_reuses_cache_across_instances`, `test_r015_generator_default_cache_dir_per_platform` | 초기 | 열림 |
-| R-016 | 낮음 | `pyproject.toml:3`, `macwinua/__init__.py:39` | 버전 번호가 두 곳에 있어 어긋날 수 있다. | 코드 읽기 | 예정: `test_r016_version_matches_pyproject`, `test_r016_package_has_no_version_literal`, `test_r016_package_version_falls_back_when_not_installed` | 초기 | 열림 |
+| R-009 | 낮음 | `macwinua/core.py:49-75` | `CacheManager.is_valid()`와 `load()`가 캐시 파일을 두 번 읽는다. 그 사이에 파일이 바뀔 수 있다. | 코드 읽기 | 고침: `6f229e1`. 증거: `test_r009_reads_cache_once` | 초기 | 닫힘 |
+| R-010 | 중간 | `macwinua/core.py:77-91` | 캐시 쓰기가 원자적이지 않다. 여러 프로세스가 함께 쓰고 읽으면 깨진 JSON을 볼 수 있다. | 코드 읽기 | 고침: `6f229e1`. 증거: `test_r010_generator_keeps_previous_cache_file_when_replace_fails` | 초기 | 닫힘 |
+| R-011 | 중간 | `macwinua/core.py:215` | `DataManager._lock`이 클래스 변수라 모든 인스턴스가 락 하나를 나눠 쓴다. | 코드 읽기 | 고침: `5bbe9ea`. 증거: `test_r011_r027_instances_do_not_block_each_other` | 초기 | 닫힘 |
+| R-012 | 중간 | `macwinua/constants.py:11`, `macwinua/core.py:115` | 첫 호출이 사용자 코드 경로에서 네트워크를 최대 10초 기다린다. | 코드 읽기 | 고침: `5bbe9ea`. 증거: `test_r012_generator_first_call_does_not_wait_for_slow_api` | 초기 | 닫힘 |
+| R-013 | 중간 | `macwinua/constants.py:9`, `macwinua/core.py:109` | 버전을 `win` 플랫폼의 `/versions`에서만 가져와 mac에도 쓴다. 배포 비율과 쪽 넘김을 보지 않는다. | <https://developer.chrome.com/docs/web-platform/versionhistory/reference>, 아래 「Version History API」 절 가장 큰 `fractionGroup`만 쓰는 가정과 `pinnable` 판단의 근거는 그 절의 「판정 순서와 손계산」에 있다. | 고침: `ee53374`. 증거: `test_r013_generator_queries_win64_stable_serving_releases` | 초기 | 닫힘 |
+| R-014 | 낮음 | `macwinua/core.py:113` | API 요청의 User-Agent가 `MacWinUA/1.0.0`으로 고정이라 패키지 버전과 다르다. | 코드 읽기 | 고침: `3e400d0`. 증거: `test_r014_api_request_user_agent_has_package_version` | 초기 | 닫힘 |
+| R-015 | 낮음 | `macwinua/core.py:36` | 캐시 위치가 홈 디렉터리의 `.macwinua`로 고정이고 공개 API로 바꿀 수 없다. | 코드 읽기 | 고침: `6f229e1`, `5b7b382`. 증거: `test_r015_generator_reuses_cache_across_instances`, `test_r015_generator_default_cache_dir_per_platform` | 초기 | 닫힘 |
+| R-016 | 낮음 | `pyproject.toml:3`, `macwinua/__init__.py:39` | 버전 번호가 두 곳에 있어 어긋날 수 있다. | 코드 읽기 | 고침: `893b3fb`. 증거: `test_r016_version_matches_pyproject`, `test_r016_package_has_no_version_literal`, `test_r016_package_version_falls_back_when_not_installed` | 초기 | 닫힘 |
 | R-017 | 낮음 | `pyproject.toml:26`, `pyproject.toml:31-35` | ruff 설정이 낡은 형식이다. 최상위 `select`를 쓰고 ruff를 `^0.1.6`으로 묶었다. | 코드 읽기 | 고침: `e99a0da`, `8b9f720`. 증거: `pyproject.toml`(tool.ruff.lint 절) | 초기 | 닫힘 |
-| R-018 | 중간 | `SECURITY.md:3-13` | `SECURITY.md`가 템플릿 그대로이고 버전 표(5.1.x 등)가 실제와 다르다. | 코드 읽기 | 예정: `test_docs_state_required_facts`의 SECURITY 행 | 초기 | 열림 |
-| R-019 | 중간 | `examples/basic_usage.py:106`, `examples/basic_usage.py:136`, `examples/basic_usage.py:226` | 예시가 없어질 API와 requests, httpx를 쓰고 함수 안에서 import한다. | 코드 읽기, `AGENTS.md`의 import 규칙 | 예정: `test_documented_code_runs_offline_without_io`의 예시 파일 행 | 초기 | 열림 |
-| R-020 | 낮음 | `macwinua/constants.py:6`, `macwinua/core.py:12`, `macwinua/ua.py:7` | `typing.List`, `Dict`, `Optional`, `Tuple`을 쓴다. | `SYSTEM_DESIGN.md` 1절 | 예정: `ruff UP006`, `ruff UP035`, `ruff UP045`, `ruff TID251` | 초기 | 열림 |
-| R-021 | 낮음 | `macwinua/`, `tests/`, `examples/` | 주석과 docstring이 영어다. | `AGENTS.md`의 출력 언어 규칙 | 예정: `test_r021_comments_and_docstrings_are_korean` | 초기 | 열림 |
-| R-022 | 높음 | `macwinua/core.py:121-132` | `/versions` 맨 위 메이저를 최신으로 잡아, 극소수에게만 나가는 조기 stable 메이저를 낸다. | Version History API 응답(아래 「Version History API」 절) | 예정: `test_r022_generator_ignores_early_stable_major`, `test_r022_dominant_major_ignores_early_stable` | 초기 | 열림 |
-| R-023 | 높음 | `macwinua/core.py:115-137`, `macwinua/core.py:161-171` | `URLError`, `HTTPError`, `TimeoutError`, `JSONDecodeError`만 잡는다. 읽는 중의 `ConnectionResetError`, `http.client.IncompleteRead`, `UnicodeDecodeError`, JSON이 객체가 아닐 때의 `AttributeError`는 `get_headers`까지 샌다. | 코드 읽기 | 예정: `test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api` | 초기 | 열림 |
-| R-024 | 중간 | `macwinua/core.py:56-61` | 캐시의 `timestamp`가 숫자가 아니면 `TypeError`가 샌다. | 코드 읽기 | 예정: `test_r024_r025_r026_generator_ignores_bad_cache_file` | 초기 | 열림 |
-| R-025 | 낮음 | `macwinua/core.py:56-58` | 시각이 미래인 캐시가 영원히 유효하다. | 코드 읽기 | 예정: `test_r024_r025_r026_generator_ignores_bad_cache_file` | 초기 | 열림 |
-| R-026 | 낮음 | `macwinua/core.py:70-73`, `macwinua/ua.py:43-47` | 캐시 원소의 타입을 검사하지 않아 정수가 들어오면 버전 비교가 어긋난다. | 코드 읽기 | 예정: `test_r024_r025_r026_generator_ignores_bad_cache_file` | 초기 | 열림 |
-| R-027 | 중간 | `macwinua/core.py:215`, `macwinua/core.py:238-246` | 네트워크를 기다리는 동안 클래스 공유 락을 잡아 모든 인스턴스가 막힌다. | 코드 읽기 | 예정: `test_r011_r027_instances_do_not_block_each_other` | 초기 | 열림 |
-| R-028 | 낮음 | `macwinua/core.py:60`, `macwinua/core.py:159`, `macwinua/core.py:167`, `macwinua/core.py:170` | WARNING과 ERROR 로그가 처리기 없는 환경에서 stderr로 나간다. | 코드 읽기 | 예정: `test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api` | 초기 | 열림 |
-| R-029 | 중간 | `macwinua/ua.py:124-126` | `extra_headers` 병합이 대소문자를 가려 같은 헤더가 두 번 들어간다. | 코드 읽기 | 예정: `test_r029_generator_extra_headers_replace_case_insensitively` | 초기 | 열림 |
-| R-030 | 낮음 | `README.md:106`, `README.md:381`, `README.md:400` | README가 「singleton DataManager」를 쓴다고 하지만 인스턴스마다 새로 만든다(`macwinua/ua.py:25`). 벤치마크 수치도 근거가 없다. | 코드 읽기 | 예정: README 해당 위치 | 초기 | 열림 |
-| R-031 | 낮음 | `macwinua/py.typed`(없음) | `py.typed`가 없어 사용자의 타입 검사기가 타입을 쓰지 못한다. | <https://peps.python.org/pep-0561/> | 예정: `test_r031_package_has_py_typed_marker` | 초기 | 열림 |
-| R-032 | 중간 | 설계 가정(대체값 계산) | 메이저가 4주마다 오른다고 가정했다. 2026-09의 Chrome 153부터 2주 주기이고 연말에는 간격이 늘어난다. | <https://developer.chrome.com/blog/chrome-two-week-release>, <https://chromiumdash.appspot.com/schedule> | 예정: `test_r001_r032_generator_default_major_follows_schedule` | 초기 | 열림 |
-| R-033 | 중간 | `tests/test_ua.py:17-31` | 시험의 가짜 자료가 실제 출력과 모양이 달라 헤더 값 회귀를 잡지 못한다. | 코드 읽기 | 예정: `test_r004_r033_generator_headers_match_chrome_capture` | 초기 | 열림 |
-| R-034 | 낮음 | `macwinua/ua.py:113-114` | 맞는 `sec-ch-ua`가 없으면 빈 문자열 헤더를 낸다. | 코드 읽기 | 예정: `test_r034_generator_never_emits_empty_header` | 초기 | 열림 |
+| R-018 | 중간 | `SECURITY.md:3-13` | `SECURITY.md`가 템플릿 그대로이고 버전 표(5.1.x 등)가 실제와 다르다. | 코드 읽기 | 고침: `63e47ac`. 증거: `test_docs_state_required_facts[security-supported-versions-and-reporting-path]` | 초기 | 닫힘 |
+| R-019 | 중간 | `examples/basic_usage.py:106`, `examples/basic_usage.py:136`, `examples/basic_usage.py:226` | 예시가 없어질 API와 requests, httpx를 쓰고 함수 안에서 import한다. | 코드 읽기, `AGENTS.md`의 import 규칙 | 고침: `044440a`. 증거: `test_documented_code_runs_offline_without_io[examples/basic_usage.py]` | 초기 | 닫힘 |
+| R-020 | 낮음 | `macwinua/constants.py:6`, `macwinua/core.py:12`, `macwinua/ua.py:7` | `typing.List`, `Dict`, `Optional`, `Tuple`을 쓴다. | `SYSTEM_DESIGN.md` 1절 | 고침: `8b9f720`, `f3f650e`. 증거: `ruff UP006`, `ruff UP035`, `ruff UP045`, `ruff TID251` | 초기 | 닫힘 |
+| R-021 | 낮음 | `macwinua/`, `tests/`, `examples/` | 주석과 docstring이 영어다. | `AGENTS.md`의 출력 언어 규칙 | 고침: `05a7db4`, `893b3fb`, `f3f650e`, `044440a`, `b66c7de`. 증거: `test_r021_comments_and_docstrings_are_korean` | 초기 | 닫힘 |
+| R-022 | 높음 | `macwinua/core.py:121-132` | `/versions` 맨 위 메이저를 최신으로 잡아, 극소수에게만 나가는 조기 stable 메이저를 낸다. | Version History API 응답(아래 「Version History API」 절) 가장 큰 `fractionGroup`만 쓰는 가정과 `pinnable` 판단의 근거는 그 절의 「판정 순서와 손계산」에 있다. | 고침: `ee53374`. 증거: `test_r022_generator_ignores_early_stable_major`, `test_r022_dominant_major_ignores_early_stable` | 초기 | 닫힘 |
+| R-023 | 높음 | `macwinua/core.py:115-137`, `macwinua/core.py:161-171` | `URLError`, `HTTPError`, `TimeoutError`, `JSONDecodeError`만 잡는다. 읽는 중의 `ConnectionResetError`, `http.client.IncompleteRead`, `UnicodeDecodeError`, JSON이 객체가 아닐 때의 `AttributeError`는 `get_headers`까지 샌다. | 코드 읽기 | 고침: `3e400d0`, `cfc5274`. 증거: `test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api` | 초기 | 닫힘 |
+| R-024 | 중간 | `macwinua/core.py:56-61` | 캐시의 `timestamp`가 숫자가 아니면 `TypeError`가 샌다. | 코드 읽기 | 고침: `6f229e1`. 증거: `test_r024_r025_r026_generator_ignores_bad_cache_file` | 초기 | 닫힘 |
+| R-025 | 낮음 | `macwinua/core.py:56-58` | 시각이 미래인 캐시가 영원히 유효하다. | 코드 읽기 | 고침: `6f229e1`. 증거: `test_r024_r025_r026_generator_ignores_bad_cache_file` | 초기 | 닫힘 |
+| R-026 | 낮음 | `macwinua/core.py:70-73`, `macwinua/ua.py:43-47` | 캐시 원소의 타입을 검사하지 않아 정수가 들어오면 버전 비교가 어긋난다. | 코드 읽기 | 고침: `6f229e1`. 증거: `test_r024_r025_r026_generator_ignores_bad_cache_file` | 초기 | 닫힘 |
+| R-027 | 중간 | `macwinua/core.py:215`, `macwinua/core.py:238-246` | 네트워크를 기다리는 동안 클래스 공유 락을 잡아 모든 인스턴스가 막힌다. | 코드 읽기 | 고침: `5bbe9ea`. 증거: `test_r011_r027_instances_do_not_block_each_other` | 초기 | 닫힘 |
+| R-028 | 낮음 | `macwinua/core.py:60`, `macwinua/core.py:159`, `macwinua/core.py:167`, `macwinua/core.py:170` | WARNING과 ERROR 로그가 처리기 없는 환경에서 stderr로 나간다. | 코드 읽기 | 고침: `3e400d0`, `01c32c9`. 증거: `test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api` | 초기 | 닫힘 |
+| R-029 | 중간 | `macwinua/ua.py:124-126` | `extra_headers` 병합이 대소문자를 가려 같은 헤더가 두 번 들어간다. | 코드 읽기 | 고침: `81befdb`. 증거: `test_r029_generator_extra_headers_replace_case_insensitively` | 초기 | 닫힘 |
+| R-030 | 낮음 | `README.md:106`, `README.md:381`, `README.md:400` | README가 「singleton DataManager」를 쓴다고 하지만 인스턴스마다 새로 만든다(`macwinua/ua.py:25`). 벤치마크 수치도 근거가 없다. | 코드 읽기 | 고침: `b147d25`. 증거: `README.md` | 초기 | 닫힘 |
+| R-031 | 낮음 | `macwinua/py.typed`(없음) | `py.typed`가 없어 사용자의 타입 검사기가 타입을 쓰지 못한다. | <https://peps.python.org/pep-0561/> | 고침: `7cd48c7`. 증거: `test_r031_package_has_py_typed_marker` | 초기 | 닫힘 |
+| R-032 | 중간 | 설계 가정(대체값 계산) | 메이저가 4주마다 오른다고 가정했다. 2026-09의 Chrome 153부터 2주 주기이고 연말에는 간격이 늘어난다. | <https://developer.chrome.com/blog/chrome-two-week-release>, <https://chromiumdash.appspot.com/schedule> | 고침: `4091826`. 증거: `test_r001_r032_generator_default_major_follows_schedule` | 초기 | 닫힘 |
+| R-033 | 중간 | `tests/test_ua.py:17-31` | 시험의 가짜 자료가 실제 출력과 모양이 달라 헤더 값 회귀를 잡지 못한다. | 코드 읽기 | 고침: `c5bfe31`, `893b3fb`. 증거: `test_r004_r033_generator_headers_match_chrome_capture` | 초기 | 닫힘 |
+| R-034 | 낮음 | `macwinua/ua.py:113-114` | 맞는 `sec-ch-ua`가 없으면 빈 문자열 헤더를 낸다. | 코드 읽기 | 고침: `c5bfe31`, `81befdb`, `b38c957`. 증거: `test_r034_generator_never_emits_empty_header` | 초기 | 닫힘 |
 | R-035 | 중간 | `.github/workflows/publish.yaml:3-5`, `.github/workflows/publish.yaml:13-16`, `.github/workflows/publish.yaml:25`, `.github/workflows/publish.yaml:29-31` | 장기 토큰으로 배포하고, `setup-python@v4`와 없어진 `--no-dev`를 쓰며, 빌드와 배포 작업이 나뉘어 있지 않다. | 코드 읽기, <https://docs.astral.sh/uv/guides/package/> | 고침: `da3444b`, `77c4749`, `3ad5e0e`. 증거: `test_r035_publish_jobs_are_hardened` | 초기 | 닫힘 |
-| R-036 | 낮음 | `README.md:28-36`, `README.md:307-375` | README가 Poetry 설치와 개발 절차, Python 3.10 요구, pre-commit을 안내한다. | 코드 읽기 | 예정: `test_docs_state_required_facts`의 개발 명령 행 | 초기 | 열림 |
+| R-036 | 낮음 | `README.md:28-36`, `README.md:307-375` | README가 Poetry 설치와 개발 절차, Python 3.10 요구, pre-commit을 안내한다. | 코드 읽기 | 고침: `b147d25`. 증거: `test_docs_state_required_facts[uv-dev-commands]` | 초기 | 닫힘 |
+| R-037 | 낮음 | `macwinua/_adapters.py:132`, `tools/update_release_data.py:92`(커밋 `b66c7de` 기준) | API나 Dash가 HTTP 오류나 리다이렉트로 답할 때 올라온 `HTTPError`의 응답을 닫지 않는다. Python 3.14부터 그 객체가 수집될 때 `ResourceWarning`이 나서, 경고를 오류로 바꾸는 시험이 3.14에서 실패했다. | 아래 「검증」 절의 다섯 버전 실행. `HTTPError`는 받은 응답을 쥔 `tempfile._TemporaryFileWrapper`이고, Python 3.14의 `tempfile`은 닫지 않은 채 수집되는 이 래퍼에 경고를 낸다(3.13까지는 내지 않음). | 고침: `d90bdd1`, `eb20f4f`. 증거: `test_r037_generator_closes_api_error_response`, `test_r037_fetch_closes_http_error_response_before_raising`, `test_r037_load_payload_closes_dash_error_response_before_raising` | 초기 | 닫힘 |
 
 ## 헤더 캡처
 
@@ -255,12 +256,14 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 
 - 커밋 분류: 패키지나 도구의 동작을 더하거나 바꾸면 `behavioral:`이다. 자료와 문서를 더하거나 지금 코드에서 통과하는 검사만 더하면 `structural:`이다. 이 대장처럼 문서와 그 형식 시험을 처음 함께 들인 커밋은 실패하는 시험을 먼저 본 TDD 단위라서 `behavioral:`로 두었다.
 - `tools/capture_chrome_headers.py`에서 Chrome을 띄우는 부분(`capture`, `stop`, `main`)은 자동 시험이 Chrome을 띄우지 않으므로 실제 실행으로만 확인했다.
-- `tools/update_release_data.py`가 Chromium Dash에서 일정을 받는 경로는 자동 시험이 네트워크를 쓰지 않으므로 실제 실행으로만 확인했다. 파일에서 읽는 경로(`--from-file`)는 자동 시험이 본다.
+- `tools/update_release_data.py`가 실제 Chromium Dash에 닿는 일은 자동 시험이 네트워크를 쓰지 않으므로 실제 실행으로만 확인했다. 받는 경로의 실패 처리(연결 거부, HTTP 오류와 그 응답 닫기, 마지막 조각 없이 끊긴 chunked 응답, 1 MiB 상한)는 Dash 주소를 루프백의 가짜 API로 돌려 자동 시험이 본다. 파일에서 읽는 경로(`--from-file`)도 없는 파일까지 자동 시험이 본다.
 - PEP 740 attestations는 1.0에 넣지 않는다. `uv publish`는 attestation을 만들지 않고 이미 만든 것을 올리기만 한다. 만들려면 세 번째 액션을 들이거나 `id-token: write` 권한이 있는 작업 안에 서명 도구를 설치해야 해서, 액션과 의존을 최소로 두는 방침과 부딪힌다. 1.0 뒤에 다시 본다.
 - 버전 번호만 바꾸는 커밋(`1.0.0rc1`로 올린 커밋과 그 뒤의 버전 변경)은 배포물의 메타데이터를 바꾸므로 `behavioral:`로 둔다. 릴리스 메타데이터 변경이라 그 커밋을 위해 먼저 실패시킬 새 시험이 없다. 순서 예외다. 확인은 `__version__`이 `pyproject.toml`의 버전과 같은지 보는 `test_r016_version_matches_pyproject`가 맡고, 배포물을 설치해 보는 확인에서 버전을 출력해 한 번 더 본다.
 - 커밋 `6259bc5`(`structural: 조회 스레드 안의 보호막 위반도 시험 실패로 잡음`)는 보호막을 바꾸기 전에 실패하는 탐침 시험을 먼저 본 시험 기반의 동작 변경이라 분류 기준으로는 `behavioral:`이다. 라이브러리 코드는 바꾸지 않아 `structural:`로 남았다. 이력은 다시 쓰지 않는다.
 - 커밋 `3e400d0`(`behavioral: 네트워크와 응답 오류가 사용자 코드로 새지 않게 함`)은 오류 차단 말고도 API 요청의 User-Agent, 다음 쪽 따라가기, 내장 일정과 크게 다른 온라인 값 불신, release 항목 검사를 함께 담았다. 작업 계획이 이것을 한 단위로 정해 한 커밋으로 두었다. 이력은 다시 쓰지 않는다.
 - 커밋 `3dd617a`(`behavioral: 버전을 1.0.0rc1로 올림`)의 `uv.lock` 변경에는 버전 줄 말고도, 다시 잠그면서 dev 그룹 `coverage` 줄의 군더더기 표식(`python_full_version >= '3.11'`)이 빠진 정리가 끼어 있다. 잠금 파일의 뜻은 같다. 이력은 다시 쓰지 않는다.
+- 커밋 `cb3b51e`(`behavioral: 일정 도구가 Dash 응답이 끊겨도 알리고 1로 끝남`)에는 바로 통과한 검사 하나(`test_main_fails_when_from_file_is_missing`)가 함께 들어 있다. 같은 except 절이 지키는 동작이라 한 단위로 두었다. 이력은 다시 쓰지 않는다.
+- R-037의 일정 도구 쪽은 API 수준 시험(`test_update_release_data_fails_when_dash_is_unreachable[http-500]`)이 Python 3.14에서만 빨강이다. 기본 Python 3.11에서는 가장 작은 시험(`test_r037_load_payload_closes_dash_error_response_before_raising`)으로 빨강을 보고, 3.14에서 API 수준 시험의 빨강과 초록을 따로 봤다. 순서 예외다.
 
 ## 검토 회차
 
@@ -283,3 +286,78 @@ Windows에서 받은 캡처는 없다. Windows 값은 Chromium 158.0.8127.89 소
 ## 검증
 
 로컬과 CI에서 돌린 검증의 결과를 적는다.
+
+### 로컬 검증 (2026-11-29)
+
+이 맥(macOS, arm64, uv 0.13.8)에서 커밋 `eb20f4f`의 작업 트리로 로컬 검증 묶음 전체를 돌렸고 모두 통과했다. 묶음에서 바꾼 곳은 둘이다.
+
+- 배포물은 저장소의 `dist/` 대신 임시 디렉터리에 만들었다(`uv build --no-sources --out-dir <임시 디렉터리>`). 저장소에는 `dist/`가 남지 않았다.
+- 묶음 안의 uv 명령은 내려받기 없이(`UV_OFFLINE=1`) 돌렸다. 다섯 버전 반복에서는 Python 3.12 이상의 개발 도구 wheel이 캐시에 없어, uv가 `uv.lock`에 적힌 해시로 받았다. Python 3.15.2도 uv가 받았다. 시험은 어느 버전에서나 네트워크 보호막 안에서 돌았다.
+
+처음 돌렸을 때 Python 3.14에서 시험 5개가 실패하고 3개가 오류로 끝났다. 닫지 않은 `HTTPError` 응답의 `ResourceWarning`이었고, R-037로 적고 고친 뒤 처음부터 다시 돌렸다. 아래는 다시 돌린 결과다.
+
+| Python | 시험 | coverage 총계 |
+|---|---|---|
+| 3.11.18 | 372 통과, 1 건너뜀, 3 제외 | 100% |
+| 3.12.11 | 372 통과, 1 건너뜀, 3 제외 | 100% |
+| 3.13.18 | 372 통과, 1 건너뜀, 3 제외 | 100% |
+| 3.14.7 | 372 통과, 1 건너뜀, 3 제외 | 100% |
+| 3.15.2 | 372 통과, 1 건너뜀, 3 제외 | 100% |
+
+- 건너뛴 하나는 스레드가 도는 프로세스의 fork 시험이다. 리눅스에서만 돈다. 제외한 셋은 실제 API와 Chromium Dash를 부르는 `live` 시험이다.
+- coverage(Python 3.11, 분기 포함): 문장 417, 분기 114, 빠진 곳 없음. README 배지의 100%와 같다.
+- `uv lock --check`, `uv sync --locked`, `ruff format --check`, `ruff check`, `mypy`(소스 35개)가 통과했다.
+- `SYSTEM_DESIGN.md` 1절이 요구사항 명세의 교체 문안과 같고, 2~4절의 SHA-256(`e7d60998d35421f659e05916c74e270e5e97702b1cc8151e7ba7e04d20b7f076`)이 바뀌지 않았다.
+- 커밋 검사: 기준 브랜치 뒤의 모든 커밋 제목이 `structural:`이나 `behavioral:`로 시작하고 한국어이며, 커밋 메시지에 가운뎃점, 줄표, 이어진 하이픈이 없다. 추적 파일과 커밋 메시지에 개인 작업 파일 이름이 없고, `macwinua`, `examples`, `tools`에 0.5의 옛 이름이 남지 않았다.
+- 워크플로가 쓰는 액션은 `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1`(v7.0.1)과 `astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d`(v10.4.0) 둘뿐이다.
+
+#### 배포물
+
+`tools/check_dist.py`가 기대 목록과 같다고 판정했다. 실행 의존(`Requires-Dist`)은 wheel과 sdist 모두 0개다.
+
+| 배포물 | 크기(바이트) | 파일 |
+|---|---|---|
+| `macwinua-1.0.0rc1-py3-none-any.whl` | 28165 | `macwinua/` 아래 `__init__.py`, `_adapters.py`, `_chrome.py`, `_generator.py`, `_release_schedule.py`, `py.typed`, 그리고 `macwinua-1.0.0rc1.dist-info/` 아래 `METADATA`, `RECORD`, `WHEEL`, `licenses/LICENSE.md` (10개) |
+| `macwinua-1.0.0rc1.tar.gz` | 30394 | `macwinua-1.0.0rc1/` 아래 `LICENSE.md`, `PKG-INFO`, `README.md`, `pyproject.toml`, `pyproject.toml.orig`, 그리고 위 패키지 파일 6개 (11개) |
+
+배포물마다 새 환경에 설치해 `tools/smoke_installed.py`를 돌렸다. 둘 다 0으로 끝났고, 적재 위치는 저장소 밖(uv 캐시)이었으며, 버전은 `1.0.0rc1`, mac과 win User-Agent의 메이저는 158이었다.
+
+#### lock 패키지
+
+`uv.lock`의 패키지는 15개다. `macwinua` 말고는 모두 개발 의존 그룹(`coverage`, `mypy`, `pytest`, `ruff`)과 그 의존이다.
+
+`ast-serialize`, `colorama`, `coverage`, `iniconfig`, `librt`, `macwinua`, `mypy`, `mypy-extensions`, `packaging`, `pathspec`, `pluggy`, `pygments`, `pytest`, `ruff`, `typing-extensions`
+
+#### 0.5.250826과 새 wheel의 METADATA
+
+0.5.250826은 PyPI에 올라간 wheel(SHA-256 `652ef05304fac40ebeed4bd8ca715d8f7d4b9afd01200ef963bebd97dbae83e9`)을, 1.0.0rc1은 위에서 만든 wheel을 견줬다. 작성자 주소는 여기에 옮기지 않는다.
+
+| 필드 | 0.5.250826 | 1.0.0rc1 |
+|---|---|---|
+| `Metadata-Version` | 2.1 | 2.4 |
+| `Summary` | 영어 한 문장 | 한국어 한 문장 |
+| `Home-page` | 저장소 주소(끝에 `.git`) | 없음. `Project-URL`의 `Homepage`로 옮김 |
+| `License` | `MIT` | 없음. `License-Expression: MIT`와 `License-File: LICENSE.md` |
+| `Author` | `Nuung` | `Nuung` |
+| `Author-email` | 주소만 | `Nuung <주소>` |
+| `Requires-Python` | `>=3.10,<4.0` | `>=3.11` |
+| 분류자 | `License :: OSI Approved :: MIT License`, Python 3.10부터 3.13 | 라이선스 분류자 없음, Python 3.11부터 3.15, `Typing :: Typed` |
+| `Project-URL` | `Repository` | `Homepage`, `Repository`, `Changelog` |
+| `Requires-Dist` | 없음 | 없음 |
+| `WHEEL`의 `Generator` | `poetry-core 1.7.0` | `uv 0.13.10` |
+| 패키지 파일 | `__init__.py`, `constants.py`, `core.py`, `exceptions.py`, `macwinua_cache.json`, `ua.py` | `__init__.py`, `_adapters.py`, `_chrome.py`, `_generator.py`, `_release_schedule.py`, `py.typed` |
+| 라이선스 파일 자리 | `dist-info/LICENSE.md` | `dist-info/licenses/LICENSE.md` |
+| wheel 크기(바이트) | 12869 | 28165 |
+
+#### 결함 처리
+
+결함 표의 행을 모두 닫았다. 커밋과 증거는 표의 「처리」 칸에 있다. 결함 행의 커밋 말고도, 같은 결함 곁의 경우를 막은 커밋이 있다.
+
+- R-011과 R-027 곁: 같은 캐시를 쓰는 인스턴스끼리 조회 실패 억제를 함께 씀(`653e416`)
+- R-012 곁: 마감을 넘긴 조회가 도는 동안 다음 호출이 다시 기다리지 않음(`dbfa885`)
+- R-015 곁: 캐시 인자의 타입 검사(`ef5b667`), 빈 캐시 디렉터리 인자 거부(`96cdde0`)
+- R-023 곁: 터무니없는 메이저, API 리다이렉트, 상대 `LOCALAPPDATA`를 받지 않음(`f664715`)
+- R-024, R-025, R-026 곁: 캐시 파일은 4 KiB까지의 일반 파일만 읽고 링크를 따라가지 않으며 디렉터리는 사용자 전용(`8b4434b`, 경계 검사 `714471e`)
+- R-034 곁: 추가 헤더 이름은 token 글자만, 값은 제어 문자 없이(`32a8b08`)
+- 일정 도구: Dash 자료의 타입과 크기 검사(`c071b16`), Dash 연결 실패(`6fa7309`), 도중에 끊긴 Dash 응답(`cb3b51e`)
+- 시험 기반: 수집 단계에서 막은 연결 시도를 삼켜도 실행 실패(`af9e7f4`), 배포물 파일 목록과 설치본 스모크 검사 도구(`ce4ac0d`), 배포 build 작업의 검사 순서 확인(`567265a`)
