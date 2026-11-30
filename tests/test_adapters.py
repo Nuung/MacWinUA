@@ -480,14 +480,43 @@ def test_call_again_inside_lock_after_fork_reset_does_not_break_outer_call(
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
     source = _adapters.LiveMajorSource(None, ONE_DAY)
     armed: list[bool] = []
+    held_when_called: list[bool] = []
     answers_again: list[int | None] = []
     real_now = _adapters._now
 
+    def lock_taken_by_caller() -> bool:
+        """다른 스레드에서 락을 기다리지 않고 잡아 보아, 잡히지 않으면 지금 누가 쥐고 있다고 본다."""
+        taken: list[bool] = []
+
+        def try_take() -> None:
+            took = source._lock.acquire(blocking=False)
+            if took:
+                source._lock.release()
+            taken.append(took)
+
+        prober = threading.Thread(target=try_take, daemon=True)
+        prober.start()
+        prober.join(5.0)
+        return taken == [False]
+
     def now_calling_again() -> datetime.datetime:
-        if armed and threading.current_thread() is threading.main_thread():
+        if armed and threading.current_thread() is caller:
             armed.pop()
+            held_when_called.append(lock_taken_by_caller())
             answers_again.append(source.current_major())
         return real_now()
+
+    outer_answers: list[int | None] = []
+    outer_errors: list[Exception] = []
+
+    def call_outer() -> None:
+        try:
+            outer_answers.append(source.current_major())
+        except Exception as error:
+            outer_errors.append(error)
+
+    # 같은 스레드가 쥔 락을 다시 기다리는 회귀가 오면 멈추므로, 바깥 호출은 상한을 두고 다른 스레드에서 돌린다.
+    caller = threading.Thread(target=call_outer, daemon=True)
 
     class ForkOnFirstWait(threading.Event):
         """처음 기다릴 때만 fork 뒤 재설정을 부르고, 그 뒤 바깥 호출이 지금 시각을 물을 때 다시 부르게 한다."""
@@ -504,10 +533,14 @@ def test_call_again_inside_lock_after_fork_reset_does_not_break_outer_call(
     monkeypatch.setattr(_adapters, "_now", now_calling_again)
     real_fetch = _adapters._Fetch
     monkeypatch.setattr(_adapters, "_Fetch", lambda cache_file: real_fetch(cache_file, done=ForkOnFirstWait()))
-    outer = source.current_major()
+    caller.start()
+    caller.join(5.0)
 
+    assert not caller.is_alive(), "바깥 호출이 5초 안에 돌아오지 못함"
+    assert not outer_errors, f"바깥 호출에서 예외가 새어 나감: {outer_errors}"
+    assert held_when_called == [True], f"다시 부른 때가 바깥 호출이 락을 쥔 구간 안이 아님: {held_when_called}"
     assert answers_again == [None], f"락 구간 안에서 다시 들어온 호출이 일정 추정 `None`을 내지 않음: {answers_again}"
-    assert outer is None, f"게이트에 막힌 조회가 마감 0에 답을 냄: {outer}"
+    assert outer_answers == [None], f"게이트에 막힌 조회가 마감 0에 답을 냄: {outer_answers}"
 
 
 @pytest.mark.usefixtures("unhurried")
