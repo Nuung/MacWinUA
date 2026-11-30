@@ -20,8 +20,8 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 # Release schedule response saved from Chromium Dash on 2026-11-29.
 DASH_FIXTURE = ROOT / "tests" / "data" / "chromiumdash-schedule-2026-11-29.json"
 # Serving-release response for win64 stable saved from the Version History API on 2026-11-29.
-# The top version is 159, but in the group with the largest fraction (156) the 158 series sums to 0.995 and the 159 series to
-# 0.005.
+# The top version is 159, but in the highest-numbered fraction group (156) the 158 series sums to 0.995 and the 159 series
+# to 0.005.
 SERVING_FIXTURE = ROOT / "tests" / "data" / "versionhistory-win64-serving-2026-11-29.json"
 # Path that asks for serving releases. The fake API answers only this path.
 RELEASES_PATH = "/v1/chrome/platforms/win64/channels/stable/versions/all/releases"

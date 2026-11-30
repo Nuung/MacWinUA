@@ -259,8 +259,10 @@ class KoreaCalendar(datetime.date):
 
 
 def assert_value_error(error: BaseException) -> None:
-    """Check that an error reporting a bad argument can also be caught as a `ValueError`."""
+    """Check that an error reporting a bad argument can also be caught as a `ValueError` and names that argument."""
     assert isinstance(error, ValueError), f"error is not a ValueError: {type(error).__mro__}"
+    named = [name for name in ("platform", "version", "extra_headers", "cache_ttl", "cache_dir") if name in str(error)]
+    assert named, f"the error message does not name the bad argument: {error}"
 
 
 def pin_schedule_and_date(monkeypatch: pytest.MonkeyPatch, today: datetime.date) -> None:
@@ -736,7 +738,8 @@ def test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api(
     assert user_agent == MAC_USER_AGENT_157, (
         f"result is not the 2026-11-20 schedule estimate 157 when the API response is unusable: {user_agent}"
     )
-    assert caplog.records, "did not log the reason for the failure"
+    explained = [message for message in caplog.messages if "API" in message]
+    assert explained, f"did not log why the API answer could not be used: {caplog.messages}"
     loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
     assert not loud, f"there are log records at WARNING or above: {loud}"
 
@@ -1527,7 +1530,7 @@ def test_generator_new_instances_do_not_fetch_again_while_overdue_fetch_is_runni
 ) -> None:
     """R-079: While an overdue fetch runs, a new instance using the same cache file neither waits nor starts another fetch.
 
-    Faced with a DNS lookup that never ends, a program that creates and drops instances quickly must not wait until the
+    Faced with a name lookup that never ends, a program that creates and drops instances quickly must not wait until the
     deadline on every call or pile up threads. The first instance starts the fetch with deadline 0 and returns. The deadline
     is then made long, so any call that waits for the fetch is held at the gate. Calling the first instance again also
     returns at once. When the gate opens and that fetch succeeds, the backoff is lifted and the next new instance uses the
@@ -1574,7 +1577,7 @@ def test_generator_new_instances_do_not_fetch_again_while_overdue_fetch_is_runni
 def test_generator_success_right_after_deadline_leaves_no_suppression(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """R-082: When the fetch succeeds right at the deadline, a new instance using the same cache file still uses the API value.
+    """R-082: When the fetch succeeds right after the deadline, a new instance using the same cache file still uses the API value.
 
     The backoff does not hold it. This is the case where the waiting call wakes on timeout and, before it takes the lock
     again, the fetch succeeds and lifts the backoff. A done event that really waits for the fetch to finish and then
@@ -2088,7 +2091,9 @@ def test_generator_offline_env_makes_no_request(
     monkeypatch.delenv("MACWINUA_OFFLINE")
     online_after_made_offline = made_offline.user_agent("mac")
 
-    assert offline == MAC_USER_AGENT_157, f"with the offline variable set, the result is not the schedule estimate 157: {offline}"
+    assert offline == MAC_USER_AGENT_157, (
+        f"with the offline variable set, the result is not the 2026-11-20 schedule estimate 157: {offline}"
+    )
     assert requests_while_offline == 0, (
         f"the offline variable is set, but requests went to the API: {requests_while_offline} requests"
     )

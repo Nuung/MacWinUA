@@ -246,7 +246,7 @@ def serving(major: int, fraction: float, group: int, *, pinnable: bool = False) 
     ],
 )
 def test_dominant_major_ignores_pinnable_releases(other: _chrome.ServingRelease) -> None:
-    """Releases offered separately for version pinning (pinnable) are dropped, then only the highest fraction group counts.
+    """Releases for version pinning (pinnable) are dropped, then only the highest-numbered fraction group counts.
 
     Fractions are comparable only within one group, so adding them across groups gives a wrong result. In the real
     response of 2026-11-29, too, group 156, which serves regular users, had no pinnable release, and group 155 was a
@@ -312,11 +312,11 @@ def test_dominant_major_edge_cases(entries: list[dict[str, Any]], expected: int 
         pytest.param(entry("10000.0.1.1"), "9999", id="major-over-9999"),
         # `isdigit()` also treats full-width digits as digits, and `int()` accepts them. The major accepts ASCII digits only.
         pytest.param(entry("\uff11\uff15\uff18.0.1.2"), "version", id="version-with-fullwidth-digits"),
-        pytest.param(entry("158.0.1.1", fraction="0.5"), "fraction", id="fraction-is-a-string"),
-        pytest.param(entry("158.0.1.1", fraction=True), "fraction", id="fraction-is-a-bool"),
-        pytest.param(entry("158.0.1.1", fraction=-0.5), "fraction", id="fraction-below-zero"),
-        pytest.param(entry("158.0.1.1", fraction=1.5), "fraction", id="fraction-above-one"),
-        pytest.param(entry("158.0.1.1", fraction=float("nan")), "fraction", id="fraction-is-nan"),
+        pytest.param(entry("158.0.1.1", fraction="0.5"), "release fraction must", id="fraction-is-a-string"),
+        pytest.param(entry("158.0.1.1", fraction=True), "release fraction must", id="fraction-is-a-bool"),
+        pytest.param(entry("158.0.1.1", fraction=-0.5), "release fraction must", id="fraction-below-zero"),
+        pytest.param(entry("158.0.1.1", fraction=1.5), "release fraction must", id="fraction-above-one"),
+        pytest.param(entry("158.0.1.1", fraction=float("nan")), "release fraction must", id="fraction-is-nan"),
         pytest.param(entry("158.0.1.1", fractionGroup=1.5), "fractionGroup", id="group-is-a-float"),
         pytest.param(entry("158.0.1.1", fractionGroup=True), "fractionGroup", id="group-is-a-bool"),
         pytest.param(entry("158.0.1.1", fractionGroup="stable"), "fractionGroup", id="group-is-not-a-number"),

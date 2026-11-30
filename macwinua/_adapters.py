@@ -492,7 +492,7 @@ class LiveMajorSource:
         worker, for example) can still use this source.
         In exchange, when the child does return to that call, a reentrant call inside it is not detected as reentrant and runs
         like a first call. If it reenters while the outer call is in the locked section, the fetch it starts waits for the lock
-        that the outer call holds, so it can wait until the deadline and then give the schedule estimate.
+        that the outer call holds, so that call can wait until the deadline and then give the schedule estimate.
         Also clear the backoff that the in-flight fetch started when it became overdue, if that backoff is still there with the
         same time. The child does not have that fetch, so no success would lift it. A backoff from a failed fetch is inherited as
         is. This also holds when the failure of another instance overwrote the backoff of that fetch.

@@ -35,7 +35,7 @@ class HeaderGenerator:
     ) -> None:
         """With `offline` true, the major comes from the built-in schedule and the date only, with no network and no files.
 
-        Setting the environment variable `MACWINUA_OFFLINE` has the same effect. The variable is read each time a major is
+        Turning on the environment variable `MACWINUA_OFFLINE` has the same effect. The variable is read each time a major is
         decided, so turning it on or off after creation takes effect.
         With `offline` false, it fetches from the Version History API when it needs a major and reuses that major for
         `cache_ttl` without fetching again.
