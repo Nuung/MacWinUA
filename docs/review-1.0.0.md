@@ -1,6 +1,6 @@
 # MacWinUA 1.0.0 defect ledger
 
-This ledger records the defects found while moving 0.5.250826 to 1.0.0, and how each one was handled. A defect is closed once it is fixed or once the reason for not fixing it is written down. No row may be open when 1.0.0 is released.
+This ledger records the defects found while moving 0.5.250826 to 1.0.0, and how each one was handled. A defect is closed once it is fixed or once the reason for not fixing it is written down. No row may be open when 1.0.0 is released. Defects found after the 1.0.0 release go in the same table, and no row may be open when a later 1.0.x is released.
 
 ## Baseline
 
@@ -28,7 +28,7 @@ The first severity written for a row is provisional and may change in a review r
 | Description | What is wrong |
 | Basis | Why it is considered wrong. External facts cite a URL. |
 | Resolution | A closed row has "Fixed: commits. Evidence: regression evidence" or "Not fixed: reason". An open row has "Planned: regression evidence to add". |
-| Found in | "initial" marks candidates gathered before the review started. Later rows give the review round number, and rows found in the full review before the push give "full review". Rows found by a check in the "Change checks" section give "change check N" (its order in that section). Rows found while reviewing concurrency and refactoring candidates before the TestPyPI upload give "refactoring review". The locations of rows found in that review and in the later change checks are based on commit `7b7a7c0`; for a defect in code that did not exist in that commit, the location is the commit that introduced the defect. |
+| Found in | "initial" marks candidates gathered before the review started. Later rows give the review round number, and rows found in the full review before the push give "full review". Rows found by a check in the "Change checks" section give "change check N" (its order in that section). Rows found while reviewing concurrency and refactoring candidates before the TestPyPI upload give "refactoring review". The locations of rows found in that review and in the later change checks are based on commit `7b7a7c0`; for a defect in code that did not exist in that commit, the location is the commit that introduced the defect. Rows found by the security review after the 1.0.0 release give "security review" (see "Security review after 1.0.0" below), and their locations are based on commit `a52619a`, the 1.0.0 release. |
 | Status | "open" or "closed" |
 
 Regression evidence comes in three kinds. It is written after "Evidence:", wrapped in backticks.
@@ -161,6 +161,9 @@ Regression evidence comes in three kinds. It is written after "Evidence:", wrapp
 | R-106 | low | Commit `5c75c32` | A failure message in the offline-variable test lost the date of the schedule estimate ("the 2026-11-20 schedule estimate 157"), which the other assertions of the same test keep. | Compared with the Korean original | Fixed: `5069a06`. Evidence: `tests/test_generator.py:2095` | change check 12 | closed |
 | R-107 | low | Commit `f9cf125` | This `behavioral:` commit, which translated the package's error and log messages, also moved `type(cache_dir).__name__` into a local variable `kind` in `macwinua/_generator.py` to keep the line under 130 characters. That is a structural change inside a behavioral commit. | `git show f9cf125 -- macwinua/_generator.py` | Not fixed: history is not rewritten. The behavior is the same. | change check 12 | closed |
 | R-108 | low | Commit `5c75c32` | The translation of a comment in `publish.yaml` said the uv checksum is written "in the six setup-uv steps of ci.yaml". The Korean meant six steps across this file and `ci.yaml`; each file has three. The cleanup pass after the translation found it. | Counted `astral-sh/setup-uv` in both workflows (3 and 3) and compared with the Korean original | Fixed: `de5af7b`. Evidence: `.github/workflows/publish.yaml:56` | full review | closed |
+| R-109 | medium | `macwinua/_adapters.py:153` | On Python 3.12 and 3.13 the JSON parser recurses once per nesting level in C. An API response nested several thousand levels deep fits under the 1 MiB limit and overflows a 1 MiB thread stack on the fetch thread, so the whole process died with SIGSEGV or SIGBUS instead of raising `RecursionError`. Python's official Alpine images build with 1 MiB thread stacks. The attacker has to control the HTTPS response: a compromised API, or interception with a certificate the machine trusts. | Reproduced: a body nested 400,000 levels deep crashed `python:3.12-alpine` and `python:3.13-alpine` with default settings, and 3.12.11 and 3.13.18 on macOS with `threading.stack_size(1 MiB)`. Python 3.11, 3.14, and 3.15 raised `RecursionError`, and so did `python:3.13-slim`. On the Alpine images the crash starts between 5,000 and 8,000 levels, so the cache file, at most 4 KiB, cannot reach it. | Fixed: `2a4dfaf`. Evidence: `test_r109_generator_survives_deeply_nested_api_response_on_small_thread_stack`, `test_r109_fetch_rejects_response_nested_too_deep`, `test_r109_fetch_reads_response_nested_to_limit_with_brackets_in_strings` | security review | closed |
+| R-110 | medium | `macwinua/_adapters.py:142`, `macwinua/_adapters.py:150`, `macwinua/_adapters.py:412-414` | The 2-second socket timeout applies to each socket operation, and a fetch has no overall time limit. A peer that sends a byte every second kept a fetch thread and its socket alive for weeks: a hostile proxy named in `https_proxy` that drags out its CONNECT reply, or a party that can answer for the API. The backoff that the overdue fetch started still ended after 10 minutes, and each window let every new instance start one more fetch that got stuck the same way, so a program that creates an instance per request piled up threads and sockets without bound. | Reproduced: with 8 concurrent callers on new instances, live fetch threads went 8, 16, and 24 over two backoff windows, for a trickling API body and for a trickling proxy alike. After the fix they stay at 8. | Fixed: `cae9976`. Evidence: `test_r110_generator_new_instances_do_not_fetch_again_after_backoff_while_overdue_fetch_runs` | security review | closed |
+| R-111 | low | `macwinua/_adapters.py:404-418` | Fetches that start before the first one misses its 2-second deadline each keep their thread and socket while a peer like the one in R-110 keeps sending. Their number is the number of instances that make a first call in those 2 seconds. The default `ua` starts one. | The R-110 reproduction: the fetches of the first 8 concurrent callers stay alive. | Not fixed: an overall time limit needs control of each socket read inside `urllib`, or a rewrite of the HTTP and proxy handling. Sharing one running fetch between instances was tried and dropped, because one stuck fetch then held every other instance on the same cache file to the schedule estimate, against R-011 and R-027. | security review | closed |
 
 ## Header capture
 
@@ -379,6 +382,8 @@ This section records where the repository rules could not be followed to the let
   - `96a02ad`: a `structural:` commit that removed the per-thread re-creation of the reentry mark from the fork reset, in the belief that it did nothing. That line did something (R-092), so strictly it was a behavioral change. History is not rewritten.
   - `98b6d3c` (R-089): the new test was seen failing first, and then the fix was made.
   - `39af182` also holds the R-083 fix, which is outside the two behaviors in its title (R-081, R-082), and `739c86d` holds two windows (R-085, R-086) of one principle (a reentrant call in the same thread). `3391bf0` also fixes the class docstring that the previous commit had left stale, and `9c3cb5a` the stale `_RETRY_AT` comment. `6a9b55c` names the change check result in its title, but the row of that table was written in `0a0db15`. History is not rewritten.
+- On R-109, the API-level test (`test_r109_generator_survives_deeply_nested_api_response_on_small_thread_stack`) fails only on Python 3.12 and 3.13. On the default 3.11 the smallest tests were seen failing first, and on 3.13 the API-level test was seen failing (the probe process died with SIGBUS) and then passing. This is an order exception.
+- `cae9976` (R-110) changed two existing tests that build a fetch that starts while an overdue fetch runs (`test_after_fork_hook_keeps_failure_suppression_set_later_by_another_source`, `test_generator_success_clears_retry_suppression_of_same_cache`). They cleared the backoff to build that state, and now they clear the record of overdue fetches too. Such a fetch still happens when it starts before the other one misses its deadline.
 - The commits that fixed the findings of the full refactoring review (change check 7) saw the failure as follows.
   - `2d9fe0b`: a `structural:` commit that merges the R-083 test, which called again in the same window (the moment the thread starts), into the R-085 test, and removes a trivial assertion from the signal test (that the loop runs at least once). The mutant that turns off the reentry mark still fails the remaining R-085 test alone. The R-083 evidence moved to that test.
   - `e3d3fd7`, `8d50c95` (R-095): `structural:` commits that add only checks that pass on the current code. In a copy, making the reentrant call always return `None`, or return an expired memo, made the first test fail, and removing the no-overwrite condition made the second test fail. The copy was then discarded.
@@ -463,9 +468,30 @@ The twenty-one findings of check 7 are six new defects (R-090, R-092 to R-096), 
 
 Two items that were written in prose as known limitations after check 6 moved to defect rows. One was fixed (R-091), and one was not (R-097).
 
+## Security review after 1.0.0
+
+On 2026-11-30, after the 1.0.0 release, one new security reviewer (Fable) read the package, the workflows, and `pyproject.toml` at commit `a52619a`. It reported two low findings and two notes.
+
+| Finding | Result |
+|---|---|
+| A deeply nested response kills the process on small thread stacks | R-109. The reviewer saw the crash only with stacks made small by hand. The official Alpine images turned out to crash with their default stack, so the row is medium. The reviewer's suggested fix counted brackets without skipping strings, and closing brackets inside strings defeat that count, so the fix skips strings and reads the same UTF-8 text as the parser. |
+| A fetch has no overall time limit | R-110, fixed, and R-111 for the part left over |
+| `version` accepts an `int` subclass whose own text reaches the headers | Not a defect. Only the calling code can build such a value. Data from outside cannot. |
+| `PYPI_TOKEN` is a repository secret | Not a defect. It is the same advice to the maintainer as the fourth finding of change check 17. |
+
 ## Verification
 
 Each record below describes the repository at the commit it names. The repository moved to English on 2026-11-30 (commit `5c75c32`), so statements about Korean text describe the earlier state.
+
+### Local verification of 1.0.1 (2026-11-30, commit `e650ad3`)
+
+The suite was run on this Mac (macOS, arm64) against commit `e650ad3`, and everything passed. After this commit only this ledger changed.
+
+- Python 3.11.18, 3.12.11, 3.13.18, 3.14.7, and 3.15.2: 419 passed, 1 skipped (the Linux-only fork test), and 3 deselected (the `live` tests) on each. Coverage on 3.11 with branches: 475 statements, 134 branches, nothing missed.
+- `uv lock --check`, `uv sync --locked`, `ruff format --check`, `ruff check`, and `mypy` passed.
+- `macwinua-1.0.1-py3-none-any.whl` (31593 bytes, 10 files) and `macwinua-1.0.1.tar.gz` (37108 bytes, 11 files) match the expected file lists, have no `Requires-Dist`, and pass the installed-package smoke test (version `1.0.1`, major 158).
+- On `python:3.12-alpine` and `python:3.13-alpine` with default settings and no network, a loopback API that answers with a body nested 400,000 levels deep killed the process with the 1.0.0 wheel from PyPI (exit code 139). With the 1.0.1 wheel the call returned a mac User-Agent.
+- The R-110 reproduction (8 concurrent callers on new instances, a peer that sends a byte every second, two backoff windows) kept 8 live fetch threads on `e650ad3`. On `a52619a` it reached 24.
 
 ### Live check on the day of the run (2026-11-29, commit `559653e`)
 
