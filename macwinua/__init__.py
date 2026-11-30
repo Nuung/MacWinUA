@@ -1,7 +1,4 @@
-"""Library that builds User-Agent and request header values identical to the ones real Chrome sends.
-
-The public names are the three in `__all__`.
-"""
+"""Library that builds User-Agent and request header values identical to the ones real Chrome sends."""
 
 from macwinua import _adapters
 from macwinua._chrome import UAError

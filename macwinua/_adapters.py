@@ -127,7 +127,6 @@ class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
         headers: http.client.HTTPMessage,
         newurl: str,
     ) -> urllib.request.Request | None:
-        """Build no request for the new location."""
         return None
 
 

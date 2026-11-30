@@ -247,10 +247,7 @@ def allowed_majors(current: int) -> tuple[int, int, int]:
 
 
 def check_version_type(version: object) -> int:
-    """Return the requested version when it is an integer, otherwise raise a `UAError` that says why.
-
-    This check does not need the current major.
-    """
+    """Return the requested version when it is an integer, otherwise raise a `UAError` that says why."""
     # A bool is a subtype of int, so it is rejected separately.
     if isinstance(version, bool) or not isinstance(version, int):
         raise UAError(f"version must be an integer, got {version!r} ({type(version).__name__})")
