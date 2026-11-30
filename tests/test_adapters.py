@@ -689,10 +689,13 @@ def test_overdue_fetch_keeps_live_failure_suppression_of_another_source(
     monkeypatch.setattr(_adapters, "_Fetch", lambda cache_file: real_fetch(cache_file, done=FailureWhileWaiting()))
     answer = _adapters.LiveMajorSource(tmp_path, ONE_DAY).current_major()
     retry_at = _adapters._RETRY_AT.get(cache_file)
+    # Once that failure backoff ends, only the record of overdue fetches keeps a new fetch from starting beside this one.
+    recorded = bool(_adapters._OVERDUE_RUNNING.get(cache_file))
     _adapters._reset_after_fork()
 
     assert answer is None, f"a fetch blocked at the gate gave an answer with a deadline of 0: {answer}"
     assert retry_at == failure_retry_at, f"the overdue fetch overwrote the live failure backoff of another source: {retry_at}"
+    assert recorded, "the overdue fetch was not recorded because the failure backoff of another source was live"
     assert _adapters._RETRY_AT.get(cache_file) == failure_retry_at, (
         f"the after-fork reset cleared the failure backoff of another source: {_adapters._RETRY_AT.get(cache_file)}"
     )
@@ -734,9 +737,11 @@ def test_r125_source_does_not_fetch_in_the_moment_an_overdue_fetch_fails(
     monkeypatch.setattr(_adapters, "_RETRY_AT", FailOnRead(_adapters._RETRY_AT))
     answer = _adapters.LiveMajorSource(tmp_path, ONE_DAY).current_major()
     unfinished = join_fetch_threads()
+    left_recorded = _adapters._OVERDUE_RUNNING.get(tmp_path / _adapters._CACHE_FILE_NAME)
 
     assert reached, "the first fetch did not reach the fake API, so no overdue fetch was set up"
     assert not unfinished, f"fetch threads did not end: {unfinished}"
+    assert not left_recorded, f"the overdue fetch stayed in the record after it failed: {left_recorded}"
     assert ended == [True], f"the overdue fetch did not fail and end while the second source read the backoff: {ended}"
     assert answer is None, f"the second source did not return the estimate right after the failure: {answer}"
     assert len(fake_api.requests) == 1, f"the second source fetched right after the failure: {len(fake_api.requests)} requests"

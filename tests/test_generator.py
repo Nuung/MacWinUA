@@ -1676,11 +1676,14 @@ def test_generator_success_right_after_deadline_leaves_no_suppression(
     timed_out = _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
     monkeypatch.setattr(_adapters, "_Fetch", real_fetch)
     unfinished = join_fetch_threads()
+    # A fetch that already ended must not enter the record of overdue fetches, where nothing would remove it.
+    left_recorded = _adapters._OVERDUE_RUNNING.get(tmp_path / CACHE_FILE_NAME)
 
     after_success = _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
 
     assert timed_out == MAC_USER_AGENT_157, f"the call that reported a timeout did not return the estimate 157: {timed_out}"
     assert not unfinished, f"the fetch thread did not end: {unfinished}"
+    assert not left_recorded, f"the fetch that ended before the overdue mark was recorded: {left_recorded}"
     assert after_success == MAC_USER_AGENT_158, (
         "the backoff stayed after a fetch that succeeded right after the deadline, so the new instance did not use the "
         f"API's 158: {after_success}"
