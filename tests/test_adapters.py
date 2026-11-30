@@ -575,10 +575,11 @@ def test_call_again_while_waiting_for_fetch_returns_at_once(
             waits.append(timeout)
             if not calls_again:
                 return super().wait(timeout)
-            answers_again.append(calls_again[0].current_major())
+            again = calls_again.pop()
+            answers_again.append(again.current_major())
             fake_api.gate.set()
             finished = super().wait(timeout)
-            answers_again.append(calls_again.pop().current_major())
+            answers_again.append(again.current_major())
             return finished
 
     real_fetch = _adapters._Fetch
