@@ -72,8 +72,8 @@ def estimate_gap_violation(estimate: int, live: int | None, today: datetime.date
     if live is None:
         return f"API 응답으로 다수 메이저를 정하지 못해 {today}의 추정 메이저 {estimate}와 견줄 수 없음"
     # 패키지가 온라인 값을 믿지 않는 기준과 같은 기준으로 견준다.
-    if abs(live - estimate) > _chrome.MAX_TRUSTED_GAP:
-        return f"{today}의 추정 메이저 {estimate}와 API의 다수 메이저 {live}의 차이가 {_chrome.MAX_TRUSTED_GAP}을 넘음"
+    if abs(live - estimate) > _chrome.MAX_MAJOR_GAP:
+        return f"{today}의 추정 메이저 {estimate}와 API의 다수 메이저 {live}의 차이가 {_chrome.MAX_MAJOR_GAP}을 넘음"
     return None
 
 
