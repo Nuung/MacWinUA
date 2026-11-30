@@ -351,6 +351,14 @@ class LiveMajorSource:
             return None if fetch.fetched is None else fetch.fetched.major
         finally:
             self._entered.inside = False
+            # Python 3.14는 `with`가 락을 얻은 바로 뒤에 시그널 처리기가 예외를 내면 `__exit__`을 부르지 않아, 락이 이 스레드에
+            # 남는다(CPython gh-148874). 남은 락을 여기서 푼다. 다시 들어온 호출과 조회 스레드는 이 `try`에 오지 않으므로, 여기서
+            # 이 스레드가 락을 제대로 쥐고 있는 때는 없다. 쥐지 않은 스레드가 풀면 `RLock`은 남의 락을 풀지 않고 `RuntimeError`를
+            # 낸다. `contextlib.suppress`를 쓰지 않는 것은, 그 호출 뒤 푸는 줄에 닿기 전에 시그널 처리기가 또 돌 수 있어서다.
+            try:
+                self._lock.release()
+            except RuntimeError:
+                pass
 
     def _start_fetch_locked(self, now: datetime.datetime) -> None:
         """락을 쥔 채로 부른다. 조회 스레드를 띄우고 그 조회를 진행 중으로 적는다. 실패 억제 중이면 띄우지 않는다.

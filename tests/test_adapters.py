@@ -520,6 +520,52 @@ def test_call_again_while_waiting_for_fetch_returns_at_once(
     assert len(fake_api.requests) == 2, f"두 조회 말고도 API에 요청이 감: {len(fake_api.requests)}번"
 
 
+class InterruptedRightAfterTaking:
+    """감싼 락을 처음 얻을 때 얻은 뒤에 `KeyboardInterrupt`를 낸다. `with` 구간에 들어가기 전이라 `__exit__`은 불리지 않는다.
+
+    Python 3.14에서 `with`가 락을 얻은 바로 뒤에 시그널 처리기가 예외를 낸 때(CPython gh-148874)와 같은 뒤 상태를 만든다.
+    """
+
+    def __init__(self, lock: Any) -> None:
+        self._lock = lock
+        self._armed = True
+
+    def __enter__(self) -> Any:
+        taken = self._lock.__enter__()
+        if self._armed:
+            self._armed = False
+            raise KeyboardInterrupt
+        return taken
+
+    def __exit__(self, *exc_info: Any) -> None:
+        self._lock.__exit__(*exc_info)
+
+    def release(self) -> None:
+        self._lock.release()
+
+
+@pytest.mark.usefixtures("unhurried")
+def test_interrupt_right_after_taking_lock_does_not_leave_lock_held(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-090: 락을 얻은 바로 뒤 `with` 구간에 들어가기 전에 예외가 나도, 그 락이 부른 스레드에 쥔 채로 남지 않는다.
+
+    남으면 다른 스레드의 호출과 조회 스레드가 그 락을 끝없이 기다린다. 인터프리터의 그 틈은 시험에서 맞출 수 없어,
+    락을 얻은 뒤 예외를 내는 감싸개로 같은 뒤 상태를 만든다. 그 뒤 다른 스레드의 호출이 조회를 띄워 답을 얻는지 본다.
+    """
+    fake_api.responses = [page(158, "")]
+    source = _adapters.LiveMajorSource(None, ONE_DAY)
+    monkeypatch.setattr(source, "_lock", InterruptedRightAfterTaking(source._lock))
+    with pytest.raises(KeyboardInterrupt):
+        source.current_major()
+    answers: list[int | None] = []
+    other = threading.Thread(target=lambda: answers.append(source.current_major()), daemon=True)
+    other.start()
+    other.join(5.0)
+
+    assert answers == [158], f"예외 뒤 락이 남아 다른 스레드의 호출이 돌아오지 못하거나 API의 158을 얻지 못함: {answers}"
+
+
 @pytest.mark.live
 def test_live_dominant_major_matches_offline_estimate_within_one() -> None:
     """실제 API의 배포 비율로 정한 메이저와 내장 일정으로 어림한 오늘의 메이저는 1 넘게 벌어지지 않는다."""
