@@ -289,8 +289,8 @@ class LiveMajorSource:
         # 아래 상태는 호출하는 스레드와 조회 스레드가 함께 쓰므로 락을 쥐고 읽고 쓴다. 락을 쥔 채로 기다리지는 않는다.
         # 락 안에 있는 스레드에서 시그널 처리기가 같은 출처를 다시 불러도 멈추지 않게, 같은 스레드가 다시 쥘 수 있는 락을 쓴다.
         self._lock = threading.RLock()
-        # 락을 쥔 스레드가 `current_major`의 락 구간에 겹쳐 들어간 깊이다. 락을 쥔 스레드만 바꾸므로 따로 지키지 않는다.
-        self._depth = 0
+        # 스레드마다 `current_major` 안에 있는지 적는 표시다. 그 스레드만 읽고 쓰므로 락으로 지키지 않는다.
+        self._entered = threading.local()
         self._memo: _FetchedMajor | None = None
         self._fetch: _Fetch | None = None
         _LIVE_SOURCES.add(self)
@@ -305,19 +305,23 @@ class LiveMajorSource:
         조회가 실패하면 그 뒤 10분 동안은 유효 기간이 0이어도 다시 묻지 않고 `None`을 돌려준다.
         같은 캐시 파일을 쓰는 다른 인스턴스의 조회가 실패한 때에도 같다. 마감을 넘긴 조회도 그때부터 같은 억제를 걸고,
         그 조회가 늦게라도 성공하면 억제를 푼다.
-        같은 스레드가 이 메서드의 락 구간 안에 있을 때 다시 들어온 호출(시그널 처리기 따위)은 기다리지도 조회를 띄우지도 않고,
-        기억해 둔 메이저가 살아 있으면 그것을, 아니면 `None`을 바로 돌려준다.
+        같은 스레드가 이 메서드 안에 있을 때 다시 들어온 호출(시그널 처리기 따위)은 락을 잡지도, 기다리지도, 조회를 띄우지도 않고,
+        기억해 둔 메이저가 살아 있으면 그것을, 아니면 `None`을 바로 돌려준다. 락 구간 안이든 조회를 기다리는 중이든 같다.
         """
-        start_error: RuntimeError | None = None
-        with self._lock:
-            self._depth += 1
-            try:
+        if getattr(self._entered, "inside", False):
+            # 바깥 호출이 락을 쥐었거나 조회를 기다리는 중이다. 여기서 기다리면 조회가 끝나지 못하거나 마감을 헛되이 쓴다.
+            # 기억값은 락 없이 읽는다. 속성 하나를 읽는 일이라 조회 스레드가 바꿔 끼우는 중에도 그 앞이나 뒤의 값 하나를 보고,
+            # 그 값은 바뀌지 않는 `_FetchedMajor`라 반쯤 쓴 상태가 없다.
+            memo = self._memo
+            return memo.major if memo is not None and memo.is_fresh(_now(), self._cache_ttl) else None
+        try:
+            # 켜기 전후 어디서 예외(시그널 처리기의 `KeyboardInterrupt` 따위)가 나도 표시가 켜진 채 남지 않게, `try` 안에서 켠다.
+            self._entered.inside = True
+            start_error: RuntimeError | None = None
+            with self._lock:
                 now = _now()
                 if self._memo is not None and self._memo.is_fresh(now, self._cache_ttl):
                     return self._memo.major
-                # 바깥 호출이 락을 쥐고 있어 조회가 끝나지 못하므로, 다시 들어온 호출은 기다리지도 띄우지도 않는다.
-                if self._depth > 1:
-                    return None
                 # 이미 도는 조회가 있으면 새로 띄우지 않고 그 조회를 함께 기다린다.
                 if self._fetch is None:
                     try:
@@ -325,27 +329,27 @@ class LiveMajorSource:
                     except RuntimeError as error:
                         start_error = error
                 fetch = None if self._fetch is None or self._fetch.overdue else self._fetch
-            finally:
-                self._depth -= 1
-        if start_error is not None:
-            # 스레드를 더 만들 수 없는 프로세스이거나 인터프리터가 끝나는 중이다.
-            # 로그 처리기가 다른 스레드에 이 출처를 부르게 하고 기다려도 그 스레드가 락에 막히지 않게, 락을 놓은 뒤에 남긴다.
-            _LOGGER.debug("조회 스레드를 띄우지 못해 일정 추정에 맡긴다: %r", start_error)
-        if fetch is None:
-            return None
-        if not fetch.done.wait(_FETCH_DEADLINE_SECONDS):
-            with self._lock:
-                fetch.overdue = True
-                # 끝나지 않는 조회 앞에서 같은 캐시를 쓰는 새 인스턴스마다 기다리고 스레드를 더 띄우지 않게 한다.
-                # 시간 초과로 깬 뒤 락을 잡기 전에 그 조회가 끝났으면 걸지 않는다. 성공이 푼 억제를 다시 걸지 않게 한다.
-                # 앞선 실패가 건 억제가 아직 살아 있으면 덮지 않는다. 이미 지난 항목만 남았으면 이 조회가 새로 건다.
-                now = _now()
-                retry_at = _RETRY_AT.get(fetch.cache_file)
-                if self._fetch is fetch and (retry_at is None or retry_at <= now):
-                    fetch.suppressed_until = _RETRY_AT[fetch.cache_file] = now + _RETRY_AFTER
-            _LOGGER.debug("Version History API가 마감 %s초 안에 답하지 않아 일정 추정에 맡긴다", _FETCH_DEADLINE_SECONDS)
-            return None
-        return None if fetch.fetched is None else fetch.fetched.major
+            if start_error is not None:
+                # 스레드를 더 만들 수 없는 프로세스이거나 인터프리터가 끝나는 중이다.
+                # 로그 처리기가 다른 스레드에 이 출처를 부르게 하고 기다려도 그 스레드가 락에 막히지 않게, 락을 놓은 뒤에 남긴다.
+                _LOGGER.debug("조회 스레드를 띄우지 못해 일정 추정에 맡긴다: %r", start_error)
+            if fetch is None:
+                return None
+            if not fetch.done.wait(_FETCH_DEADLINE_SECONDS):
+                with self._lock:
+                    fetch.overdue = True
+                    # 끝나지 않는 조회 앞에서 같은 캐시를 쓰는 새 인스턴스마다 기다리고 스레드를 더 띄우지 않게 한다.
+                    # 시간 초과로 깬 뒤 락을 잡기 전에 그 조회가 끝났으면 걸지 않는다. 성공이 푼 억제를 다시 걸지 않게 한다.
+                    # 앞선 실패가 건 억제가 아직 살아 있으면 덮지 않는다. 이미 지난 항목만 남았으면 이 조회가 새로 건다.
+                    now = _now()
+                    retry_at = _RETRY_AT.get(fetch.cache_file)
+                    if self._fetch is fetch and (retry_at is None or retry_at <= now):
+                        fetch.suppressed_until = _RETRY_AT[fetch.cache_file] = now + _RETRY_AFTER
+                _LOGGER.debug("Version History API가 마감 %s초 안에 답하지 않아 일정 추정에 맡긴다", _FETCH_DEADLINE_SECONDS)
+                return None
+            return None if fetch.fetched is None else fetch.fetched.major
+        finally:
+            self._entered.inside = False
 
     def _start_fetch_locked(self, now: datetime.datetime) -> None:
         """락을 쥔 채로 부른다. 조회 스레드를 띄우고 그 조회를 진행 중으로 적는다. 실패 억제 중이면 띄우지 않는다.
@@ -421,14 +425,14 @@ class LiveMajorSource:
         return fetched
 
     def reset_after_fork(self) -> None:
-        """fork로 생긴 자식 프로세스에서 락을 새로 만들고 락 구간의 깊이와 진행 중 표시를 지운다. 기억해 둔 메이저는 그대로 둔다.
+        """fork로 생긴 자식 프로세스에서 락과 스레드별 표시를 새로 만들고 진행 중 표시를 지운다. 기억해 둔 메이저는 그대로 둔다.
 
         진행 중이던 조회가 마감을 넘겨 건 억제가 그 시각 그대로 남아 있으면 그 억제도 지운다.
         자식에는 그 조회가 없어 성공으로 풀리지 않는다. 조회가 실패해 걸린 억제는 그대로 물려받는다.
         다른 인스턴스의 실패가 그 조회의 억제를 덮어쓴 것이어도 같다.
         """
         self._lock = threading.RLock()
-        self._depth = 0
+        self._entered = threading.local()
         fetch = self._fetch
         if fetch is not None and fetch.suppressed_until is not None:
             if _RETRY_AT.get(fetch.cache_file) == fetch.suppressed_until:
