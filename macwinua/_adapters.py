@@ -272,7 +272,7 @@ class LiveMajorSource:
 
     얻은 메이저는 유효 기간 동안 기억해 두고 파일 캐시에도 적어, 그동안은 API에 다시 묻지 않는다.
     락과 조회 상태는 인스턴스마다 따로 가진다. 한 인스턴스가 API를 기다려도 다른 인스턴스는 막히지 않는다.
-    조회가 실패한 뒤의 억제만은 같은 캐시 파일을 쓰는 인스턴스끼리 함께 쓴다.
+    조회가 실패하거나 마감을 넘긴 뒤의 억제만은 같은 캐시 파일을 쓰는 인스턴스끼리 함께 쓴다.
     """
 
     def __init__(self, cache_dir: pathlib.Path | None, cache_ttl: datetime.timedelta) -> None:
@@ -338,7 +338,7 @@ class LiveMajorSource:
         if retry_at is not None and now < retry_at:
             return None
         fetch = _Fetch(cache_file)
-        thread = threading.Thread(target=self._run_fetch, args=(fetch, now, cache_file), name=_FETCH_THREAD_NAME, daemon=True)
+        thread = threading.Thread(target=self._run_fetch, args=(fetch, now), name=_FETCH_THREAD_NAME, daemon=True)
         thread.start()
         return fetch
 
@@ -350,24 +350,24 @@ class LiveMajorSource:
         cache_dir = default_cache_dir(sys.platform) if self._cache_dir is None else self._cache_dir
         return None if cache_dir is None else cache_dir / _CACHE_FILE_NAME
 
-    def _run_fetch(self, fetch: _Fetch, now: datetime.datetime, cache_file: pathlib.Path | None) -> None:
+    def _run_fetch(self, fetch: _Fetch, now: datetime.datetime) -> None:
         """조회 스레드가 하는 일이다. 메이저를 얻어 기억해 두고, 조회가 끝났음을 기다리는 호출에 알린다.
 
         얻지 못했으면 같은 캐시 파일을 쓰는 인스턴스가 한동안 다시 묻지 않게 다음에 물을 시각을 적어 두고, 얻었으면 지운다.
         어떤 오류가 나도 스레드 밖으로 내보내지 않고, 진행 중 표시를 지워 다음 호출이 이 조회를 기다리지 않게 한다.
         """
         try:
-            fetch.fetched = self._load(now, cache_file)
+            fetch.fetched = self._load(now, fetch.cache_file)
         except Exception as error:
             # 예상한 실패는 안에서 이미 걸렀다. 여기서 놓치면 스레드가 죽으면서 오류를 stderr에 찍는다.
             _LOGGER.debug("메이저를 조회하다 예상하지 못한 오류가 났다: %r", error)
         finally:
             with self._lock:
                 if fetch.fetched is None:
-                    _RETRY_AT[cache_file] = _now() + _RETRY_AFTER
+                    _RETRY_AT[fetch.cache_file] = _now() + _RETRY_AFTER
                 else:
                     self._memo = fetch.fetched
-                    _RETRY_AT.pop(cache_file, None)
+                    _RETRY_AT.pop(fetch.cache_file, None)
                 self._fetch = None
             fetch.done.set()
 
