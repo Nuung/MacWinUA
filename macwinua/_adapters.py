@@ -325,8 +325,11 @@ class LiveMajorSource:
                 fetch.overdue = True
                 # 끝나지 않는 조회 앞에서 같은 캐시를 쓰는 새 인스턴스마다 기다리고 스레드를 더 띄우지 않게 한다.
                 # 시간 초과로 깬 뒤 락을 잡기 전에 그 조회가 끝났으면 걸지 않는다. 성공이 푼 억제를 다시 걸지 않게 한다.
-                if self._fetch is fetch and fetch.cache_file not in _RETRY_AT:
-                    _RETRY_AT[fetch.cache_file] = _now() + _RETRY_AFTER
+                # 앞선 실패가 건 억제가 아직 살아 있으면 덮지 않는다. 이미 지난 항목만 남았으면 이 조회가 새로 건다.
+                now = _now()
+                retry_at = _RETRY_AT.get(fetch.cache_file)
+                if self._fetch is fetch and (retry_at is None or retry_at <= now):
+                    _RETRY_AT[fetch.cache_file] = now + _RETRY_AFTER
                     fetch.suppressed = True
             _LOGGER.debug("Version History API가 마감 %s초 안에 답하지 않아 일정 추정에 맡긴다", _FETCH_DEADLINE_SECONDS)
             return None

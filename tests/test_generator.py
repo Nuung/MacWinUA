@@ -1534,6 +1534,46 @@ def test_generator_call_again_while_fetch_thread_starts_does_not_start_another(
 
 
 @pytest.mark.usefixtures("online")
+def test_generator_overdue_fetch_suppresses_even_with_expired_retry_entry(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """R-084: 앞선 실패가 남긴 억제 항목이 이미 지났어도, 마감을 넘긴 조회는 억제를 걸어 새 인스턴스가 조회를 더 띄우지 않는다.
+
+    실패 뒤 10분이 지나 다시 띄운 조회가 답하지 않는 API에 묶인 경우다. 시계를 멈추고, 같은 캐시 열쇠에
+    다시 물어도 되는 시각이 바로 지금인 억제 항목을 넣어 둔다. 첫 인스턴스는 마감 0으로 조회를 띄우고 돌아온다.
+    그 뒤 마감을 길게 늘려, 새 인스턴스가 조회를 띄우고 기다리면 게이트에 묶이게 한다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    monkeypatch.setattr(_adapters, "_now", lambda: CACHE_NOW)
+    _adapters._RETRY_AT[tmp_path / _adapters._CACHE_FILE_NAME] = CACHE_NOW
+    fake_api.gate.clear()
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
+    first_answer = _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
+    fetch_waiting = fake_api.wait_for_requests(1)
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
+    later: list[str] = []
+    calls = threading.Thread(
+        target=lambda: later.append(_generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")), daemon=True
+    )
+    calls.start()
+    calls.join(JOIN_TIMEOUT_SECONDS)
+    answered_while_fetching = list(later)
+    fake_api.gate.set()
+    calls.join(JOIN_TIMEOUT_SECONDS)
+    unfinished = join_fetch_threads()
+
+    assert first_answer == MAC_USER_AGENT_157, f"게이트에 막힌 조회가 마감 0에 답을 냄: {first_answer}"
+    assert fetch_waiting, "첫 인스턴스의 조회가 가짜 API에 닿지 않아 마감을 넘긴 조회를 만들지 못함"
+    assert not unfinished, f"게이트를 열었는데 조회 스레드가 끝나지 않음: {unfinished}"
+    assert len(fake_api.requests) == 1, (
+        f"지난 억제 항목 앞에서 마감을 넘긴 조회가 억제를 걸지 않아 새 인스턴스가 조회를 더 띄움: 요청 {len(fake_api.requests)}번"
+    )
+    assert answered_while_fetching == [MAC_USER_AGENT_157], (
+        f"마감을 넘긴 조회가 도는 동안 새 인스턴스가 바로 추정 157을 내지 않고 기다림: {answered_while_fetching}"
+    )
+
+
+@pytest.mark.usefixtures("online")
 def test_generator_retry_suppression_is_shared_by_instances_using_same_cache(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
