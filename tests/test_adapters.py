@@ -352,10 +352,11 @@ def test_source_skips_file_cache_when_default_cache_dir_is_unknown(
 
 @pytest.mark.usefixtures("unhurried")
 def test_after_fork_hook_resets_fetch_state(fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch) -> None:
-    """fork 뒤 자식에서 도는 재설정 함수는 살아 있는 출처의 락을 풀린 새 락으로 바꾸고 진행 중이던 조회 표시를 지운다.
+    """R-081: fork 뒤 자식에서 도는 재설정 함수는 살아 있는 출처의 락을 풀린 새 락으로 바꾸고 진행 중이던 조회 표시를 지운다.
 
     fork는 부른 스레드만 자식으로 옮긴다. 다른 스레드가 쥐고 있던 락과 진행 중 표시는 그대로 복제되어,
     재설정이 없으면 자식의 호출이 풀리지 않을 락이나 끝나지 않을 조회를 기다린다.
+    진행 중이던 조회가 마감을 넘겨 건 억제도 지운다. 자식에는 그 조회가 없어 성공으로 풀리지 않기 때문이다.
     실제로 fork하지 않고 그 상태를 만든 뒤 재설정 함수를 불러, 그 뒤의 호출이 새 조회를 띄워 답을 얻는지 본다.
     """
     fake_api.responses = [page(158, ""), dataclasses.replace(page(158, ""), ignores_gate=True)]
@@ -365,8 +366,6 @@ def test_after_fork_hook_resets_fetch_state(fake_api: FakeVersionHistoryApi, mon
     before_fork = source.current_major()
     fetch_in_progress = fake_api.wait_for_requests(1)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
-    # 마감을 넘긴 그 조회가 건 실패 억제를 지운다. 아래 호출이 억제에 막히지 않고 새 조회를 띄우는 경우를 본다.
-    monkeypatch.setattr(_adapters, "_RETRY_AT", {})
     # 다른 스레드가 락을 쥔 순간에 fork된 자식에서는 그 락을 풀어 줄 스레드가 없다.
     inherited_lock = source._lock
     assert inherited_lock.acquire(timeout=5.0), "출처의 락을 쥐지 못함"

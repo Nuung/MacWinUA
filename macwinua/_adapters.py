@@ -258,13 +258,14 @@ class _Fetch:
     """뒤에서 도는 조회 하나. 끝나면 `done`이 켜지고, 메이저를 얻었으면 `fetched`에 담긴다.
 
     `cache_file`은 이 조회가 쓰는 캐시 파일의 경로이고 실패 억제의 열쇠다.
-    기다리던 호출이 마감을 넘겨 돌아가면 `overdue`가 켜진다.
+    기다리던 호출이 마감을 넘겨 돌아가면 `overdue`가 켜지고, 그때 이 조회가 억제를 직접 걸었으면 `suppressed`도 켜진다.
     """
 
     cache_file: pathlib.Path | None
     done: threading.Event = dataclasses.field(default_factory=threading.Event)
     fetched: _FetchedMajor | None = None
     overdue: bool = False
+    suppressed: bool = False
 
 
 class LiveMajorSource:
@@ -309,7 +310,7 @@ class LiveMajorSource:
             # 이미 도는 조회가 있으면 새로 띄우지 않고 그 조회를 함께 기다린다.
             if self._fetch is None:
                 try:
-                    self._fetch = self._start_fetch_locked(now)
+                    self._start_fetch_locked(now)
                 except RuntimeError as error:
                     start_error = error
             fetch = None if self._fetch is None or self._fetch.overdue else self._fetch
@@ -323,24 +324,32 @@ class LiveMajorSource:
             with self._lock:
                 fetch.overdue = True
                 # 끝나지 않는 조회 앞에서 같은 캐시를 쓰는 새 인스턴스마다 기다리고 스레드를 더 띄우지 않게 한다.
-                _RETRY_AT.setdefault(fetch.cache_file, _now() + _RETRY_AFTER)
+                # 시간 초과로 깬 뒤 락을 잡기 전에 그 조회가 끝났으면 걸지 않는다. 성공이 푼 억제를 다시 걸지 않게 한다.
+                if self._fetch is fetch and fetch.cache_file not in _RETRY_AT:
+                    _RETRY_AT[fetch.cache_file] = _now() + _RETRY_AFTER
+                    fetch.suppressed = True
             _LOGGER.debug("Version History API가 마감 %s초 안에 답하지 않아 일정 추정에 맡긴다", _FETCH_DEADLINE_SECONDS)
             return None
         return None if fetch.fetched is None else fetch.fetched.major
 
-    def _start_fetch_locked(self, now: datetime.datetime) -> _Fetch | None:
-        """락을 쥔 채로 부른다. 조회 스레드를 띄워 그 조회를 돌려준다. 실패 억제 중이면 띄우지 않고 `None`을 돌려준다.
+    def _start_fetch_locked(self, now: datetime.datetime) -> None:
+        """락을 쥔 채로 부른다. 조회 스레드를 띄우고 그 조회를 진행 중으로 적는다. 실패 억제 중이면 띄우지 않는다.
 
-        스레드를 띄우지 못하면 `thread.start()`의 `RuntimeError`를 그대로 낸다.
+        스레드를 띄우지 못하면 진행 중 표시를 되돌리고 `thread.start()`의 `RuntimeError`를 그대로 낸다.
         """
         cache_file = self._cache_file()
         retry_at = _RETRY_AT.get(cache_file)
         if retry_at is not None and now < retry_at:
-            return None
+            return
         fetch = _Fetch(cache_file)
         thread = threading.Thread(target=self._run_fetch, args=(fetch, now), name=_FETCH_THREAD_NAME, daemon=True)
-        thread.start()
-        return fetch
+        # 스레드가 시작하기를 기다리는 사이에 시그널 처리기가 다시 들어와도 조회를 하나 더 띄우지 않게, 띄우기 전에 적는다.
+        self._fetch = fetch
+        try:
+            thread.start()
+        except RuntimeError:
+            self._fetch = None
+            raise
 
     def _cache_file(self) -> pathlib.Path | None:
         """캐시 파일의 경로를 돌려준다. 디렉터리를 받지 않았으면 운영체제의 기본 캐시 디렉터리 아래이고, 그것도 모르면 `None`이다.
@@ -398,8 +407,14 @@ class LiveMajorSource:
         return fetched
 
     def reset_after_fork(self) -> None:
-        """fork로 생긴 자식 프로세스에서 락을 새로 만들고 진행 중 표시를 지운다. 기억해 둔 메이저는 그대로 둔다."""
+        """fork로 생긴 자식 프로세스에서 락을 새로 만들고 진행 중 표시를 지운다. 기억해 둔 메이저는 그대로 둔다.
+
+        진행 중이던 조회가 마감을 넘겨 억제를 직접 걸었으면 그 억제도 지운다. 자식에는 그 조회가 없어 성공으로 풀리지 않는다.
+        조회가 실패해 걸린 억제는 그대로 물려받는다.
+        """
         self._lock = threading.RLock()
+        if self._fetch is not None and self._fetch.suppressed:
+            _RETRY_AT.pop(self._fetch.cache_file, None)
         self._fetch = None
 
 
