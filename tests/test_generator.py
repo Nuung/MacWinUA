@@ -1534,6 +1534,75 @@ def test_generator_call_again_while_fetch_thread_starts_does_not_start_another(
 
 
 @pytest.mark.usefixtures("online")
+def test_generator_call_again_while_fetch_thread_starts_does_not_wait(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-085: 조회 스레드를 띄우는 사이에 같은 스레드에서 다시 들어온 호출은 그 조회를 기다리지 않고 바로 일정 추정을 낸다.
+
+    스레드가 시작하기를 기다리는 동안 온 시그널의 처리기가 같은 생성기를 부르는 경우다.
+    띄우는 함수를 바꿔 끼워 그 순간에 다시 부른다. 바깥 호출이 락을 쥐고 있어 그 조회는 끝나지 못하므로,
+    다시 들어온 호출이 기다리면 마감을 헛되이 넘기고 조회를 마감 넘김으로 적는다.
+    마감은 라이브러리의 2초로 두고, 바깥 호출은 그 조회를 기다려 API의 값을 얻는지 본다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 2.0)
+    generator = _generator.HeaderGenerator()
+    real_start = threading.Thread.start
+    calls_again = [generator]
+    answers_again: list[str] = []
+
+    def start_then_call_again(self: threading.Thread) -> None:
+        real_start(self)
+        if self.name == FETCH_THREAD_NAME and calls_again:
+            answers_again.append(calls_again.pop().user_agent("mac"))
+
+    monkeypatch.setattr(threading.Thread, "start", start_then_call_again)
+    outer = generator.user_agent("mac")
+
+    assert answers_again == [MAC_USER_AGENT_157], (
+        f"스레드를 띄우는 사이에 다시 들어온 호출이 추정 157을 내지 않음: {answers_again}"
+    )
+    assert outer == MAC_USER_AGENT_158, (
+        f"다시 들어온 호출이 끝날 수 없는 조회를 기다려 마감 넘김으로 적어, 바깥 호출이 API의 158을 얻지 못함: {outer}"
+    )
+    assert len(fake_api.requests) == 1, f"조회 하나 말고도 API에 요청이 감: {len(fake_api.requests)}번"
+
+
+@pytest.mark.usefixtures("online")
+def test_generator_call_again_while_fetch_is_prepared_does_not_start_another(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-086: 조회를 진행 중으로 적기 전에 같은 스레드에서 다시 들어온 호출은 조회를 따로 띄우지 않고 바로 일정 추정을 낸다.
+
+    조회 기록을 만드는 사이에 온 시그널의 처리기가 같은 생성기를 부르는 경우다.
+    조회 기록을 만드는 함수를 바꿔 끼워 그 순간에 다시 부른다.
+    마감은 라이브러리의 2초로 두고, 바깥 호출은 자기 조회 하나를 기다려 API의 값을 얻는지 본다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 2.0)
+    generator = _generator.HeaderGenerator()
+    real_fetch = _adapters._Fetch
+    calls_again = [generator]
+    answers_again: list[str] = []
+
+    def call_again_then_prepare(cache_file: pathlib.Path | None) -> _adapters._Fetch:
+        if calls_again:
+            answers_again.append(calls_again.pop().user_agent("mac"))
+        return real_fetch(cache_file)
+
+    monkeypatch.setattr(_adapters, "_Fetch", call_again_then_prepare)
+    outer = generator.user_agent("mac")
+    unfinished = join_fetch_threads()
+
+    assert answers_again == [MAC_USER_AGENT_157], (
+        f"조회 기록을 만드는 사이에 다시 들어온 호출이 추정 157을 내지 않음: {answers_again}"
+    )
+    assert not unfinished, f"조회 스레드가 끝나지 않음: {unfinished}"
+    assert len(fake_api.requests) == 1, f"다시 들어온 호출이 조회를 따로 띄움: 요청 {len(fake_api.requests)}번"
+    assert outer == MAC_USER_AGENT_158, f"바깥 호출이 API의 158을 얻지 못함: {outer}"
+
+
+@pytest.mark.usefixtures("online")
 def test_generator_overdue_fetch_suppresses_even_with_expired_retry_entry(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:

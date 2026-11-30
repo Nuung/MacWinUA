@@ -354,10 +354,11 @@ def test_source_skips_file_cache_when_default_cache_dir_is_unknown(
 def test_after_fork_hook_resets_fetch_state(fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch) -> None:
     """R-081: fork 뒤 자식에서 도는 재설정 함수는 살아 있는 출처의 락을 풀린 새 락으로 바꾸고 진행 중이던 조회 표시를 지운다.
 
-    fork는 부른 스레드만 자식으로 옮긴다. 다른 스레드가 쥐고 있던 락과 진행 중 표시는 그대로 복제되어,
-    재설정이 없으면 자식의 호출이 풀리지 않을 락이나 끝나지 않을 조회를 기다린다.
+    fork는 부른 스레드만 자식으로 옮긴다. 다른 스레드가 락 구간 안에 있던 때의 락과 상태, 진행 중 표시는 그대로 복제되어,
+    재설정이 없으면 자식의 호출이 풀리지 않을 락이나 끝나지 않을 조회를 기다리거나, 다시 들어온 호출로 여겨져 묻지 않는다.
     진행 중이던 조회가 마감을 넘겨 건 억제도 지운다. 자식에는 그 조회가 없어 성공으로 풀리지 않기 때문이다.
-    실제로 fork하지 않고 그 상태를 만든 뒤 재설정 함수를 불러, 그 뒤의 호출이 새 조회를 띄워 답을 얻는지 본다.
+    실제로 fork하지 않고, 다른 스레드의 호출을 락 구간 안에 붙잡아 그 상태를 만든 뒤 재설정 함수를 불러,
+    그 뒤의 호출이 새 조회를 띄워 답을 얻는지 본다.
     """
     fake_api.responses = [page(158, ""), dataclasses.replace(page(158, ""), ignores_gate=True)]
     fake_api.gate.clear()
@@ -366,17 +367,29 @@ def test_after_fork_hook_resets_fetch_state(fake_api: FakeVersionHistoryApi, mon
     before_fork = source.current_major()
     fetch_in_progress = fake_api.wait_for_requests(1)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
-    # 다른 스레드가 락을 쥔 순간에 fork된 자식에서는 그 락을 풀어 줄 스레드가 없다.
-    inherited_lock = source._lock
-    assert inherited_lock.acquire(timeout=5.0), "출처의 락을 쥐지 못함"
+    # 락 구간 안에서 지금 시각을 묻는 순간에 붙잡아 둔다. fork된 자식에는 그 호출을 끝내 줄 스레드가 없다.
+    real_now = _adapters._now
+    inside, let_go = threading.Event(), threading.Event()
+
+    def now_held_inside_lock() -> datetime.datetime:
+        if threading.current_thread() is holder:
+            inside.set()
+            let_go.wait(5.0)
+        return real_now()
+
+    monkeypatch.setattr(_adapters, "_now", now_held_inside_lock)
+    holder = threading.Thread(target=source.current_major, daemon=True)
     answers: list[int | None] = []
     call = threading.Thread(target=lambda: answers.append(source.current_major()), daemon=True)
+    holder.start()
     try:
+        assert inside.wait(5.0), "다른 스레드의 호출이 락 구간 안에 들어가지 않음"
         _adapters._reset_after_fork()
         call.start()
         call.join(5.0)
     finally:
-        inherited_lock.release()
+        let_go.set()
+        holder.join(5.0)
 
     assert before_fork is None, f"게이트에 막힌 조회가 마감 0에 답을 냄: {before_fork}"
     assert fetch_in_progress, "첫 조회가 가짜 API에 닿지 않아 진행 중인 상태를 만들지 못함"

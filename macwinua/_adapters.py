@@ -287,6 +287,8 @@ class LiveMajorSource:
         # 아래 상태는 호출하는 스레드와 조회 스레드가 함께 쓰므로 락을 쥐고 읽고 쓴다. 락을 쥔 채로 기다리지는 않는다.
         # 락 안에 있는 스레드에서 시그널 처리기가 같은 출처를 다시 불러도 멈추지 않게, 같은 스레드가 다시 쥘 수 있는 락을 쓴다.
         self._lock = threading.RLock()
+        # 락을 쥔 스레드가 `current_major`의 락 구간에 겹쳐 들어간 깊이다. 락을 쥔 스레드만 바꾸므로 따로 지키지 않는다.
+        self._depth = 0
         self._memo: _FetchedMajor | None = None
         self._fetch: _Fetch | None = None
         _LIVE_SOURCES.add(self)
@@ -301,19 +303,28 @@ class LiveMajorSource:
         조회가 실패하면 그 뒤 10분 동안은 유효 기간이 0이어도 다시 묻지 않고 `None`을 돌려준다.
         같은 캐시 파일을 쓰는 다른 인스턴스의 조회가 실패한 때에도 같다. 마감을 넘긴 조회도 그때부터 같은 억제를 걸고,
         그 조회가 늦게라도 성공하면 억제를 푼다.
+        같은 스레드가 이 메서드의 락 구간 안에 있을 때 다시 들어온 호출(시그널 처리기 따위)은 기다리지도 조회를 띄우지도 않고,
+        기억해 둔 메이저가 살아 있으면 그것을, 아니면 `None`을 바로 돌려준다.
         """
         start_error: RuntimeError | None = None
         with self._lock:
-            now = _now()
-            if self._memo is not None and self._memo.is_fresh(now, self._cache_ttl):
-                return self._memo.major
-            # 이미 도는 조회가 있으면 새로 띄우지 않고 그 조회를 함께 기다린다.
-            if self._fetch is None:
-                try:
-                    self._start_fetch_locked(now)
-                except RuntimeError as error:
-                    start_error = error
-            fetch = None if self._fetch is None or self._fetch.overdue else self._fetch
+            self._depth += 1
+            try:
+                now = _now()
+                if self._memo is not None and self._memo.is_fresh(now, self._cache_ttl):
+                    return self._memo.major
+                # 바깥 호출이 락을 쥐고 있어 조회가 끝나지 못하므로, 다시 들어온 호출은 기다리지도 띄우지도 않는다.
+                if self._depth > 1:
+                    return None
+                # 이미 도는 조회가 있으면 새로 띄우지 않고 그 조회를 함께 기다린다.
+                if self._fetch is None:
+                    try:
+                        self._start_fetch_locked(now)
+                    except RuntimeError as error:
+                        start_error = error
+                fetch = None if self._fetch is None or self._fetch.overdue else self._fetch
+            finally:
+                self._depth -= 1
         if start_error is not None:
             # 스레드를 더 만들 수 없는 프로세스이거나 인터프리터가 끝나는 중이다.
             # 로그 처리기가 다른 스레드에 이 출처를 부르게 하고 기다려도 그 스레드가 락에 막히지 않게, 락을 놓은 뒤에 남긴다.
@@ -346,7 +357,6 @@ class LiveMajorSource:
             return
         fetch = _Fetch(cache_file)
         thread = threading.Thread(target=self._run_fetch, args=(fetch, now), name=_FETCH_THREAD_NAME, daemon=True)
-        # 스레드가 시작하기를 기다리는 사이에 시그널 처리기가 다시 들어와도 조회를 하나 더 띄우지 않게, 띄우기 전에 적는다.
         self._fetch = fetch
         try:
             thread.start()
@@ -410,12 +420,13 @@ class LiveMajorSource:
         return fetched
 
     def reset_after_fork(self) -> None:
-        """fork로 생긴 자식 프로세스에서 락을 새로 만들고 진행 중 표시를 지운다. 기억해 둔 메이저는 그대로 둔다.
+        """fork로 생긴 자식 프로세스에서 락을 새로 만들고 락 구간의 깊이와 진행 중 표시를 지운다. 기억해 둔 메이저는 그대로 둔다.
 
         진행 중이던 조회가 마감을 넘겨 억제를 직접 걸었으면 그 억제도 지운다. 자식에는 그 조회가 없어 성공으로 풀리지 않는다.
         조회가 실패해 걸린 억제는 그대로 물려받는다.
         """
         self._lock = threading.RLock()
+        self._depth = 0
         if self._fetch is not None and self._fetch.suppressed:
             _RETRY_AT.pop(self._fetch.cache_file, None)
         self._fetch = None
