@@ -2,6 +2,13 @@
 
 This file lists the changes in each MacWinUA release. Throughout 1.x the public names stay the same, and header values follow real Chrome (see "Versioning policy" in the README).
 
+## 1.0.1
+
+### Fixed
+
+- An API response nested several thousand levels deep, which still fits under the 1 MiB limit, crashed the whole process on Python 3.12 and 3.13 when threads have 1 MiB stacks, the default in Python's official Alpine images. The JSON parser recursed in C on the fetch thread and overflowed the stack. The library now reads a response only as UTF-8, and a response nested deeper than 32 levels counts as a failed fetch before it is parsed. The real response nests 6 levels.
+- A peer that sends a byte every second never trips the 2-second socket timeout, so it can keep a fetch running for weeks. That peer can be a hostile proxy named in `https_proxy`, or a party that can answer for the API. The backoff after such an overdue fetch still ended after 10 minutes, and every new instance then started one more fetch that got stuck the same way, so a program that creates an instance per request piled up threads and sockets. The backoff now lasts until the overdue fetch ends. Meanwhile, instances on that cache file use the schedule estimate even when another process has written a fresh value to the cache file, which 1.0.0 picked up after 10 minutes. Fetches that started before the first one missed its deadline still each hold a thread while the peer keeps sending.
+
 ## 1.0.0
 
 To migrate from 0.5.250826, see the table in "Migrating from 0.5 to 1.0" in the README. This section lists every change.

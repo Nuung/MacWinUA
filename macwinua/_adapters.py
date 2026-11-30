@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import pathlib
+import re
 import stat
 import sys
 import tempfile
@@ -53,6 +54,14 @@ _REPOSITORY_URL = "https://github.com/Nuung/MacWinUA"
 _MAX_PAGES = 5
 # Read at most this many bytes of response body per page. The response measured on 2026-11-29 was about 3 KiB.
 _MAX_RESPONSE_BYTES = 1024 * 1024
+# Refuse a response whose JSON nests deeper than this. The response measured on 2026-11-29 nests 6 levels.
+# On Python 3.12 and 3.13 the JSON parser recurses once per level in C. A body nested several thousand levels deep fits under the
+# size limit and overflows a 1 MiB thread stack (the size in Python's official Alpine images), which kills the whole process.
+_MAX_JSON_DEPTH = 32
+# A bracket or the quote that opens a string. Then the rest of a string after its opening quote, through its closing quote.
+# The quantifiers are possessive: the engine keeps no backtracking state per escape, which on a 1 MiB string took about 80 MB.
+_JSON_DEPTH_MARK = re.compile(r'[\[\]{}"]')
+_JSON_STRING_REST = re.compile(r'[^"\\]*+(?:\\.[^"\\]*+)*+"', re.DOTALL)
 # File name inside the cache directory and the file's schema number.
 # Raise the number when the format changes so old files are not read.
 _CACHE_FILE_NAME = "chrome-stable-major.json"
@@ -150,10 +159,34 @@ def _fetch_page(page_cursor: str) -> dict[str, Any]:
         body = response.read(_MAX_RESPONSE_BYTES + 1)
     if len(body) > _MAX_RESPONSE_BYTES:
         raise ValueError(f"API response body exceeds the {_MAX_RESPONSE_BYTES}-byte limit")
-    payload = json.loads(body)
+    payload = _parse_json(body)
     if not isinstance(payload, dict):
         raise ValueError(f"API response is not a JSON object: {type(payload).__name__}")
     return payload
+
+
+def _parse_json(body: bytes) -> object:
+    """Parse a UTF-8 JSON response body. Raise `ValueError` when it is not UTF-8, not JSON, or nested deeper than the limit.
+
+    The depth is counted before parsing, on the same text the parser reads, and brackets inside strings do not count.
+    A leading byte order mark is dropped, as `json.loads` drops it from UTF-8 bytes.
+    """
+    text = body.decode("utf-8-sig")
+    depth = 0
+    position = 0
+    while (mark := _JSON_DEPTH_MARK.search(text, position)) is not None:
+        if mark[0] == '"':
+            rest = _JSON_STRING_REST.match(text, mark.end())
+            if rest is None:
+                # The string never closes, so the parser stops there with an error before it nests any deeper.
+                break
+            position = rest.end()
+            continue
+        depth += 1 if mark[0] in "[{" else -1
+        if depth > _MAX_JSON_DEPTH:
+            raise ValueError(f"API response is nested deeper than {_MAX_JSON_DEPTH} levels")
+        position = mark.end()
+    return json.loads(text)
 
 
 def fetch_serving_releases() -> list[_chrome.ServingRelease]:
@@ -161,7 +194,7 @@ def fetch_serving_releases() -> list[_chrome.ServingRelease]:
 
     When the response has a next-page token, follow it and collect the releases, stopping after five pages.
     Raise `OSError` or `http.client.HTTPException` when the connection or HTTP fails.
-    Raise `ValueError` when the response is too large or unreadable, and `RecursionError` when the JSON is nested too deeply.
+    Raise `ValueError` when the response is too large, nested too deeply, or unreadable.
     """
     releases: list[_chrome.ServingRelease] = []
     page_cursor = ""
@@ -263,13 +296,14 @@ def _write_cache(path: pathlib.Path, fetched: _FetchedMajor) -> None:
         _LOGGER.debug("Could not write the cache file: %r", error)
 
 
-@dataclasses.dataclass(slots=True)
+@dataclasses.dataclass(slots=True, eq=False)
 class _Fetch:
     """One background fetch. When it ends, `done` is set, and a fetched major is stored in `fetched`.
 
-    `cache_file` is the path of the cache file this fetch uses, and the key of the backoff.
+    `cache_file` is the path of the cache file this fetch uses, and the key of the backoff. `thread` is the thread that runs it.
     When the waiting call passes the deadline and returns, `overdue` is set. If this fetch then started the backoff itself,
     `suppressed_until` holds the retry time of that backoff.
+    Fetches compare by identity, so a set can hold them.
     """
 
     cache_file: pathlib.Path | None
@@ -277,6 +311,17 @@ class _Fetch:
     fetched: _FetchedMajor | None = None
     overdue: bool = False
     suppressed_until: datetime.datetime | None = None
+    thread: threading.Thread | None = None
+
+
+# Overdue fetches that are still running, per cache file path. While one runs, no instance using that cache file starts another
+# fetch, even after the backoff has ended. A peer that sends a byte every second never trips the socket timeout and can keep a
+# fetch running for weeks, and otherwise every 10 minutes each new instance would leave one more thread stuck that way.
+# A fetch is added under the lock of the instance that started it and removed when it ends. Instances with different locks touch
+# the same set, but each add or remove is a single call that sees the set whole. The fork reset clears it, because the child has
+# none of these threads. Only a fetch whose thread is alive counts: a child forked between the check and the add in
+# `_mark_overdue` adds a fetch that no thread there will ever remove.
+_OVERDUE_RUNNING: dict[pathlib.Path | None, set[_Fetch]] = {}
 
 
 class LiveMajorSource:
@@ -285,7 +330,8 @@ class LiveMajorSource:
     It keeps a fetched major as a memo for the TTL and also writes it
     to the file cache, so it does not ask the API again meanwhile.
     Each instance has its own lock and fetch state. One instance waiting on the API does not block another.
-    Only the backoff after a failed or overdue fetch is shared, by instances that use the same cache file.
+    Only the backoff after a failed or overdue fetch is shared, by instances that use the same cache file. While an overdue fetch
+    is still running, that backoff does not end.
     """
 
     def __init__(self, cache_dir: pathlib.Path | None, cache_ttl: datetime.timedelta) -> None:
@@ -322,7 +368,7 @@ class LiveMajorSource:
         A call that arrives while an overdue fetch is still running returns `None` at once without waiting again.
         After a failed fetch, return `None` for the next 10 minutes without asking again, even when the TTL is 0.
         The same holds when the fetch of another instance using the same cache file failed. An overdue fetch also starts the same
-        backoff from that moment, and lifts the backoff if it succeeds late.
+        backoff from that moment, keeps it from ending while the fetch still runs, and lifts the backoff if it succeeds late.
         A reentrant call while the same thread is inside this method (from a signal handler, for example) takes no lock, does not
         wait, and starts no fetch. It returns the remembered major at once while that is fresh, and `None` otherwise. This holds
         both inside the locked section and while waiting for the fetch.
@@ -389,8 +435,9 @@ class LiveMajorSource:
         Called only inside the `try` of `current_major`. If an exception
         here leaves the lock held, that exception handling releases it.
         This keeps each new instance using the same cache from waiting on a fetch that never ends and from starting more threads.
-        If the fetch finished after the timed-out wait woke and before the lock was taken, do not start the backoff, so a backoff
-        that the success lifted is not started again.
+        Record the fetch among the overdue fetches still running, so no new fetch starts after the backoff while it runs.
+        If the fetch finished after the timed-out wait woke and before the lock was taken, do not record it and do not start the
+        backoff, so a backoff that the success lifted is not started again.
         Do not overwrite a backoff from an earlier failure while it is still
         live. If only an expired entry remains, this fetch starts a new one.
         """
@@ -398,23 +445,32 @@ class LiveMajorSource:
             fetch.overdue = True
             now = _now()
             retry_at = _RETRY_AT.get(fetch.cache_file)
-            if self._fetch is fetch and (retry_at is None or retry_at <= now):
-                fetch.suppressed_until = _RETRY_AT[fetch.cache_file] = now + _RETRY_AFTER
+            if self._fetch is fetch:
+                _OVERDUE_RUNNING.setdefault(fetch.cache_file, set()).add(fetch)
+                if retry_at is None or retry_at <= now:
+                    fetch.suppressed_until = _RETRY_AT[fetch.cache_file] = now + _RETRY_AFTER
 
     def _start_fetch_locked(self, now: datetime.datetime) -> None:
         """Start the fetch thread and set the in-flight marker. Call with the lock held. During a backoff, start nothing.
 
+        While an overdue fetch on the same cache file still runs, start nothing either, even after the backoff has ended.
         Set the in-flight marker after starting the thread. If starting raises (`RuntimeError`,
         `KeyboardInterrupt`), set nothing and let the exception propagate. The fetch thread must
         take this lock before it can finish, so setting the marker after the start is not too late.
         """
         cache_file = self._cache_file()
+        # Copy the set with its own method. On a build without the GIL, iterating it while another instance adds or removes a
+        # fetch raises `RuntimeError`, which the caller would take for a thread that cannot start.
+        overdue = _OVERDUE_RUNNING.get(cache_file, set()).copy()
+        # Decide on the overdue fetches before reading the backoff. A failing fetch writes its backoff before it leaves the
+        # record, and its thread is alive until after both, so a fetch that is gone or ended here has already written it.
+        stalled = any(stuck.thread and stuck.thread.is_alive() for stuck in overdue)
         retry_at = _RETRY_AT.get(cache_file)
-        if retry_at is not None and now < retry_at:
+        if stalled or (retry_at is not None and now < retry_at):
             return
         fetch = _Fetch(cache_file)
-        thread = threading.Thread(target=self._run_fetch, args=(fetch, now), name=_FETCH_THREAD_NAME, daemon=True)
-        thread.start()
+        fetch.thread = threading.Thread(target=self._run_fetch, args=(fetch, now), name=_FETCH_THREAD_NAME, daemon=True)
+        fetch.thread.start()
         self._fetch = fetch
 
     def _cache_file(self) -> pathlib.Path | None:
@@ -431,7 +487,8 @@ class LiveMajorSource:
 
         On failure, record the retry time so instances using the same
         cache file do not ask again for a while. On success, clear it.
-        No error escapes the thread. Clear the in-flight marker so the next call does not wait on this fetch.
+        No error escapes the thread. Clear the in-flight marker so the next call does not wait on this fetch, and remove the fetch
+        from the overdue fetches still running.
         """
         # When a log handler running on this thread calls the same source, make it answer at once like a reentrant call. If that
         # call waited on this fetch, the fetch would become overdue and the waiting call would fall back to the schedule estimate.
@@ -451,6 +508,7 @@ class LiveMajorSource:
                     self._memo = fetch.fetched
                     _RETRY_AT.pop(fetch.cache_file, None)
                 self._fetch = None
+                _OVERDUE_RUNNING.get(fetch.cache_file, set()).discard(fetch)
             fetch.done.set()
 
     def _load(self, now: datetime.datetime, cache_file: pathlib.Path | None) -> _FetchedMajor | None:
@@ -467,7 +525,7 @@ class LiveMajorSource:
                 return cached
         try:
             releases = fetch_serving_releases()
-        except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
+        except (OSError, http.client.HTTPException, ValueError) as error:
             _LOGGER.debug("Could not fetch serving releases from the Version History API: %r", error)
             return None
         major = _chrome.dominant_major(releases)
@@ -515,7 +573,9 @@ def _reset_after_fork() -> None:
     A fork copies only the calling thread into the child. The fetch thread is absent in the
     child, yet the lock it holds and the in-flight marker are copied as is. Left alone,
     calls in the child would wait for a lock nobody releases or a fetch that never ends.
+    For the same reason, forget the overdue fetches still running in the parent, or the child would never fetch again.
     """
+    _OVERDUE_RUNNING.clear()
     for source in list(_LIVE_SOURCES):
         source.reset_after_fork()
 

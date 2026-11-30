@@ -93,7 +93,7 @@ SERVING_BODY = SERVING_FIXTURE.read_bytes()
 JOIN_TIMEOUT_SECONDS = 5.0
 # A readable response followed by 1 MiB of spaces: the content is fine, but the size is over the limit.
 TOO_LARGE_BODY = SERVING_BODY + b" " * (1024 * 1024)
-# A body of 100,000 opening brackets in a row. The JSON parser nests that deep and raises `RecursionError`.
+# A body of 100,000 opening brackets in a row. The fetch refuses it for nesting too deep before the JSON parser reads it.
 DEEPLY_NESTED_BODY = b"[" * 100_000
 # In a new process, point the API at a loopback socket that accepts requests and never answers, make an online call, and
 # exit. The socket timeout is long, so if the fetch thread blocks process exit, the process takes a long time to end.
@@ -115,6 +115,36 @@ _adapters._FETCH_DEADLINE_SECONDS = 0
 print(_generator.HeaderGenerator(cache_dir=sys.argv[1]).user_agent("mac"))
 connection, _ = listener.accept()
 print(connection.recv(1024).split(b" ")[0].decode())
+"""
+# In a new process with 1 MiB thread stacks, serve an API response nested 400,000 levels deep (under the 1 MiB body limit) from
+# loopback, make an online call, and print the UA. Python's official Alpine images build with this thread stack size.
+# The argument is the cache directory.
+NESTED_API_PROBE = """
+import http.server
+import sys
+import threading
+
+from macwinua import _adapters, _generator
+
+threading.stack_size(1024 * 1024)
+body = b'{"releases": ' + b"[" * 400_000 + b"]" * 400_000 + b"}"
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+_adapters.API_BASE_URL = f"http://127.0.0.1:{server.server_address[1]}"
+print(_generator.HeaderGenerator(cache_dir=sys.argv[1]).user_agent("mac"))
 """
 # In a new process, stop the fetch thread from starting, then call the default `ua`. On the first log record, a DEBUG
 # log handler calls the same `ua` once in the same thread and once more in another thread, and waits for that thread to
@@ -712,6 +742,10 @@ def test_r013_generator_queries_win64_stable_serving_releases(
         ),
         pytest.param(CannedResponse(TOO_LARGE_BODY), id="too-large"),
         pytest.param(CannedResponse(DEEPLY_NESTED_BODY), id="deeply-nested"),
+        # R-117: the response is read only as UTF-8. A usable response with a byte that is not UTF-8 and the same response in
+        # UTF-16, which the JSON parser could read from bytes, both count as unreadable.
+        pytest.param(CannedResponse(serving_body(158)[:-1] + b', "note": "\xff"}'), id="not-utf8"),
+        pytest.param(CannedResponse(serving_body(158).decode().encode("utf-16")), id="utf-16"),
         # A major with 4001 digits makes the UA longer than 4,000 characters. The major accepts only 1 through 9999.
         pytest.param(CannedResponse(serving_body(10**4000)), id="major-with-4001-digits"),
         pytest.param(CannedResponse(serving_body(0)), id="major-zero"),
@@ -1361,6 +1395,20 @@ def test_generator_does_not_keep_process_alive_for_hung_api(tmp_path: pathlib.Pa
 
 
 @pytest.mark.usefixtures("online")
+def test_r109_generator_survives_deeply_nested_api_response_on_small_thread_stack(tmp_path: pathlib.Path) -> None:
+    """R-109: A response nested far too deep falls back to the schedule estimate, even with 1 MiB thread stacks.
+
+    On Python 3.12 and 3.13 the JSON parser recursed once per level in C on the fetch thread, overflowed the stack, and killed
+    the whole process. A crash shows up only as the exit of a process, so the test runs in a new one.
+    """
+    result = run_probe(NESTED_API_PROBE, str(tmp_path), stuck="process that read a deeply nested API response")
+
+    assert result.returncode == 0, f"probe failed (exit code {result.returncode}):\n{result.stdout}{result.stderr}"
+    printed = result.stdout.splitlines()
+    assert len(printed) == 1 and printed[0].startswith("Mozilla/5.0 (Macintosh;"), f"the call did not return a mac UA: {printed}"
+
+
+@pytest.mark.usefixtures("online")
 def test_generator_concurrent_calls_share_one_fetch(fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch) -> None:
     """When several threads call one generator together, the API fetch runs once.
 
@@ -1528,20 +1576,25 @@ def test_generator_suppresses_retry_for_ten_minutes(fake_api: FakeVersionHistory
 def test_generator_new_instances_do_not_fetch_again_while_overdue_fetch_is_running(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """R-079: While an overdue fetch runs, a new instance using the same cache file neither waits nor starts another fetch.
+    """R-079, R-110: While an overdue fetch runs, a new instance using the same cache file neither waits nor starts another fetch.
 
     Faced with a name lookup that never ends, a program that creates and drops instances quickly must not wait until the
-    deadline on every call or pile up threads. The first instance starts the fetch with deadline 0 and returns. The deadline
-    is then made long, so any call that waits for the fetch is held at the gate. Calling the first instance again also
-    returns at once. When the gate opens and that fetch succeeds, the backoff is lifted and the next new instance uses the
-    API value.
+    deadline on every call or pile up threads. The same holds after the 10-minute backoff: a peer that sends a byte every
+    second never trips the 2-second socket timeout, so a fetch can run for weeks, and each window after the backoff used to
+    add one stuck thread per new instance. The first instance starts the fetch with deadline 0 and returns. The clock then
+    moves 11 minutes on, past the backoff, and the deadline is made long, so any call that waits for the fetch is held at the
+    gate. Calling the first instance again also returns at once. When the gate opens and that fetch succeeds, the backoff is
+    lifted and the next new instance uses the API value.
     """
     pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    clock = [CACHE_NOW]
+    monkeypatch.setattr(_adapters, "_now", lambda: clock[0])
     fake_api.gate.clear()
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
     first = _generator.HeaderGenerator(cache_dir=tmp_path)
     first_answer = first.user_agent("mac")
     fetch_waiting = fake_api.wait_for_requests(1)
+    clock[0] = CACHE_NOW + datetime.timedelta(minutes=11)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
     later: list[str] = []
 
@@ -1557,10 +1610,13 @@ def test_generator_new_instances_do_not_fetch_again_while_overdue_fetch_is_runni
     fake_api.gate.set()
     calls.join(JOIN_TIMEOUT_SECONDS)
     unfinished = join_fetch_threads()
+    # A fetch that ended no longer holds anything back, but a record left behind would stay in memory for good.
+    left_recorded = _adapters._OVERDUE_RUNNING.get(tmp_path / CACHE_FILE_NAME)
     after_success = _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
 
     assert first_answer == MAC_USER_AGENT_157, f"the fetch held at the gate answered within deadline 0: {first_answer}"
     assert fetch_waiting, "the first instance's fetch did not reach the fake API, so no overdue fetch was set up"
+    assert not left_recorded, f"the ended fetch stayed in the record of overdue fetches: {left_recorded}"
     assert answered_while_fetching == [MAC_USER_AGENT_157] * 4, (
         "while the overdue fetch ran, the three new instances and the first instance waited instead of returning the "
         f"estimate 157 at once: {answered_while_fetching}"
@@ -1571,6 +1627,29 @@ def test_generator_new_instances_do_not_fetch_again_while_overdue_fetch_is_runni
         f"the backoff stayed after the late successful fetch, so the new instance did not use the API's 158: {after_success}"
     )
     assert len(fake_api.requests) == 1, f"requests other than the one fetch went to the API: {len(fake_api.requests)} requests"
+
+
+@pytest.mark.usefixtures("online")
+def test_r115_generator_fetches_despite_overdue_record_whose_thread_ended(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """R-115: A record of an overdue fetch whose thread no longer runs does not stop new fetches on that cache file.
+
+    A child forked inside a signal handler, between the check that the fetch is still in flight and the line that records
+    it, keeps such a record. The child has no fetch thread to remove it, so no instance on that cache file would fetch there
+    again. The test plants the record directly.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    ended = threading.Thread(target=lambda: None)
+    ended.start()
+    ended.join()
+    stale = _adapters._Fetch(tmp_path / CACHE_FILE_NAME, overdue=True, thread=ended)
+    _adapters._OVERDUE_RUNNING[stale.cache_file] = {stale}
+
+    user_agent = _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
+
+    assert user_agent == MAC_USER_AGENT_158, f"a record left by an ended thread kept the instance on the estimate: {user_agent}"
+    assert len(fake_api.requests) == 1, f"the instance did not fetch from the API: {len(fake_api.requests)} requests"
 
 
 @pytest.mark.usefixtures("online")
@@ -1597,11 +1676,14 @@ def test_generator_success_right_after_deadline_leaves_no_suppression(
     timed_out = _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
     monkeypatch.setattr(_adapters, "_Fetch", real_fetch)
     unfinished = join_fetch_threads()
+    # A fetch that already ended must not enter the record of overdue fetches, where nothing would remove it.
+    left_recorded = _adapters._OVERDUE_RUNNING.get(tmp_path / CACHE_FILE_NAME)
 
     after_success = _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
 
     assert timed_out == MAC_USER_AGENT_157, f"the call that reported a timeout did not return the estimate 157: {timed_out}"
     assert not unfinished, f"the fetch thread did not end: {unfinished}"
+    assert not left_recorded, f"the fetch that ended before the overdue mark was recorded: {left_recorded}"
     assert after_success == MAC_USER_AGENT_158, (
         "the backoff stayed after a fetch that succeeded right after the deadline, so the new instance did not use the "
         f"API's 158: {after_success}"
@@ -1777,9 +1859,10 @@ def test_generator_success_clears_retry_suppression_of_same_cache(
     _generator.HeaderGenerator(**arguments).user_agent("mac")
     first_fetch_waiting = fake_api.wait_for_requests(1)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
-    # Clear the backoff set by that overdue fetch. The case under test is a call below that starts a new fetch without
-    # being held by a backoff.
+    # Clear the backoff and the overdue mark set by that fetch. The case under test is a call below that starts a new fetch
+    # while the first one still runs, as a fetch started before the first one became overdue does.
     monkeypatch.setattr(_adapters, "_RETRY_AT", {})
+    monkeypatch.setattr(_adapters, "_OVERDUE_RUNNING", {})
     while_failed = _generator.HeaderGenerator(**arguments).user_agent("mac")
     fake_api.gate.set()
     unfinished = join_fetch_threads()

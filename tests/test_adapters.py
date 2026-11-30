@@ -10,6 +10,7 @@ import pathlib
 import subprocess
 import sys
 import threading
+import tracemalloc
 import urllib.error
 import urllib.request
 from typing import Any
@@ -17,7 +18,7 @@ from typing import Any
 import pytest
 
 from macwinua import _adapters, _chrome, _generator
-from tests._support import RELEASES_PATH, ROOT, CannedResponse, FakeVersionHistoryApi
+from tests._support import RELEASES_PATH, ROOT, CannedResponse, FakeVersionHistoryApi, join_fetch_threads
 
 FIRST_PAGE_TARGET = f"{RELEASES_PATH}?filter=endtime=none&pageSize=100"
 # Fixed moment used as "now" when compared with the fetch time in the cache.
@@ -116,6 +117,87 @@ def test_accepts_response_body_of_exactly_one_mebibyte(fake_api: FakeVersionHist
     assert len(fake_api.responses[0].body) == 1024 * 1024, f"the test body is not 1 MiB: {len(fake_api.responses[0].body)} bytes"
     collected = [release.major for release in releases]
     assert collected == [158], f"did not read the release from a body of exactly 1 MiB: {collected}"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(b'{"releases": ' + b"[" * 32 + b"]" * 32 + b"}", id="one-level-over-limit"),
+        # An escaped quote does not end a string, so the brackets after it are still inside the string. Closing brackets inside
+        # strings must not lower the count, or they would hide the real nesting.
+        pytest.param(b'{"releases": ' + b'["\\"]]", ' * 40 + b"[]" + b"]" * 40 + b"}", id="hidden-after-escape"),
+    ],
+)
+def test_r109_fetch_rejects_response_nested_too_deep(body: bytes, fake_api: FakeVersionHistoryApi) -> None:
+    """R-109: A response nested deeper than 32 levels fails with `ValueError` before the JSON parser reads it.
+
+    On Python 3.12 and 3.13 the parser recurses once per level in C, so a deep body under the 1 MiB limit overflows a 1 MiB thread
+    stack and kills the process instead of raising `RecursionError`.
+    """
+    fake_api.responses = [CannedResponse(body)]
+
+    with pytest.raises(ValueError, match="nested deeper than 32"):
+        _adapters.fetch_serving_releases()
+
+
+def test_r109_depth_check_and_parser_read_the_same_text(fake_api: FakeVersionHistoryApi) -> None:
+    """R-109: The JSON parser reads the text that the depth check counted, not the raw bytes.
+
+    U+2200 in UTF-32 is the bytes 00 00 22 00, and 22 is a quote in UTF-8. Read as UTF-8, only the first bracket counts: that
+    byte closes the first string early, and the next quote opens one that never ends and holds every other bracket. Given the
+    raw bytes, the parser would read them as UTF-32, where the body nests 100,000 levels deep. Given the counted text, it stops
+    at the first character.
+    """
+    body = ('["\u2200", ' + "[" * 100_000 + "]" * 100_000 + "]").encode("utf-32-be")
+    fake_api.responses = [CannedResponse(body)]
+
+    with pytest.raises(json.JSONDecodeError):
+        _adapters.fetch_serving_releases()
+
+
+def test_r109_fetch_reads_response_nested_to_limit_with_brackets_in_strings(fake_api: FakeVersionHistoryApi) -> None:
+    """R-109: A response nested exactly 32 levels deep is read, and brackets inside strings do not count toward the depth."""
+    release = {"version": "158.0.1.1", "fraction": 1, "fractionGroup": "1", "pinnable": False, "note": "[{" * 100}
+    padding = "[" * 31 + "]" * 31
+    fake_api.responses = [CannedResponse(f'{{"releases": [{json.dumps(release)}], "padding": {padding}}}'.encode())]
+
+    releases = _adapters.fetch_serving_releases()
+
+    collected = [release.major for release in releases]
+    assert collected == [158], f"did not read the release from a body nested exactly 32 levels deep: {collected}"
+
+
+def test_r113_fetch_reads_utf8_response_with_byte_order_mark(fake_api: FakeVersionHistoryApi) -> None:
+    """R-113: A UTF-8 response that starts with a byte order mark is read, as 1.0.0 read it. JSON lets parsers ignore the mark."""
+    fake_api.responses = [CannedResponse(b"\xef\xbb\xbf" + page(158, "").body)]
+
+    releases = _adapters.fetch_serving_releases()
+
+    collected = [release.major for release in releases]
+    assert collected == [158], f"did not read the release from a UTF-8 body with a byte order mark: {collected}"
+
+
+def test_r116_depth_check_keeps_memory_small_on_string_of_escapes() -> None:
+    """R-116: Checking a 1 MiB body that is one string of escapes stays within a few MiB of memory.
+
+    The pattern that skips a string kept backtracking state for every escape, so such a body took about 80 MB.
+    """
+    body = b'["' + b"\\n" * (512 * 1024 - 2) + b'"]'
+    # A run started with `-X tracemalloc` already traces. Leave that tracing on, and count only what this check adds.
+    tracing_before = tracemalloc.is_tracing()
+
+    if not tracing_before:
+        tracemalloc.start()
+    try:
+        tracemalloc.reset_peak()
+        before, _ = tracemalloc.get_traced_memory()
+        _adapters._parse_json(body)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        if not tracing_before:
+            tracemalloc.stop()
+
+    assert peak - before < 8 * 1024 * 1024, f"checking a {len(body)}-byte body took {peak - before} more bytes at its peak"
 
 
 def test_r037_fetch_closes_http_error_response_before_raising(fake_api: FakeVersionHistoryApi) -> None:
@@ -416,6 +498,8 @@ def test_after_fork_hook_keeps_failure_suppression_set_later_by_another_source(
     The fetch of the first source is blocked at the gate, becomes overdue, and starts a backoff. When that backoff has expired
     11 minutes later, the fetch of a second source using the same cache file fails and starts a new backoff. That failure backoff
     must stay live in the child, so the reset clears the backoff only when the first fetch started it.
+    While the overdue fetch runs, only a fetch that started before it became overdue can still fail. The test builds that state
+    by clearing the record of overdue fetches before the second source calls.
     """
     clock = [NOW]
     monkeypatch.setattr(_adapters, "_now", lambda: clock[0])
@@ -429,6 +513,9 @@ def test_after_fork_hook_keeps_failure_suppression_set_later_by_another_source(
     fetch_waiting = fake_api.wait_for_requests(1)
     clock[0] = NOW + datetime.timedelta(minutes=11)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
+    # While the overdue fetch runs, no new fetch starts on the same cache file. A fetch of the second source that started
+    # before the first one became overdue can still fail now, so clear the overdue mark to build that state.
+    monkeypatch.setattr(_adapters, "_OVERDUE_RUNNING", {})
     _adapters.LiveMajorSource(tmp_path, ONE_DAY).current_major()
     failure_retry_at = _adapters._RETRY_AT.get(cache_file)
 
@@ -603,13 +690,88 @@ def test_overdue_fetch_keeps_live_failure_suppression_of_another_source(
     monkeypatch.setattr(_adapters, "_Fetch", lambda cache_file: real_fetch(cache_file, done=FailureWhileWaiting()))
     answer = _adapters.LiveMajorSource(tmp_path, ONE_DAY).current_major()
     retry_at = _adapters._RETRY_AT.get(cache_file)
+    # Once that failure backoff ends, only the record of overdue fetches keeps a new fetch from starting beside this one.
+    recorded = bool(_adapters._OVERDUE_RUNNING.get(cache_file))
     _adapters._reset_after_fork()
 
     assert answer is None, f"a fetch blocked at the gate gave an answer with a deadline of 0: {answer}"
     assert retry_at == failure_retry_at, f"the overdue fetch overwrote the live failure backoff of another source: {retry_at}"
+    assert recorded, "the overdue fetch was not recorded because the failure backoff of another source was live"
     assert _adapters._RETRY_AT.get(cache_file) == failure_retry_at, (
         f"the after-fork reset cleared the failure backoff of another source: {_adapters._RETRY_AT.get(cache_file)}"
     )
+
+
+@pytest.mark.usefixtures("unhurried")
+def test_r125_source_does_not_fetch_in_the_moment_an_overdue_fetch_fails(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """R-125: A source does not start a fetch in the moment an overdue fetch on the same cache file fails and leaves the record.
+
+    A source that read the backoff before the failing fetch wrote it, and looked at the record after the fetch left it, saw
+    neither and fetched again right after the failure. The test lets the overdue fetch fail and end while the second source
+    reads the backoff, once the backoff of the overdue fetch has ended.
+    """
+    clock = [NOW]
+    monkeypatch.setattr(_adapters, "_now", lambda: clock[0])
+    fake_api.responses = [CannedResponse(b'{"error": {"code": 500, "status": "INTERNAL"}}', status=500)]
+    fake_api.gate.clear()
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
+    first = _adapters.LiveMajorSource(tmp_path, ONE_DAY)
+    first.current_major()
+    overdue = first._fetch
+    reached = fake_api.wait_for_requests(1)
+    clock[0] = NOW + datetime.timedelta(minutes=11)
+    ended: list[bool] = []
+
+    class FailOnRead(dict[pathlib.Path | None, datetime.datetime]):
+        """On the first read, take the value, then let the overdue fetch fail and end before handing the value back."""
+
+        def get(self, key: Any, default: Any = None) -> Any:
+            value = super().get(key, default)
+            if not ended and overdue is not None and overdue.thread is not None:
+                fake_api.gate.set()
+                overdue.thread.join(5.0)
+                ended.append(not overdue.thread.is_alive())
+            return value
+
+    monkeypatch.setattr(_adapters, "_RETRY_AT", FailOnRead(_adapters._RETRY_AT))
+    answer = _adapters.LiveMajorSource(tmp_path, ONE_DAY).current_major()
+    unfinished = join_fetch_threads()
+    left_recorded = _adapters._OVERDUE_RUNNING.get(tmp_path / _adapters._CACHE_FILE_NAME)
+
+    assert reached, "the first fetch did not reach the fake API, so no overdue fetch was set up"
+    assert not unfinished, f"fetch threads did not end: {unfinished}"
+    assert not left_recorded, f"the overdue fetch stayed in the record after it failed: {left_recorded}"
+    assert ended == [True], f"the overdue fetch did not fail and end while the second source read the backoff: {ended}"
+    assert answer is None, f"the second source did not return the estimate right after the failure: {answer}"
+    assert len(fake_api.requests) == 1, f"the second source fetched right after the failure: {len(fake_api.requests)} requests"
+
+
+class IterationFails(set[Any]):
+    """A set whose iteration raises, as iterating a set does on a build without the GIL while another thread changes it."""
+
+    def __iter__(self) -> Any:
+        raise RuntimeError("Set changed size during iteration")
+
+
+@pytest.mark.usefixtures("unhurried")
+def test_r118_source_copies_overdue_record_without_iterating_shared_set(
+    fake_api: FakeVersionHistoryApi, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """R-118, R-130: Deciding whether to start a fetch copies the shared record of overdue fetches with the set's own method.
+
+    Iterating the shared set raised `RuntimeError` on a build without the GIL when another instance changed it, and the caller
+    took that for a thread that cannot start. The test plants a record whose iteration always raises.
+    """
+    _adapters._OVERDUE_RUNNING[tmp_path / _adapters._CACHE_FILE_NAME] = IterationFails()
+    caplog.set_level(logging.DEBUG, logger="macwinua")
+
+    major = _adapters.LiveMajorSource(tmp_path, ONE_DAY).current_major()
+
+    assert major == 158, f"the source did not fetch the API's 158 past a record that cannot be iterated: {major}"
+    blamed = [message for message in caplog.messages if "Could not start the fetch thread" in message]
+    assert not blamed, f"the source blamed thread start for a record it iterated: {blamed}"
 
 
 @pytest.mark.usefixtures("unhurried")
