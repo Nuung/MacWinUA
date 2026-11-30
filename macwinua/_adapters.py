@@ -460,7 +460,9 @@ class LiveMajorSource:
         """
         cache_file = self._cache_file()
         retry_at = _RETRY_AT.get(cache_file)
-        overdue = tuple(_OVERDUE_RUNNING.get(cache_file, ()))
+        # Copy the set with its own method. On a build without the GIL, iterating it while another instance adds or removes a
+        # fetch raises `RuntimeError`, which the caller would take for a thread that cannot start.
+        overdue = _OVERDUE_RUNNING.get(cache_file, set()).copy()
         if (retry_at is not None and now < retry_at) or any(stuck.thread and stuck.thread.is_alive() for stuck in overdue):
             return
         fetch = _Fetch(cache_file)
