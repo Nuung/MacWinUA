@@ -1782,7 +1782,6 @@ def test_generator_does_not_deadlock_when_log_handler_calls_again() -> None:
     )
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows에는 SIGALRM과 setitimer가 없음")
 @pytest.mark.usefixtures("online")
 def test_generator_log_handler_in_fetch_thread_does_not_delay_first_answer(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -1822,6 +1821,7 @@ def test_generator_log_handler_in_fetch_thread_does_not_delay_first_answer(
     assert len(fake_api.requests) == 1, f"조회 하나 말고도 API에 요청이 감: {len(fake_api.requests)}번"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows에는 SIGALRM과 setitimer가 없음")
 @pytest.mark.usefixtures("online")
 def test_generator_does_not_deadlock_when_signal_handler_calls_again(tmp_path: pathlib.Path) -> None:
     """R-078: 주 스레드의 호출이 도는 사이에 온 시그널의 처리기가 같은 생성기를 다시 불러도 멈추지 않는다.
