@@ -65,7 +65,7 @@ To migrate from 0.5.250826, see the table in "Migrating from 0.5 to 1.0" in the 
 
 - Moved the development tools from Poetry to uv (CI uses uv 0.13.10). Use `uv sync` and `uv run pytest`.
 - Removed the pre-commit configuration. If you installed pre-commit following the old instructions, remove its git hook with `pre-commit uninstall`.
-- Publishing uses Trusted Publishing instead of a stored token.
+- The publish workflow uploads to PyPI with the repository secret `PYPI_TOKEN` while it exists and with Trusted Publishing otherwise. TestPyPI uploads use Trusted Publishing.
 
 ### Documentation and error messages
 

@@ -278,10 +278,10 @@ uv run mypy
 
 A repository admin does these steps once, before the publish workflow is used for the first time. A workflow file cannot do them.
 
-1. In the project settings on PyPI and TestPyPI, register a Trusted Publisher: owner `Nuung`, repository `MacWinUA`, workflow `publish.yaml`, and environment `pypi` on PyPI and `testpypi` on TestPyPI.
+1. In the project settings on TestPyPI, register a Trusted Publisher: owner `Nuung`, repository `MacWinUA`, workflow `publish.yaml`, and environment `testpypi`.
 2. In the GitHub repository settings, create the environments `pypi` and `testpypi` and add protection rules. Both require reviewers, and `pypi` allows deployments only from `v*` tags.
 3. Create the label `testpypi-publish`.
-4. Delete the repository secret `PYPI_TOKEN` that the old publish workflow used, and revoke that token in your PyPI account settings.
+4. The PyPI upload uses the repository secret `PYPI_TOKEN` while it exists and otherwise uses Trusted Publishing, so keep the secret until PyPI has a Trusted Publisher. To move to Trusted Publishing later, register one in the project settings on PyPI (owner `Nuung`, repository `MacWinUA`, workflow `publish.yaml`, and environment `pypi`), and then delete the secret and revoke the token on PyPI.
 
 A manual run (`workflow_dispatch`) needs the workflow file on the default branch. So before this workflow is merged into the default branch, upload an rc to TestPyPI by adding the `testpypi-publish` label to a PR from the same repository.
 
@@ -296,7 +296,7 @@ A manual run (`workflow_dispatch`) needs the workflow file on the default branch
 2. On a Mac, record the headers of real Chrome again and run the tests: `uv run python tools/capture_chrome_headers.py --out tests/data/ --mode headed`, then `uv run pytest`. The tool records HTTP/1.1 captures only. Take the HTTP/2 capture with the NetLog extraction command in "HTTP/2 capture command" in the defect ledger `docs/review-1.0.0.md`, and save it as `tests/data/chrome-<version>-mac-headed-h2.json` before running the tests. The header comparison test checks every headed Chrome capture in `tests/data/` against the date and the major of that capture.
 3. Bump the version with `uv version <new-version>`. Keep the classifier in `pyproject.toml` in step with it: `Development Status :: 4 - Beta` for a pre-release such as `1.1.0rc1`, and `Development Status :: 5 - Production/Stable` for a final release. `tests/test_project_config.py` checks this.
 4. Open a PR, get CI to pass, and merge it.
-5. Push a `v<version>` tag, and the publish workflow uploads the release to PyPI. It uploads with Trusted Publishing and no stored token, and the upload job runs in the GitHub environment `pypi`.
+5. Push a `v<version>` tag, and the publish workflow uploads the release to PyPI. It uploads with the repository secret `PYPI_TOKEN` while that secret exists and with Trusted Publishing otherwise, and the upload job runs in the GitHub environment `pypi`.
 
 A `v*` tag uploads to the real PyPI even for an rc version. Make test releases on TestPyPI only (run the publish workflow by hand, or add the `testpypi-publish` label to a PR from the same repository).
 
