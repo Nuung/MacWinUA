@@ -8,6 +8,7 @@ import os
 import pathlib
 import signal
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -92,6 +93,28 @@ JOIN_TIMEOUT_SECONDS = 5.0
 TOO_LARGE_BODY = SERVING_BODY + b" " * (1024 * 1024)
 # 여는 대괄호만 십만 겹 이어진 본문이다. JSON 해석기가 겹친 만큼 깊이 들어가다 `RecursionError`를 낸다.
 DEEPLY_NESTED_BODY = b"[" * 100_000
+# 새 프로세스에서 요청을 받기만 하고 답하지 않는 루프백 소켓을 API로 두고 온라인 호출을 한 뒤 끝낸다.
+# 소켓 시간 제한을 길게 늘려, 조회 스레드가 프로세스 종료를 막으면 그 프로세스는 오래 끝나지 않는다.
+# 인자는 캐시 디렉터리다. 호출이 낸 UA와, 소켓에 닿은 요청의 첫 낱말을 차례로 찍는다.
+HUNG_API_PROBE = """
+import socket
+import sys
+
+from macwinua import _adapters, _generator
+
+listener = socket.socket()
+listener.bind(("127.0.0.1", 0))
+listener.listen()
+listener.settimeout(5.0)
+_adapters.API_BASE_URL = f"http://127.0.0.1:{listener.getsockname()[1]}"
+_adapters._SOCKET_TIMEOUT_SECONDS = 60.0
+_adapters._FETCH_DEADLINE_SECONDS = 0
+print(_generator.HeaderGenerator(cache_dir=sys.argv[1]).user_agent("mac"))
+connection, _ = listener.accept()
+print(connection.recv(1024).split(b" ")[0].decode())
+"""
+# 위 탐침이 끝나기를 기다리는 상한(초)이다. 넘기면 조회 스레드가 프로세스 종료를 막은 것으로 본다.
+PROBE_TIMEOUT_SECONDS = 10.0
 
 
 def serving_body(major: int) -> bytes:
@@ -1134,6 +1157,30 @@ def test_r012_generator_first_call_does_not_wait_for_slow_api(
     assert explained, f"마감을 넘겨 추정을 쓴다는 것을 로그로 남기지 않음: {caplog.messages}"
     loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
     assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
+
+
+@pytest.mark.usefixtures("online")
+def test_generator_does_not_keep_process_alive_for_hung_api(tmp_path: pathlib.Path) -> None:
+    """R-077: API가 요청을 받고 답하지 않아도, 온라인 호출을 한 프로세스는 뒤에서 도는 조회를 기다리지 않고 끝난다.
+
+    조회가 끝나지 않는 일은 프로세스 종료 때에야 드러나므로 새 프로세스에서 본다. 상한을 넘기면 실패로 본다.
+    """
+    try:
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", HUNG_API_PROBE, str(tmp_path)],
+            cwd=ROOT,
+            env=dict(os.environ),
+            capture_output=True,
+            text=True,
+            timeout=PROBE_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"답하지 않는 API에 물은 프로세스가 {PROBE_TIMEOUT_SECONDS}초 안에 끝나지 않음. 조회 스레드가 종료를 막음")
+
+    assert result.returncode == 0, f"탐침이 실패로 끝남(종료 코드 {result.returncode}):\n{result.stdout}{result.stderr}"
+    printed = result.stdout.splitlines()
+    assert len(printed) == 2 and printed[0].startswith("Mozilla/5.0 (Macintosh;"), f"호출이 mac UA를 내지 않음: {printed}"
+    assert printed[1] == "GET", f"조회가 답하지 않는 API에 요청을 보내지 않아 매달린 조회를 만들지 못함: {printed}"
 
 
 @pytest.mark.usefixtures("online")
