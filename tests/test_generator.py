@@ -742,6 +742,10 @@ def test_r013_generator_queries_win64_stable_serving_releases(
         ),
         pytest.param(CannedResponse(TOO_LARGE_BODY), id="too-large"),
         pytest.param(CannedResponse(DEEPLY_NESTED_BODY), id="deeply-nested"),
+        # R-117: the response is read only as UTF-8. A usable response with a byte that is not UTF-8 and the same response in
+        # UTF-16, which the JSON parser could read from bytes, both count as unreadable.
+        pytest.param(CannedResponse(serving_body(158)[:-1] + b', "note": "\xff"}'), id="not-utf8"),
+        pytest.param(CannedResponse(serving_body(158).decode().encode("utf-16")), id="utf-16"),
         # A major with 4001 digits makes the UA longer than 4,000 characters. The major accepts only 1 through 9999.
         pytest.param(CannedResponse(serving_body(10**4000)), id="major-with-4001-digits"),
         pytest.param(CannedResponse(serving_body(0)), id="major-zero"),
