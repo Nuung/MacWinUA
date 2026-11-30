@@ -38,7 +38,7 @@ PROFILE_PLACEHOLDER = "<temp profile>"
 PAGE = b"<!doctype html><title>capture</title>"
 # Seconds to wait for Chrome to send its first request.
 CAPTURE_TIMEOUT_SECONDS = 30.0
-# Retry removing the temporary profile 50 times at 0.2 second intervals, about 10 seconds in all.
+# Retry removing the temporary profile for about 10 seconds in all.
 PROFILE_REMOVAL_ATTEMPTS = 50
 PROFILE_REMOVAL_INTERVAL_SECONDS = 0.2
 
