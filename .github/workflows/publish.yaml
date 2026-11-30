@@ -202,4 +202,14 @@ jobs:
           sha256sum -c ../SHA256SUMS
 
       - name: Upload to PyPI
-        run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/*
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Upload with the stored API token while the secret exists. Without it, use Trusted Publishing.
+          if [ -n "${UV_PUBLISH_TOKEN}" ]; then
+            uv publish --trusted-publishing never --check-url https://pypi.org/simple/ dist/*
+          else
+            unset UV_PUBLISH_TOKEN
+            uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/*
+          fi

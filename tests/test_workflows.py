@@ -9,6 +9,20 @@ from tests._support import ROOT, load_pyproject, pyproject_value, python_classif
 
 ALLOWED_ACTIONS = {"actions/checkout", "astral-sh/setup-uv"}
 PUBLISH_JOBS = {"publish-testpypi", "publish-pypi"}
+# The PyPI job has one uv publish command for the stored token and one for Trusted Publishing.
+PUBLISH_COMMAND_COUNTS = {"publish-testpypi": 1, "publish-pypi": 2}
+SECRET_OR_INDEX_TOKEN = r"\bsecrets\b\S*|PYPI_TOKEN|UV_PUBLISH_(?:TOKEN|USERNAME|PASSWORD)"
+# The only place a secret may appear: the env of the "Upload to PyPI" step of the publish-pypi job.
+PYPI_TOKEN_ENV = "UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}"
+# The PyPI upload uses the stored token only when the secret is set and Trusted Publishing otherwise.
+PYPI_UPLOAD_BRANCHES = re.compile(
+    r'(?m)^ +if \[ -n "\$\{UV_PUBLISH_TOKEN\}" \]; then\n'
+    r" +uv publish --trusted-publishing never .*dist/\*\n"
+    r" +else\n"
+    r" +unset UV_PUBLISH_TOKEN\n"
+    r" +uv publish --trusted-publishing always .*dist/\*\n"
+    r" +fi$"
+)
 # The form in which the documents state the CI uv version, for example "CI uses uv 0.13.10".
 DOCUMENTED_CI_UV_VERSION = re.compile(r"CI uses uv (\d+\.\d+\.\d+)")
 
@@ -136,31 +150,51 @@ def environment_violations() -> list[str]:
     ]
 
 
+def pypi_upload_step() -> str:
+    """Return the body of the "Upload to PyPI" step of the publish-pypi job."""
+    steps = [step for step in step_blocks(publish_jobs()["publish-pypi"]) if step.startswith("name: Upload to PyPI\n")]
+    assert len(steps) == 1, f'publish-pypi: expected exactly one "Upload to PyPI" step: found {len(steps)}'
+    return steps[0]
+
+
 def stored_token_violations() -> list[str]:
-    """Return the workflows that use stored secrets or index tokens."""
-    pattern = r"\bsecrets\b\S*|PYPI_TOKEN|UV_PUBLISH_(?:TOKEN|USERNAME|PASSWORD)"
-    return [
-        f"{name}: uses secrets or index tokens: {sorted(set(found))}"
+    """Return the secrets and index tokens used anywhere but the PyPI token in the env of the PyPI upload step."""
+    upload_step = pypi_upload_step()
+    violations = [
+        f"{name}: uses secrets or index tokens outside the PyPI upload step: {sorted(set(found))}"
         for name, text in workflow_texts().items()
-        if (found := re.findall(pattern, text))
+        if (found := re.findall(SECRET_OR_INDEX_TOKEN, text.replace(upload_step, "") if name == "publish.yaml" else text))
     ]
+    env = re.search(r"(?m)^        env:\n((?:          \S.*\n)+)", upload_step)
+    env_entries = [line.strip() for line in env[1].splitlines()] if env else []
+    if env_entries != [PYPI_TOKEN_ENV]:
+        violations.append(f"publish-pypi: the env of the upload step is not [{PYPI_TOKEN_ENV}]: {env_entries}")
+    if (secrets := re.findall(r"\bsecrets\b\S*", upload_step)) != ["secrets.PYPI_TOKEN"]:
+        violations.append(f"publish-pypi: the upload step does not use secrets.PYPI_TOKEN once and no other secret: {secrets}")
+    return violations
 
 
 def publish_argument_violations(required: dict[str, str]) -> list[str]:
-    """Return the arguments missing from the uv publish command of the publish jobs."""
+    """Return the arguments missing from the uv publish commands of the publish jobs."""
     violations: list[str] = []
     jobs = publish_jobs()
     for name, argument in required.items():
         commands = re.findall(r"(?m)^.*\buv publish\b.*$", jobs[name])
-        if len(commands) != 1:
-            violations.append(f"{name}: expected exactly one uv publish command: {commands}")
+        if len(commands) != PUBLISH_COMMAND_COUNTS[name]:
+            violations.append(f"{name}: expected {PUBLISH_COMMAND_COUNTS[name]} uv publish commands: {commands}")
         violations.extend(f"{name}: uv publish has no {argument} argument" for command in commands if argument not in command)
     return violations
 
 
 def trusted_publishing_violations() -> list[str]:
-    """Return the publish commands that do not force Trusted Publishing."""
-    return publish_argument_violations(dict.fromkeys(PUBLISH_JOBS, "--trusted-publishing always"))
+    """Check that TestPyPI forces Trusted Publishing and PyPI uses the token only when it is set, Trusted Publishing otherwise."""
+    violations = publish_argument_violations({"publish-testpypi": "--trusted-publishing always"})
+    if not PYPI_UPLOAD_BRANCHES.search(pypi_upload_step()):
+        violations.append(
+            "publish-pypi: the upload step does not run uv publish with --trusted-publishing never when UV_PUBLISH_TOKEN"
+            " is set, and otherwise unset it and run uv publish with --trusted-publishing always"
+        )
+    return violations
 
 
 def publish_url_violations() -> list[str]:
@@ -311,8 +345,8 @@ def test_workflow_permissions_are_least_privilege(check: Callable[[], list[str]]
     "check",
     [
         pytest.param(environment_violations, id="environment-per-index"),
-        pytest.param(stored_token_violations, id="no-pypi-token"),
-        pytest.param(trusted_publishing_violations, id="trusted-publishing-always"),
+        pytest.param(stored_token_violations, id="pypi-token-only-in-upload-step"),
+        pytest.param(trusted_publishing_violations, id="token-or-trusted-publishing"),
         pytest.param(publish_url_violations, id="testpypi-publish-url"),
         pytest.param(check_url_violations, id="check-url"),
         pytest.param(uv_cache_violations, id="cache-disabled"),
@@ -325,7 +359,10 @@ def test_workflow_permissions_are_least_privilege(check: Callable[[], list[str]]
     ],
 )
 def test_r035_publish_jobs_are_hardened(check: Callable[[], list[str]]) -> None:
-    """R-035: Publish jobs upload only through Trusted Publishing, without a token."""
+    """R-035: TestPyPI uploads only through Trusted Publishing.
+
+    PyPI uploads with the stored token while the secret exists and through Trusted Publishing otherwise.
+    """
     violations = check()
 
     assert not violations, "publish workflow violations:\n" + "\n".join(violations)
