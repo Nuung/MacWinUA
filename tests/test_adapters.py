@@ -143,9 +143,10 @@ def test_r109_fetch_rejects_response_nested_too_deep(body: bytes, fake_api: Fake
 def test_r109_depth_check_and_parser_read_the_same_text(fake_api: FakeVersionHistoryApi) -> None:
     """R-109: The JSON parser reads the text that the depth check counted, not the raw bytes.
 
-    U+2200 in UTF-32 is the bytes 00 00 22 00, and 22 is a quote in UTF-8. Read as UTF-8, every bracket of this body sits inside
-    a string, so the count stays low. Given the raw bytes, the parser would read them as UTF-32, where the body nests 100,000
-    levels deep. Given the counted text, it stops at the first character.
+    U+2200 in UTF-32 is the bytes 00 00 22 00, and 22 is a quote in UTF-8. Read as UTF-8, only the first bracket counts: that
+    byte closes the first string early, and the next quote opens one that never ends and holds every other bracket. Given the
+    raw bytes, the parser would read them as UTF-32, where the body nests 100,000 levels deep. Given the counted text, it stops
+    at the first character.
     """
     body = ('["\u2200", ' + "[" * 100_000 + "]" * 100_000 + "]").encode("utf-32-be")
     fake_api.responses = [CannedResponse(body)]
