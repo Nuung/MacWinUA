@@ -41,8 +41,8 @@ _FETCH_THREAD_NAME = "macwinua-fetch"
 # 조회가 실패하면 이 시간 동안은 API에 다시 묻지 않는다. 네트워크가 없는 곳에서 호출마다 마감까지 기다리지 않게 한다.
 _RETRY_AFTER = datetime.timedelta(minutes=10)
 # 캐시 파일 경로마다, 조회가 실패하거나 마감을 넘긴 뒤 다시 물어도 되는 시각이다. 같은 캐시를 쓰는 인스턴스끼리 억제를 함께 쓴다.
-# 파일 캐시 없이 도는 인스턴스의 열쇠는 `None`이다. 인스턴스 락 안에서 읽고 쓴다. 다른 인스턴스와는 락이 달라 겹칠 수 있지만,
-# 겹쳐도 어느 한쪽이 적은 결과가 남을 뿐이라 따로 락을 두지 않는다.
+# 파일 캐시 없이 도는 인스턴스의 열쇠는 `None`이다. 인스턴스 락 안에서 읽고 쓴다(fork 재설정은 스레드가 하나뿐인 자식에서 락 없이
+# 고친다). 다른 인스턴스와는 락이 달라 겹칠 수 있지만, 겹쳐도 어느 한쪽이 적은 결과가 남을 뿐이라 따로 락을 두지 않는다.
 _RETRY_AT: dict[pathlib.Path | None, datetime.datetime] = {}
 # API 요청의 User-Agent에 적어, API를 운영하는 쪽이 요청을 보낸 프로그램을 찾아볼 수 있게 한다.
 _REPOSITORY_URL = "https://github.com/Nuung/MacWinUA"
@@ -286,8 +286,10 @@ class LiveMajorSource:
         """
         self._cache_dir = cache_dir
         self._cache_ttl = cache_ttl
-        # 아래 상태는 호출하는 스레드와 조회 스레드가 함께 쓰므로 락을 쥐고 읽고 쓴다. 락을 쥔 채로 기다리지는 않는다.
-        # 락 안에 있는 스레드에서 시그널 처리기가 같은 출처를 다시 불러도 멈추지 않게, 같은 스레드가 다시 쥘 수 있는 락을 쓴다.
+        # 아래 상태는 호출하는 스레드와 조회 스레드가 함께 쓰므로 락을 쥐고 고친다. 다시 들어온 호출만 기억값을 락 없이 읽는다.
+        # 락을 쥔 채로는 조회 스레드가 시작하기만 기다리고, 조회가 끝나기는 기다리지 않는다.
+        # `current_major`는 끝날 때 그 스레드에 남은 락을 푼다. 쥐지 않은 스레드가 풀려 하면 남의 락을 풀지 않고 `RuntimeError`를
+        # 내야 하므로 `Lock`이 아니라 `RLock`을 쓴다.
         self._lock = threading.RLock()
         # 스레드마다 `current_major` 안에 있는지 적는 표시다. 그 스레드만 읽고 쓰므로 락으로 지키지 않는다.
         self._entered = threading.local()

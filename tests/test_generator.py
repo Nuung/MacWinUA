@@ -1663,7 +1663,7 @@ def test_generator_success_clears_retry_suppression_of_same_cache(
     _generator.HeaderGenerator(**arguments).user_agent("mac")
     first_fetch_waiting = fake_api.wait_for_requests(1)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
-    # 마감을 넘긴 그 조회가 건 실패 억제를 지운다. 아래 호출이 억제에 막히지 않고 새 조회를 띄우는 경우를 본다.
+    # 마감을 넘긴 그 조회가 건 억제를 지운다. 아래 호출이 억제에 막히지 않고 새 조회를 띄우는 경우를 본다.
     monkeypatch.setattr(_adapters, "_RETRY_AT", {})
     while_failed = _generator.HeaderGenerator(**arguments).user_agent("mac")
     fake_api.gate.set()
