@@ -432,6 +432,44 @@ def test_after_fork_hook_keeps_failure_suppression_set_later_by_another_source(
 
 
 @pytest.mark.usefixtures("unhurried")
+def test_overdue_fetch_keeps_live_failure_suppression_of_another_source(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """마감을 넘긴 조회는, 그 조회를 기다리는 사이에 같은 캐시 파일을 쓰는 다른 출처의 실패가 건 억제를 덮지 않는다.
+
+    덮으면 그 실패 억제가 마감을 넘긴 조회의 것으로 적혀, fork 뒤 재설정이 자식에서 그 억제를 지운다.
+    완료 표시의 기다림을 바꿔 끼워, 기다림이 시간 초과로 끝난 바로 뒤에 다른 출처의 실패가 억제를 건 상태를 만든다.
+    """
+    clock = [NOW]
+    monkeypatch.setattr(_adapters, "_now", lambda: clock[0])
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
+    fake_api.responses = [page(158, "")]
+    fake_api.gate.clear()
+    cache_file = tmp_path / _adapters._CACHE_FILE_NAME
+    failure_retry_at = NOW + datetime.timedelta(minutes=5)
+
+    class FailureWhileWaiting(threading.Event):
+        """기다림이 끝난 뒤, 다른 출처의 조회가 실패해 억제를 건 것처럼 적어 둔다."""
+
+        def wait(self, timeout: float | None = None) -> bool:
+            finished = super().wait(timeout)
+            _adapters._RETRY_AT[cache_file] = failure_retry_at
+            return finished
+
+    real_fetch = _adapters._Fetch
+    monkeypatch.setattr(_adapters, "_Fetch", lambda cache_file: real_fetch(cache_file, done=FailureWhileWaiting()))
+    answer = _adapters.LiveMajorSource(tmp_path, ONE_DAY).current_major()
+    retry_at = _adapters._RETRY_AT.get(cache_file)
+    _adapters._reset_after_fork()
+
+    assert answer is None, f"게이트에 막힌 조회가 마감 0에 답을 냄: {answer}"
+    assert retry_at == failure_retry_at, f"마감을 넘긴 조회가 다른 출처의 살아 있는 실패 억제를 덮음: {retry_at}"
+    assert _adapters._RETRY_AT.get(cache_file) == failure_retry_at, (
+        f"fork 뒤 재설정이 다른 출처의 실패 억제를 지움: {_adapters._RETRY_AT.get(cache_file)}"
+    )
+
+
+@pytest.mark.usefixtures("unhurried")
 def test_call_again_while_waiting_for_fetch_returns_at_once(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
