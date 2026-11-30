@@ -432,6 +432,41 @@ def test_after_fork_hook_keeps_failure_suppression_set_later_by_another_source(
 
 
 @pytest.mark.usefixtures("unhurried")
+def test_after_fork_hook_resets_reentry_mark_of_forking_thread(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-092: 호출 안에서 fork한 자식에서는, 재설정 뒤 fork를 부른 스레드가 다시 부른 호출도 새 조회를 띄워 답을 얻는다.
+
+    fork를 부른 스레드는 자식의 주 스레드가 되고, 그 스레드가 이 출처의 호출 안에 있다는 표시도 그대로 이어진다.
+    시그널 처리기 안에서 fork한 자식이 처리기에서 돌아오지 않으면(워커를 띄우는 서버 따위) 그 표시가 영영 켜져 있어,
+    자식의 호출이 모두 다시 들어온 호출로 여겨져 일정 추정만 낸다.
+    실제로 fork하지 않고, 바깥 호출이 조회를 기다리는 순간에 재설정 함수를 부른 뒤 같은 스레드에서 다시 부른다.
+    """
+    fake_api.responses = [page(158, ""), page(158, "")]
+    source = _adapters.LiveMajorSource(None, ONE_DAY)
+    calls_again = [source]
+    answers_after_reset: list[int | None] = []
+
+    class ForkOnWait(threading.Event):
+        """처음 기다릴 때만 fork 뒤 재설정을 부르고 같은 출처를 다시 부른다."""
+
+        def wait(self, timeout: float | None = None) -> bool:
+            if calls_again:
+                _adapters._reset_after_fork()
+                answers_after_reset.append(calls_again.pop().current_major())
+            return super().wait(timeout)
+
+    real_fetch = _adapters._Fetch
+    monkeypatch.setattr(_adapters, "_Fetch", lambda cache_file: real_fetch(cache_file, done=ForkOnWait()))
+    outer = source.current_major()
+
+    assert answers_after_reset == [158], (
+        f"재설정 뒤 fork를 부른 스레드의 호출이 새 조회를 띄워 API의 158을 얻지 못함: {answers_after_reset}"
+    )
+    assert outer == 158, f"바깥 호출이 자기 조회를 기다려 API의 158을 얻지 못함: {outer}"
+
+
+@pytest.mark.usefixtures("unhurried")
 def test_overdue_fetch_keeps_live_failure_suppression_of_another_source(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:

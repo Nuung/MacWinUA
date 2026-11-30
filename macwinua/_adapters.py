@@ -434,13 +434,16 @@ class LiveMajorSource:
         return fetched
 
     def reset_after_fork(self) -> None:
-        """fork로 생긴 자식 프로세스에서 락을 새로 만들고 진행 중 표시를 지운다. 기억해 둔 메이저는 그대로 둔다.
+        """fork로 생긴 자식 프로세스에서 락과 호출 안 표시를 새로 만들고 진행 중 표시를 지운다. 기억해 둔 메이저는 그대로 둔다.
 
+        fork를 부른 스레드가 이 출처의 호출 안에 있었으면 그 표시가 자식의 주 스레드에 이어진다. 그 호출에서 돌아오지 않는
+        자식(시그널 처리기 안에서 fork해 워커로 도는 경우 따위)도 이 출처를 쓸 수 있게 표시를 새로 만든다.
         진행 중이던 조회가 마감을 넘겨 건 억제가 그 시각 그대로 남아 있으면 그 억제도 지운다.
         자식에는 그 조회가 없어 성공으로 풀리지 않는다. 조회가 실패해 걸린 억제는 그대로 물려받는다.
         다른 인스턴스의 실패가 그 조회의 억제를 덮어쓴 것이어도 같다.
         """
         self._lock = threading.RLock()
+        self._entered = threading.local()
         fetch = self._fetch
         if fetch is not None and fetch.suppressed_until is not None:
             if _RETRY_AT.get(fetch.cache_file) == fetch.suppressed_until:
