@@ -61,8 +61,8 @@ def sdist_contents(path: pathlib.Path, metadata_name: str) -> tuple[set[str], st
 
 def file_violations(kind: str, found: set[str], expected: set[str]) -> list[str]:
     """찾은 파일 목록이 기대 목록과 다른 곳을 사유로 돌려준다."""
-    violations = [f"{kind}에 없는 파일: {name}" for name in sorted(expected - found)]
-    violations += [f"{kind}에 있으면 안 되는 파일: {name}" for name in sorted(found - expected)]
+    violations = [f"missing from the {kind}: {name}" for name in sorted(expected - found)]
+    violations += [f"unexpected in the {kind}: {name}" for name in sorted(found - expected)]
     return violations
 
 
@@ -73,29 +73,29 @@ def dist_violations(directory: pathlib.Path, version: str) -> tuple[list[str], l
     # uv build가 함께 두는 `.gitignore` 같은 파일은 배포물이 아니라서 보지 않는다.
     archives = sorted(path.name for path in directory.iterdir() if path.name.endswith((".whl", ".tar.gz")))
     if archives != sorted([wheel_name, sdist_name]):
-        return [], [f"배포물이 {wheel_name}와 {sdist_name} 둘이 아님: {archives}"]
+        return [], [f"the distributions are not exactly {wheel_name} and {sdist_name}: {archives}"]
     wheel_files, wheel_metadata = wheel_contents(directory / wheel_name, f"macwinua-{version}.dist-info/METADATA")
     sdist_files, sdist_metadata = sdist_contents(directory / sdist_name, f"macwinua-{version}/PKG-INFO")
     violations = file_violations("wheel", wheel_files, expected_wheel_files(version))
     violations += file_violations("sdist", sdist_files, expected_sdist_files(version))
-    violations += [f"wheel METADATA에 실행 의존이 있음: {name}" for name in requirements(wheel_metadata)]
-    violations += [f"sdist PKG-INFO에 실행 의존이 있음: {name}" for name in requirements(sdist_metadata)]
-    listing = [f"{wheel_name} (파일 {len(wheel_files)}개)", *sorted(wheel_files)]
-    listing += [f"{sdist_name} (파일 {len(sdist_files)}개)", *sorted(sdist_files)]
+    violations += [f"wheel METADATA has a runtime dependency: {name}" for name in requirements(wheel_metadata)]
+    violations += [f"sdist PKG-INFO has a runtime dependency: {name}" for name in requirements(sdist_metadata)]
+    listing = [f"{wheel_name} ({len(wheel_files)} files)", *sorted(wheel_files)]
+    listing += [f"{sdist_name} ({len(sdist_files)} files)", *sorted(sdist_files)]
     return listing, violations
 
 
 def main() -> int:
     """명령줄로 받은 배포물 디렉터리를 `pyproject.toml`의 버전으로 검사한다. 위반이 있으면 사유를 알리고 1로 끝난다."""
-    parser = argparse.ArgumentParser(description="배포물의 파일 목록과 실행 의존을 확인한다.")
-    parser.add_argument("directory", type=pathlib.Path, help="uv build가 배포물을 둔 디렉터리")
+    parser = argparse.ArgumentParser(description="Check the file list and runtime dependencies of the distributions.")
+    parser.add_argument("directory", type=pathlib.Path, help="directory where uv build put the distributions")
     options = parser.parse_args()
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 
     listing, violations = dist_violations(options.directory, version)
     print("\n".join(listing))
     if violations:
-        print("배포물 검사 실패:\n" + "\n".join(violations), file=sys.stderr)
+        print("Distribution check failed:\n" + "\n".join(violations), file=sys.stderr)
         return 1
     return 0
 

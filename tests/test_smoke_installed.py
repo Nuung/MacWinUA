@@ -14,7 +14,7 @@ from tests._support import ROOT
 def test_smoke_fails_when_package_is_loaded_from_repo() -> None:
     """저장소 루트에서 `-I` 없이 돌리면 패키지가 저장소에서 적재되므로, 스모크 도구는 검사하지 않고 종료 코드 3으로 끝난다.
 
-    종료 코드 3은 도구 파일이 없을 때 Python이 내는 2와 구별된다. 까닭은 stderr에 「저장소 안에서 적재됨」으로 알린다.
+    종료 코드 3은 도구 파일이 없을 때 Python이 내는 2와 구별된다. 까닭은 stderr에 「Loaded from inside the repository」로 알린다.
     설치 방식과 상관없이 저장소의 패키지가 잡히게 저장소 루트를 모듈 검색 경로에 넣는다.
     """
     result = subprocess.run(
@@ -27,7 +27,9 @@ def test_smoke_fails_when_package_is_loaded_from_repo() -> None:
     )
 
     assert result.returncode == 3, f"저장소의 패키지를 적재했는데 종료 코드가 3이 아님({result.returncode}):\n{result.stderr}"
-    assert "저장소 안에서 적재됨" in result.stderr, f"stderr가 저장소 안에서 적재됐다고 알리지 않음:\n{result.stderr}"
+    assert "Loaded from inside the repository" in result.stderr, (
+        f"stderr가 저장소 안에서 적재됐다고 알리지 않음:\n{result.stderr}"
+    )
 
 
 # R-063: 도구가 버전을 찍기만 하고 견주지 않아, 배포 정보 없이 적재된 패키지도 0으로 끝났다.
@@ -49,6 +51,8 @@ def test_r063_smoke_fails_when_package_has_no_distribution_info(tmp_path: pathli
         timeout=30,
     )
 
-    assert f"적재 위치: {(tmp_path / 'macwinua').resolve()}" in result.stdout, f"복사한 패키지를 적재하지 않음:\n{result.stdout}"
+    assert f"Loaded from: {(tmp_path / 'macwinua').resolve()}" in result.stdout, (
+        f"복사한 패키지를 적재하지 않음:\n{result.stdout}"
+    )
     assert result.returncode == 1, f"배포 정보 없는 적재인데 종료 코드가 1이 아님({result.returncode}):\n{result.stdout}"
     assert "0+unknown" in result.stderr, f"stderr가 배포 정보 없는 버전을 알리지 않음:\n{result.stderr}"

@@ -34,26 +34,28 @@ def main() -> int:
     """설치본의 적재 위치, 공개 이름, 버전, 두 플랫폼의 User-Agent를 확인해 찍는다. 어긋나면 까닭을 알리고 1로 끝난다."""
     location = pathlib.Path(macwinua.__file__).resolve()
     if location.is_relative_to(ROOT):
-        print(f"저장소 안에서 적재됨: {location}. 설치본을 보려면 python -I로 돌린다.", file=sys.stderr)
+        print(
+            f"Loaded from inside the repository: {location}. Run with python -I to test the installed package.", file=sys.stderr
+        )
         return LOADED_FROM_REPOSITORY
     # 네트워크와 파일 캐시를 쓰지 않게 한다. 패키지는 메이저를 정할 때마다 이 변수를 읽는다.
     os.environ["MACWINUA_OFFLINE"] = "1"
     problems: list[str] = []
     names = sorted(name for name in dir(macwinua) if not name.startswith("_"))
     if names != PUBLIC_NAMES or sorted(macwinua.__all__) != PUBLIC_NAMES:
-        problems.append(f"공개 이름이 {PUBLIC_NAMES}가 아님: {names}, __all__ {sorted(macwinua.__all__)}")
-    print(f"적재 위치: {location}")
-    print(f"버전: {macwinua.__version__}")
+        problems.append(f"public names are not {PUBLIC_NAMES}: {names}, __all__ {sorted(macwinua.__all__)}")
+    print(f"Loaded from: {location}")
+    print(f"Version: {macwinua.__version__}")
     # 설치본에는 늘 배포 정보가 있다. `0+unknown`은 패키지가 배포 정보를 찾지 못했을 때 내는 대체 버전이다.
     if macwinua.__version__ == "0+unknown":
-        problems.append(f"배포 정보를 찾지 못한 대체 버전임: {macwinua.__version__}")
+        problems.append(f"fallback version, the distribution metadata was not found: {macwinua.__version__}")
     for platform, pattern in USER_AGENT_PATTERNS.items():
         user_agent = macwinua.ua.user_agent(platform)
         print(f"{platform} User-Agent: {user_agent}")
         if not pattern.fullmatch(user_agent):
-            problems.append(f"{platform} User-Agent의 꼴이 다름: {user_agent}")
+            problems.append(f"{platform} User-Agent has the wrong shape: {user_agent}")
     if problems:
-        print("설치본 스모크 검사 실패:\n" + "\n".join(problems), file=sys.stderr)
+        print("Installed-package smoke check failed:\n" + "\n".join(problems), file=sys.stderr)
         return 1
     return 0
 

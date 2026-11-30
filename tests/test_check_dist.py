@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import pytest
 
-from tests._support import HANGUL, ROOT, load_pyproject, pyproject_value
+from tests._support import ROOT, load_pyproject, pyproject_value
 from tools import check_dist
 
 VERSION = pyproject_value(load_pyproject(), "project", "version")
@@ -153,7 +153,7 @@ def test_check_dist_fails_on_extra_or_missing_files_or_requires_dist(
 ) -> None:
     """기대 목록에서 한 군데만 바꿔 파일이 하나 더 있거나, 빠졌거나, 실행 의존이 있거나, 다른 배포물이 섞이면 실패한다.
 
-    실패한 까닭은 stderr에 한국어로 알린다. 바꾸기 전 배포물을 받는 것은 아래 양성 시험이 본다.
+    실패한 까닭은 stderr에 알린다. 바꾸기 전 배포물을 받는 것은 아래 양성 시험이 본다.
     """
     changed = expected_dist()
     culprit = change(changed)
@@ -164,7 +164,7 @@ def test_check_dist_fails_on_extra_or_missing_files_or_requires_dist(
 
     error = capsys.readouterr().err
     assert exit_code == 1, f"바꾼 배포물인데 종료 코드가 1이 아님: {exit_code}"
-    assert HANGUL.search(error) and culprit in error, f"실패한 까닭({culprit})을 stderr에 한국어로 알리지 않음: {error!r}"
+    assert culprit in error, f"실패한 까닭({culprit})을 stderr에 알리지 않음: {error!r}"
 
 
 def test_check_dist_accepts_expected_dist_and_lists_its_files(

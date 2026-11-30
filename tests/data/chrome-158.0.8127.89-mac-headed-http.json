@@ -7,7 +7,7 @@
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-extensions",
-    "--user-data-dir=<임시 프로필>",
+    "--user-data-dir=<temp profile>",
     "--accept-lang=en-US,en",
     "--new-window",
     "http://127.0.0.1:50411/"

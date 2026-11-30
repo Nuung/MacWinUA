@@ -7,9 +7,9 @@
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-extensions",
-    "--user-data-dir=<임시 프로필>",
+    "--user-data-dir=<temp profile>",
     "--accept-lang=en-US,en",
-    "--log-net-log=<임시 파일>",
+    "--log-net-log=<temp file>",
     "--net-log-capture-mode=Default",
     "--new-window",
     "https://versionhistory.googleapis.com/"
