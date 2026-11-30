@@ -435,39 +435,51 @@ def test_after_fork_hook_keeps_failure_suppression_set_later_by_another_source(
 def test_call_again_while_waiting_for_fetch_returns_at_once(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """R-088: 락을 놓고 조회를 기다리는 사이에 같은 스레드에서 다시 들어온 호출은 기다리지 않고 바로 `None`을 돌려준다.
+    """R-088: 락을 놓고 조회를 기다리는 사이에 같은 스레드에서 다시 들어온 호출은 기다리지 않고 바로 돌려준다.
 
     바깥 호출이 조회가 끝나기를 기다리는 동안 온 시그널의 처리기가 같은 출처를 부르는 경우다.
-    완료 표시의 기다림을 바꿔 끼워, 바깥 호출이 기다리기 시작하는 순간에 같은 스레드에서 다시 부른다.
-    그때는 게이트를 닫아 두어 조회가 끝나지 않으므로, 다시 들어온 호출이 기다리면 마감 2초를 헛되이 넘긴다.
-    다시 부른 뒤에 게이트를 열고, 바깥 호출은 그 조회를 기다려 API의 값을 얻는지 본다.
+    완료 표시의 기다림을 바꿔 끼워, 바깥 호출이 기다리기 시작하는 순간과 조회가 끝난 뒤에 같은 스레드에서 다시 부른다.
+    처음에는 게이트를 닫아 두어 조회가 끝나지 않으므로, 다시 들어온 호출이 기다리면 마감 2초를 헛되이 넘긴다.
+    그때 기억해 둔 메이저는 유효 기간이 지났으므로 `None`이어야 한다. 조회가 끝난 뒤에는 새로 기억한 메이저를 낸다.
     """
-    fake_api.responses = [page(158, "")]
-    fake_api.gate.clear()
+    fake_api.responses = [page(157, ""), page(158, "")]
+    clock = [NOW]
+    monkeypatch.setattr(_adapters, "_now", lambda: clock[0])
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 2.0)
     source = _adapters.LiveMajorSource(None, ONE_DAY)
-    calls_again = [source]
+    calls_again: list[_adapters.LiveMajorSource] = []
     answers_again: list[int | None] = []
     waits: list[float | None] = []
 
     class CallAgainOnWait(threading.Event):
-        """처음 기다릴 때만 같은 출처를 다시 부르고, 그 뒤 게이트를 열어 조회가 끝나기를 기다린다."""
+        """다시 부를 출처가 있으면, 기다리기 전에 다시 부르고 게이트를 열며, 조회가 끝난 뒤에 한 번 더 다시 부른다."""
 
         def wait(self, timeout: float | None = None) -> bool:
             waits.append(timeout)
-            if calls_again:
-                answers_again.append(calls_again.pop().current_major())
-                fake_api.gate.set()
-            return super().wait(timeout)
+            if not calls_again:
+                return super().wait(timeout)
+            answers_again.append(calls_again[0].current_major())
+            fake_api.gate.set()
+            finished = super().wait(timeout)
+            answers_again.append(calls_again.pop().current_major())
+            return finished
 
     real_fetch = _adapters._Fetch
     monkeypatch.setattr(_adapters, "_Fetch", lambda cache_file: real_fetch(cache_file, done=CallAgainOnWait()))
+    remembered = source.current_major()
+    clock[0] = NOW + datetime.timedelta(days=2)
+    fake_api.gate.clear()
+    calls_again.append(source)
+    waits.clear()
     outer = source.current_major()
 
-    assert answers_again == [None], f"조회를 기다리는 사이에 다시 들어온 호출이 `None`을 내지 않음: {answers_again}"
+    assert remembered == 157, f"첫 호출이 API의 157을 기억하지 않음: {remembered}"
+    assert answers_again == [None, 158], (
+        f"다시 들어온 호출이 유효 기간이 지난 기억값 대신 `None`을, 조회가 끝난 뒤에는 새 기억값 158을 내지 않음: {answers_again}"
+    )
     assert len(waits) == 1, f"다시 들어온 호출이 끝나지 않는 조회를 마감까지 기다림: 기다림 {len(waits)}번 {waits}"
     assert outer == 158, f"바깥 호출이 조회를 기다려 API의 158을 얻지 못함: {outer}"
-    assert len(fake_api.requests) == 1, f"조회 하나 말고도 API에 요청이 감: {len(fake_api.requests)}번"
+    assert len(fake_api.requests) == 2, f"두 조회 말고도 API에 요청이 감: {len(fake_api.requests)}번"
 
 
 @pytest.mark.live
