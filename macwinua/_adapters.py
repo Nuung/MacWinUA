@@ -355,7 +355,7 @@ class LiveMajorSource:
                 pass
 
     def _mark_overdue(self, fetch: _Fetch) -> None:
-        """`current_major`가 그 조회를 마감까지 기다리지 못했을 때 부른다. 그 조회를 마감 넘김으로 적고 억제를 건다.
+        """`current_major`가 마감까지 기다려도 그 조회가 끝나지 않았을 때 부른다. 그 조회를 마감 넘김으로 적고 억제를 건다.
 
         `current_major`의 `try` 안에서만 부른다. 여기서 락이 남으면 그 `finally`가 푼다.
         끝나지 않는 조회 앞에서 같은 캐시를 쓰는 새 인스턴스마다 기다리고 스레드를 더 띄우지 않게 한다.
