@@ -300,7 +300,7 @@ def _write_cache(path: pathlib.Path, fetched: _FetchedMajor) -> None:
 class _Fetch:
     """One background fetch. When it ends, `done` is set, and a fetched major is stored in `fetched`.
 
-    `cache_file` is the path of the cache file this fetch uses, and the key of the backoff.
+    `cache_file` is the path of the cache file this fetch uses, and the key of the backoff. `thread` is the thread that runs it.
     When the waiting call passes the deadline and returns, `overdue` is set. If this fetch then started the backoff itself,
     `suppressed_until` holds the retry time of that backoff.
     Fetches compare by identity, so a set can hold them.
@@ -311,6 +311,7 @@ class _Fetch:
     fetched: _FetchedMajor | None = None
     overdue: bool = False
     suppressed_until: datetime.datetime | None = None
+    thread: threading.Thread | None = None
 
 
 # Overdue fetches that are still running, per cache file path. While one runs, no instance using that cache file starts another
@@ -461,8 +462,8 @@ class LiveMajorSource:
         if (retry_at is not None and now < retry_at) or _OVERDUE_RUNNING.get(cache_file):
             return
         fetch = _Fetch(cache_file)
-        thread = threading.Thread(target=self._run_fetch, args=(fetch, now), name=_FETCH_THREAD_NAME, daemon=True)
-        thread.start()
+        fetch.thread = threading.Thread(target=self._run_fetch, args=(fetch, now), name=_FETCH_THREAD_NAME, daemon=True)
+        fetch.thread.start()
         self._fetch = fetch
 
     def _cache_file(self) -> pathlib.Path | None:
