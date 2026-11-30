@@ -10,6 +10,7 @@ import pathlib
 import subprocess
 import sys
 import threading
+import tracemalloc
 import urllib.error
 import urllib.request
 from typing import Any
@@ -168,6 +169,23 @@ def test_r113_fetch_reads_utf8_response_with_byte_order_mark(fake_api: FakeVersi
 
     collected = [release.major for release in releases]
     assert collected == [158], f"did not read the release from a UTF-8 body with a byte order mark: {collected}"
+
+
+def test_r116_depth_check_keeps_memory_small_on_string_of_escapes() -> None:
+    """R-116: Checking a 1 MiB body that is one string of escapes stays within a few MiB of memory.
+
+    The pattern that skips a string kept backtracking state for every escape, so such a body took about 80 MB.
+    """
+    body = b'["' + b"\\n" * (512 * 1024 - 2) + b'"]'
+
+    tracemalloc.start()
+    try:
+        _adapters._parse_json(body)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 8 * 1024 * 1024, f"checking a {len(body)}-byte body peaked at {peak} bytes"
 
 
 def test_r037_fetch_closes_http_error_response_before_raising(fake_api: FakeVersionHistoryApi) -> None:

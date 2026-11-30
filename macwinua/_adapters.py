@@ -59,8 +59,9 @@ _MAX_RESPONSE_BYTES = 1024 * 1024
 # size limit and overflows a 1 MiB thread stack (the size in Python's official Alpine images), which kills the whole process.
 _MAX_JSON_DEPTH = 32
 # A bracket or the quote that opens a string. Then the rest of a string after its opening quote, through its closing quote.
+# The quantifiers are possessive: the engine keeps no backtracking state per escape, which on a 1 MiB string took about 80 MB.
 _JSON_DEPTH_MARK = re.compile(r'[\[\]{}"]')
-_JSON_STRING_REST = re.compile(r'[^"\\]*(?:\\.[^"\\]*)*"', re.DOTALL)
+_JSON_STRING_REST = re.compile(r'[^"\\]*+(?:\\.[^"\\]*+)*+"', re.DOTALL)
 # File name inside the cache directory and the file's schema number.
 # Raise the number when the format changes so old files are not read.
 _CACHE_FILE_NAME = "chrome-stable-major.json"
