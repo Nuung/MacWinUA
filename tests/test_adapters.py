@@ -365,6 +365,8 @@ def test_after_fork_hook_resets_fetch_state(fake_api: FakeVersionHistoryApi, mon
     before_fork = source.current_major()
     fetch_in_progress = fake_api.wait_for_requests(1)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
+    # 마감을 넘긴 그 조회가 건 실패 억제를 지운다. 아래 호출이 억제에 막히지 않고 새 조회를 띄우는 경우를 본다.
+    monkeypatch.setattr(_adapters, "_RETRY_AT", {})
     # 다른 스레드가 락을 쥔 순간에 fork된 자식에서는 그 락을 풀어 줄 스레드가 없다.
     inherited_lock = source._lock
     assert inherited_lock.acquire(timeout=5.0), "출처의 락을 쥐지 못함"

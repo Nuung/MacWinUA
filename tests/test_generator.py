@@ -1420,6 +1420,52 @@ def test_generator_suppresses_retry_for_ten_minutes(fake_api: FakeVersionHistory
 
 
 @pytest.mark.usefixtures("online")
+def test_generator_new_instances_do_not_fetch_again_while_overdue_fetch_is_running(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """R-079: 마감을 넘긴 조회가 도는 동안, 같은 캐시 파일을 쓰는 새 인스턴스는 기다리지 않고 조회도 더 띄우지 않는다.
+
+    끝나지 않는 이름 조회 앞에서, 인스턴스를 짧게 쓰고 버리는 프로그램이 호출마다 마감까지 기다리고 스레드를 쌓지 않게 한다.
+    첫 인스턴스는 마감 0으로 조회를 띄우고 돌아온다. 그 뒤 마감을 길게 늘려, 어느 호출이든 조회를 기다리면 게이트에 묶이게 한다.
+    첫 인스턴스를 다시 불러도 바로 돌아온다. 게이트를 열어 그 조회가 성공하면 억제가 풀려, 다음 새 인스턴스는 API의 값을 쓴다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    fake_api.gate.clear()
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
+    first = _generator.HeaderGenerator(cache_dir=tmp_path)
+    first_answer = first.user_agent("mac")
+    fetch_waiting = fake_api.wait_for_requests(1)
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
+    later: list[str] = []
+
+    def call_while_fetching() -> None:
+        later.extend(_generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac") for _ in range(3))
+        later.append(first.user_agent("mac"))
+
+    calls = threading.Thread(target=call_while_fetching, daemon=True)
+    calls.start()
+    calls.join(JOIN_TIMEOUT_SECONDS)
+    answered_while_fetching = list(later)
+    fetch_threads = [thread for thread in threading.enumerate() if thread.name == FETCH_THREAD_NAME]
+    fake_api.gate.set()
+    calls.join(JOIN_TIMEOUT_SECONDS)
+    unfinished = join_fetch_threads()
+    after_success = _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
+
+    assert first_answer == MAC_USER_AGENT_157, f"게이트에 막힌 조회가 마감 0에 답을 냄: {first_answer}"
+    assert fetch_waiting, "첫 인스턴스의 조회가 가짜 API에 닿지 않아 마감을 넘긴 조회를 만들지 못함"
+    assert answered_while_fetching == [MAC_USER_AGENT_157] * 4, (
+        f"마감을 넘긴 조회가 도는 동안 새 인스턴스 셋과 첫 인스턴스가 바로 추정 157을 내지 않고 기다림: {answered_while_fetching}"
+    )
+    assert len(fetch_threads) == 1, f"마감을 넘긴 조회가 도는 동안 조회 스레드가 하나가 아님: {len(fetch_threads)}개"
+    assert not unfinished, f"게이트를 열었는데 조회 스레드가 끝나지 않음: {unfinished}"
+    assert after_success == MAC_USER_AGENT_158, (
+        f"늦게 성공한 조회 뒤에도 억제가 남아 새 인스턴스가 API의 158을 쓰지 않음: {after_success}"
+    )
+    assert len(fake_api.requests) == 1, f"조회 하나 말고도 API에 요청이 감: {len(fake_api.requests)}번"
+
+
+@pytest.mark.usefixtures("online")
 def test_generator_retry_suppression_is_shared_by_instances_using_same_cache(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
@@ -1474,6 +1520,8 @@ def test_generator_success_clears_retry_suppression_of_same_cache(
     _generator.HeaderGenerator(**arguments).user_agent("mac")
     first_fetch_waiting = fake_api.wait_for_requests(1)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
+    # 마감을 넘긴 그 조회가 건 실패 억제를 지운다. 아래 호출이 억제에 막히지 않고 새 조회를 띄우는 경우를 본다.
+    monkeypatch.setattr(_adapters, "_RETRY_AT", {})
     while_failed = _generator.HeaderGenerator(**arguments).user_agent("mac")
     fake_api.gate.set()
     unfinished = join_fetch_threads()
@@ -1633,6 +1681,8 @@ def test_generator_survives_fork_during_fetch(fake_api: FakeVersionHistoryApi, m
     before_fork = generator.user_agent("mac")
     fetch_in_progress = fake_api.wait_for_requests(1)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
+    # 마감을 넘긴 그 조회가 건 실패 억제를 지운다. 아래 호출이 억제에 막히지 않고 새 조회를 띄우는 경우를 본다.
+    monkeypatch.setattr(_adapters, "_RETRY_AT", {})
 
     child = os.fork()
     if child == 0:

@@ -40,7 +40,7 @@ _FETCH_DEADLINE_SECONDS = 2.0
 _FETCH_THREAD_NAME = "macwinua-fetch"
 # 조회가 실패하면 이 시간 동안은 API에 다시 묻지 않는다. 네트워크가 없는 곳에서 호출마다 마감까지 기다리지 않게 한다.
 _RETRY_AFTER = datetime.timedelta(minutes=10)
-# 캐시 파일 경로마다, 조회가 실패한 뒤 다시 물어도 되는 시각이다. 같은 캐시를 쓰는 인스턴스끼리 억제를 함께 쓴다.
+# 캐시 파일 경로마다, 조회가 실패하거나 마감을 넘긴 뒤 다시 물어도 되는 시각이다. 같은 캐시를 쓰는 인스턴스끼리 억제를 함께 쓴다.
 # 파일 캐시 없이 도는 인스턴스의 열쇠는 `None`이다. 읽기와 쓰기가 사전 연산 하나씩이라 따로 락을 두지 않는다.
 _RETRY_AT: dict[pathlib.Path | None, datetime.datetime] = {}
 # API 요청의 User-Agent에 적어, API를 운영하는 쪽이 요청을 보낸 프로그램을 찾아볼 수 있게 한다.
@@ -257,9 +257,11 @@ def _write_cache(path: pathlib.Path, fetched: _FetchedMajor) -> None:
 class _Fetch:
     """뒤에서 도는 조회 하나. 끝나면 `done`이 켜지고, 메이저를 얻었으면 `fetched`에 담긴다.
 
+    `cache_file`은 이 조회가 쓰는 캐시 파일의 경로이고 실패 억제의 열쇠다.
     기다리던 호출이 마감을 넘겨 돌아가면 `overdue`가 켜진다.
     """
 
+    cache_file: pathlib.Path | None
     done: threading.Event = dataclasses.field(default_factory=threading.Event)
     fetched: _FetchedMajor | None = None
     overdue: bool = False
@@ -296,7 +298,8 @@ class LiveMajorSource:
         마감 안에 얻지 못하면 예외를 내지 않고 `None`을 돌려준다. 조회는 뒤에서 끝까지 가고 얻은 값은 다음 호출이 쓴다.
         마감을 넘긴 조회가 아직 도는 동안 오는 호출은 다시 기다리지 않고 바로 `None`을 돌려준다.
         조회가 실패하면 그 뒤 10분 동안은 유효 기간이 0이어도 다시 묻지 않고 `None`을 돌려준다.
-        같은 캐시 파일을 쓰는 다른 인스턴스의 조회가 실패한 때에도 같다.
+        같은 캐시 파일을 쓰는 다른 인스턴스의 조회가 실패한 때에도 같다. 마감을 넘긴 조회도 그때부터 같은 억제를 걸고,
+        그 조회가 늦게라도 성공하면 억제를 푼다.
         """
         start_error: RuntimeError | None = None
         with self._lock:
@@ -319,6 +322,8 @@ class LiveMajorSource:
         if not fetch.done.wait(_FETCH_DEADLINE_SECONDS):
             with self._lock:
                 fetch.overdue = True
+                # 끝나지 않는 조회 앞에서 같은 캐시를 쓰는 새 인스턴스마다 기다리고 스레드를 더 띄우지 않게 한다.
+                _RETRY_AT.setdefault(fetch.cache_file, _now() + _RETRY_AFTER)
             _LOGGER.debug("Version History API가 마감 %s초 안에 답하지 않아 일정 추정에 맡긴다", _FETCH_DEADLINE_SECONDS)
             return None
         return None if fetch.fetched is None else fetch.fetched.major
@@ -332,7 +337,7 @@ class LiveMajorSource:
         retry_at = _RETRY_AT.get(cache_file)
         if retry_at is not None and now < retry_at:
             return None
-        fetch = _Fetch()
+        fetch = _Fetch(cache_file)
         thread = threading.Thread(target=self._run_fetch, args=(fetch, now, cache_file), name=_FETCH_THREAD_NAME, daemon=True)
         thread.start()
         return fetch
