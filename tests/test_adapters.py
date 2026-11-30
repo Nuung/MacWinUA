@@ -758,7 +758,7 @@ class IterationFails(set[Any]):
 def test_r118_source_copies_overdue_record_without_iterating_shared_set(
     fake_api: FakeVersionHistoryApi, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """R-118: Deciding whether to start a fetch copies the shared record of overdue fetches with the set's own method.
+    """R-118, R-130: Deciding whether to start a fetch copies the shared record of overdue fetches with the set's own method.
 
     Iterating the shared set raised `RuntimeError` on a build without the GIL when another instance changed it, and the caller
     took that for a thread that cannot start. The test plants a record whose iteration always raises.
