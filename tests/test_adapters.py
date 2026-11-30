@@ -36,10 +36,10 @@ print(any(hooks == {"after_in_child": adapters._reset_after_fork} for hooks in r
 """
 
 
-def page(major: int, next_page_token: str) -> CannedResponse:
+def page(major: int, next_cursor: str) -> CannedResponse:
     """release 하나와 다음 쪽 표가 든 API 응답 한 쪽을 만든다. 표가 빈 문자열이면 마지막 쪽이다."""
     release = {"version": f"{major}.0.1.1", "fraction": 0.1, "fractionGroup": "1", "pinnable": False}
-    return CannedResponse(json.dumps({"releases": [release], "nextPageToken": next_page_token}).encode())
+    return CannedResponse(json.dumps({"releases": [release], "nextPageToken": next_cursor}).encode())
 
 
 def test_package_logger_has_null_handler() -> None:

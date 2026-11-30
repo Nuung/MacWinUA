@@ -122,11 +122,11 @@ class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _fetch_page(page_token: str) -> dict[str, Any]:
+def _fetch_page(page_cursor: str) -> dict[str, Any]:
     """배포 중 release 응답의 한 쪽을 받아 온다. 다음 쪽 표를 주면 그 쪽을 묻는다."""
     url = API_BASE_URL + _RELEASES_QUERY
-    if page_token:
-        url += "&pageToken=" + urllib.parse.quote(page_token, safe="")
+    if page_cursor:
+        url += "&pageToken=" + urllib.parse.quote(page_cursor, safe="")
     request = urllib.request.Request(url, headers={"User-Agent": f"macwinua/{package_version()} (+{_REPOSITORY_URL})"})
     # 부를 때마다 새로 만들어, 그때의 프록시 환경 변수를 읽는다. 리다이렉트는 따라가지 않는다.
     opener = urllib.request.build_opener(_RefuseRedirect)
@@ -155,19 +155,19 @@ def fetch_serving_releases() -> list[_chrome.ServingRelease]:
     응답이 너무 크거나 읽을 수 없으면 `ValueError`를, JSON이 너무 깊게 겹쳐 있으면 `RecursionError`를 낸다.
     """
     releases: list[_chrome.ServingRelease] = []
-    page_token = ""
+    page_cursor = ""
     for _ in range(_MAX_PAGES):
-        payload = _fetch_page(page_token)
+        payload = _fetch_page(page_cursor)
         entries = payload.get("releases")
         if not isinstance(entries, list):
             raise ValueError(f"API 응답의 releases가 목록이 아니다: {type(entries).__name__}")
         releases.extend(_chrome.ServingRelease.from_api(entry) for entry in entries)
-        next_page_token = payload.get("nextPageToken")
-        if not next_page_token:
+        next_cursor = payload.get("nextPageToken")
+        if not next_cursor:
             break
-        if not isinstance(next_page_token, str):
-            raise ValueError(f"API 응답의 nextPageToken이 문자열이 아니다: {type(next_page_token).__name__}")
-        page_token = next_page_token
+        if not isinstance(next_cursor, str):
+            raise ValueError(f"API 응답의 nextPageToken이 문자열이 아니다: {type(next_cursor).__name__}")
+        page_cursor = next_cursor
     return releases
 
 
