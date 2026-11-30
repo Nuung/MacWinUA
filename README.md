@@ -294,7 +294,7 @@ A manual run (`workflow_dispatch`) needs the workflow file on the default branch
    ```
 
 2. On a Mac, record the headers of real Chrome again and run the tests: `uv run python tools/capture_chrome_headers.py --out tests/data/ --mode headed`, then `uv run pytest`. The tool records HTTP/1.1 captures only. Take the HTTP/2 capture with the NetLog extraction command in "HTTP/2 capture command" in the defect ledger `docs/review-1.0.0.md`, and save it as `tests/data/chrome-<version>-mac-headed-h2.json` before running the tests. The header comparison test checks every headed Chrome capture in `tests/data/` against the date and the major of that capture.
-3. Bump the version with `uv version <new-version>`. For the first final release without a pre-release marker, also raise the classifier in `pyproject.toml` to `Development Status :: 5 - Production/Stable`.
+3. Bump the version with `uv version <new-version>`. Keep the classifier in `pyproject.toml` in step with it: `Development Status :: 4 - Beta` for a pre-release such as `1.1.0rc1`, and `Development Status :: 5 - Production/Stable` for a final release. `tests/test_project_config.py` checks this.
 4. Open a PR, get CI to pass, and merge it.
 5. Push a `v<version>` tag, and the publish workflow uploads the release to PyPI. It uploads with Trusted Publishing and no stored token, and the upload job runs in the GitHub environment `pypi`.
 
