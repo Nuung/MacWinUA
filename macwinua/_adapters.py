@@ -282,7 +282,8 @@ class LiveMajorSource:
         self._cache_dir = cache_dir
         self._cache_ttl = cache_ttl
         # 아래 상태는 호출하는 스레드와 조회 스레드가 함께 쓰므로 락을 쥐고 읽고 쓴다. 락을 쥔 채로 기다리지는 않는다.
-        self._lock = threading.Lock()
+        # 락 안에 있는 스레드에서 시그널 처리기가 같은 출처를 다시 불러도 멈추지 않게, 같은 스레드가 다시 쥘 수 있는 락을 쓴다.
+        self._lock = threading.RLock()
         self._memo: _FetchedMajor | None = None
         self._fetch: _Fetch | None = None
         _LIVE_SOURCES.add(self)
@@ -297,6 +298,7 @@ class LiveMajorSource:
         조회가 실패하면 그 뒤 10분 동안은 유효 기간이 0이어도 다시 묻지 않고 `None`을 돌려준다.
         같은 캐시 파일을 쓰는 다른 인스턴스의 조회가 실패한 때에도 같다.
         """
+        start_error: RuntimeError | None = None
         with self._lock:
             now = _now()
             if self._memo is not None and self._memo.is_fresh(now, self._cache_ttl):
@@ -306,12 +308,14 @@ class LiveMajorSource:
                 try:
                     self._fetch = self._start_fetch_locked(now)
                 except RuntimeError as error:
-                    # 스레드를 더 만들 수 없는 프로세스이거나 인터프리터가 끝나는 중이다.
-                    _LOGGER.debug("조회 스레드를 띄우지 못해 일정 추정에 맡긴다: %r", error)
-                    return None
-            fetch = self._fetch
-            if fetch is None or fetch.overdue:
-                return None
+                    start_error = error
+            fetch = None if self._fetch is None or self._fetch.overdue else self._fetch
+        if start_error is not None:
+            # 스레드를 더 만들 수 없는 프로세스이거나 인터프리터가 끝나는 중이다.
+            # 로그 처리기가 다른 스레드에 이 출처를 부르게 하고 기다려도 그 스레드가 락에 막히지 않게, 락을 놓은 뒤에 남긴다.
+            _LOGGER.debug("조회 스레드를 띄우지 못해 일정 추정에 맡긴다: %r", start_error)
+        if fetch is None:
+            return None
         if not fetch.done.wait(_FETCH_DEADLINE_SECONDS):
             with self._lock:
                 fetch.overdue = True
@@ -390,7 +394,7 @@ class LiveMajorSource:
 
     def reset_after_fork(self) -> None:
         """fork로 생긴 자식 프로세스에서 락을 새로 만들고 진행 중 표시를 지운다. 기억해 둔 메이저는 그대로 둔다."""
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._fetch = None
 
 

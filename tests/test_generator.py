@@ -113,6 +113,82 @@ print(_generator.HeaderGenerator(cache_dir=sys.argv[1]).user_agent("mac"))
 connection, _ = listener.accept()
 print(connection.recv(1024).split(b" ")[0].decode())
 """
+# 새 프로세스에서 조회 스레드를 띄우지 못하게 한 뒤 기본 `ua`를 부른다. DEBUG 로그 처리기는 처음 받은 로그에서 같은 `ua`를
+# 같은 스레드에서 한 번, 다른 스레드에서 한 번 더 부르고 그 스레드가 끝나기를 기다린다. 다른 스레드의 호출이 남기는 로그가
+# 이 처리기가 쥔 처리기 락에 막히지 않게, 그 호출 전에 로그 수준을 올려 둔다.
+# 세 호출이 낸 UA를 끝난 차례대로 찍는다. 처리기가 부른 두 호출이 먼저 끝난다.
+LOG_REENTRY_PROBE = """
+import logging
+import threading
+
+from macwinua import ua
+
+real_start = threading.Thread.start
+
+
+def refuse_fetch_thread(self):
+    if self.name == "macwinua-fetch":
+        raise RuntimeError("can't start new thread")
+    real_start(self)
+
+
+class CallAgain(logging.Handler):
+    def emit(self, record):
+        if not called_again:
+            called_again.append(record.getMessage())
+            print(ua.user_agent("win"))
+            logger.setLevel(logging.INFO)
+            other = threading.Thread(target=lambda: print(ua.user_agent("win")))
+            other.start()
+            other.join()
+
+
+called_again = []
+threading.Thread.start = refuse_fetch_thread
+logger = logging.getLogger("macwinua")
+logger.setLevel(logging.DEBUG)
+logger.addHandler(CallAgain())
+print(ua.user_agent("mac"))
+"""
+# 새 프로세스에서 닫힌 루프백 포트를 API로 두고 한 번 불러 첫 조회를 실패시킨 뒤, 억제 중인 생성기를 2초 동안 되풀이해 부른다.
+# 그동안 0.5밀리초마다 시그널이 와서, 처리기가 같은 생성기를 다시 부른다. 호출 대부분이 락 안을 지나므로 되풀이가 창을 넓힌다.
+# 락을 기다리는 동안에도 시그널 처리기가 돌므로, 처리기가 겹쳐 불리면 겹친 쪽은 아무것도 하지 않는다.
+# 인자는 캐시 디렉터리다. 주 루프의 호출 수와 처리기가 부른 수를 찍는다.
+SIGNAL_REENTRY_PROBE = """
+import signal
+import socket
+import sys
+import time
+
+from macwinua import _adapters, _generator
+
+closed = socket.socket()
+closed.bind(("127.0.0.1", 0))
+_adapters.API_BASE_URL = f"http://127.0.0.1:{closed.getsockname()[1]}"
+closed.close()
+generator = _generator.HeaderGenerator(cache_dir=sys.argv[1])
+generator.user_agent("mac")
+handled = []
+busy = []
+
+
+def call_again(signum, frame):
+    if not busy:
+        busy.append(signum)
+        handled.append(generator.user_agent("win"))
+        busy.clear()
+
+
+signal.signal(signal.SIGALRM, call_again)
+signal.setitimer(signal.ITIMER_REAL, 0.0005, 0.0005)
+calls = 0
+give_up_at = time.monotonic() + 2.0
+while time.monotonic() < give_up_at:
+    generator.user_agent("mac")
+    calls += 1
+signal.setitimer(signal.ITIMER_REAL, 0)
+print(calls, len(handled))
+"""
 # 새 프로세스에서 돌린 탐침이 끝나기를 기다리는 상한(초)이다. 넘기면 탐침이 멈춘 것으로 본다.
 PROBE_TIMEOUT_SECONDS = 10.0
 
@@ -1463,6 +1539,42 @@ def test_generator_falls_back_when_thread_cannot_start(
     assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
     not_korean = [record.getMessage() for record in caplog.records if not HANGUL.search(record.getMessage())]
     assert not not_korean, f"한글이 없는 로그 메시지가 있음: {not_korean}"
+
+
+@pytest.mark.usefixtures("online")
+def test_generator_does_not_deadlock_when_log_handler_calls_again() -> None:
+    """R-078: 라이브러리의 DEBUG 로그를 받은 사용자 처리기가 같은 `ua`를 다시 불러도 멈추지 않는다.
+
+    조회 스레드를 띄우지 못한 까닭을 남기는 로그 길을 탄다. 처리기는 같은 스레드와 다른 스레드에서 한 번씩 부른다.
+    멈추면 풀리지 않으므로 새 프로세스에서 보고, 상한을 넘기면 실패로 본다.
+    """
+    result = run_probe(LOG_REENTRY_PROBE, stuck="로그 처리기가 같은 ua를 다시 부른 프로세스. 조회 락에서 멈춤")
+
+    assert result.returncode == 0, f"탐침이 실패로 끝남(종료 코드 {result.returncode}):\n{result.stdout}{result.stderr}"
+    printed = [line.split(")")[0] for line in result.stdout.splitlines()]
+    expected = ["Mozilla/5.0 (Windows NT 10.0; Win64; x64", "Mozilla/5.0 (Windows NT 10.0; Win64; x64"]
+    assert printed == [*expected, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7"], (
+        f"처리기의 두 호출과 처음 호출이 차례로 win, win, mac UA를 내지 않음: {result.stdout!r}"
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows에는 SIGALRM과 setitimer가 없음")
+@pytest.mark.usefixtures("online")
+def test_generator_does_not_deadlock_when_signal_handler_calls_again(tmp_path: pathlib.Path) -> None:
+    """R-078: 주 스레드의 호출이 도는 사이에 온 시그널의 처리기가 같은 생성기를 다시 불러도 멈추지 않는다.
+
+    네트워크가 없는 곳처럼 첫 조회가 실패해 억제 중인 생성기를 되풀이해 부르며, 0.5밀리초마다 시그널을 보낸다.
+    멈추면 풀리지 않으므로 새 프로세스에서 보고, 상한을 넘기면 실패로 본다.
+    """
+    result = run_probe(
+        SIGNAL_REENTRY_PROBE, str(tmp_path), stuck="시그널 처리기가 같은 생성기를 다시 부른 프로세스. 조회 락에서 멈춤"
+    )
+
+    assert result.returncode == 0, f"탐침이 실패로 끝남(종료 코드 {result.returncode}):\n{result.stdout}{result.stderr}"
+    calls, handled = (int(count) for count in result.stdout.split())
+    assert calls > 0 and handled > 0, (
+        f"주 루프나 시그널 처리기가 생성기를 부르지 않아 다시 들어오는 길을 만들지 못함: {result.stdout!r}"
+    )
 
 
 @pytest.mark.usefixtures("online")
