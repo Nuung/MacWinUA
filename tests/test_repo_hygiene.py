@@ -1,17 +1,14 @@
 """Check trailing whitespace, the final newline, and the size of repository files."""
 
 import pathlib
-import re
 import shutil
 import subprocess
 
 import pytest
 
-from tests._support import ROOT
+from tests._support import HANGUL, ROOT
 
 MAX_BYTES = 500 * 1024
-# Hangul syllables and compatibility jamo, written as escapes so this file stays free of them.
-HANGUL_TEXT = re.compile(r"[\uac00-\ud7a3\u3131-\u318e]")
 
 
 def listed_files() -> list[pathlib.Path]:
@@ -76,16 +73,15 @@ def test_text_files_contain_no_hangul() -> None:
 
     found: list[str] = []
     for path in listed_files():
+        relative = path.relative_to(ROOT)
+        if HANGUL.search(str(relative)):
+            found.append(f"{relative}: file name")
         if path.is_symlink() or not path.is_file():
             continue
         try:
             text = path.read_bytes().decode("utf-8")
         except UnicodeDecodeError:
             continue
-        found.extend(
-            f"{path.relative_to(ROOT)}:{number}"
-            for number, line in enumerate(text.splitlines(), start=1)
-            if HANGUL_TEXT.search(line)
-        )
+        found.extend(f"{relative}:{number}" for number, line in enumerate(text.splitlines(), start=1) if HANGUL.search(line))
 
     assert not found, f"Hangul in {len(found)} lines:\n" + "\n".join(found[:50])

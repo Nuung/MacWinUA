@@ -30,7 +30,9 @@ RELEASES_PATH = "/v1/chrome/platforms/win64/channels/stable/versions/all/release
 GATE_TIMEOUT_SECONDS = 10.0
 # Name the library gives the fetch thread that queries the API in the background.
 FETCH_THREAD_NAME = "macwinua-fetch"
-HANGUL = re.compile(r"[\uAC00-\uD7A3]")
+# Hangul in any Unicode block: conjoining jamo, compatibility jamo, extended jamo, syllables and halfwidth forms. The
+# pattern is written with escapes so the test sources stay free of Hangul.
+HANGUL = re.compile(r"[\u1100-\u11ff\u3131-\u318e\ua960-\ua97f\uac00-\ud7a3\ud7b0-\ud7ff\uffa0-\uffdc]")
 # The standard library reads proxy variables under both upper-case and lower-case names.
 PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
 
