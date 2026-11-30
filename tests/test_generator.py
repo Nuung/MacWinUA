@@ -1618,6 +1618,48 @@ def test_generator_new_instances_do_not_fetch_again_while_overdue_fetch_is_runni
 
 
 @pytest.mark.usefixtures("online")
+def test_r110_generator_new_instances_do_not_fetch_again_after_backoff_while_overdue_fetch_runs(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """R-110: After the 10-minute backoff ends, new instances on the same cache file still do not fetch while the old fetch runs.
+
+    A peer that sends a byte every second never trips the 2-second socket timeout, so a fetch can run for weeks. Each window
+    after the backoff used to add one stuck thread per new instance. The first instance starts the fetch with deadline 0 and
+    returns. The clock then moves 11 minutes on and the deadline is made long, so any call that waits for the fetch is held at
+    the gate.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    clock = [CACHE_NOW]
+    monkeypatch.setattr(_adapters, "_now", lambda: clock[0])
+    fake_api.gate.clear()
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
+    first_answer = _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
+    fetch_waiting = fake_api.wait_for_requests(1)
+    clock[0] = CACHE_NOW + datetime.timedelta(minutes=11)
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
+    later: list[str] = []
+
+    def call_after_backoff() -> None:
+        later.extend(_generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac") for _ in range(3))
+
+    calls = threading.Thread(target=call_after_backoff, daemon=True)
+    calls.start()
+    calls.join(JOIN_TIMEOUT_SECONDS)
+    answered_while_fetching = list(later)
+    fetch_threads = [thread for thread in threading.enumerate() if thread.name == FETCH_THREAD_NAME]
+    fake_api.gate.set()
+    calls.join(JOIN_TIMEOUT_SECONDS)
+
+    assert first_answer == MAC_USER_AGENT_157, f"the fetch held at the gate answered within deadline 0: {first_answer}"
+    assert fetch_waiting, "the first instance's fetch did not reach the fake API, so no overdue fetch was set up"
+    assert answered_while_fetching == [MAC_USER_AGENT_157] * 3, (
+        f"after the backoff, the new instances waited instead of returning the estimate 157 at once: {answered_while_fetching}"
+    )
+    assert len(fetch_threads) == 1, f"there is not exactly one fetch thread while the overdue fetch runs: {len(fetch_threads)}"
+    assert len(fake_api.requests) == 1, f"requests other than the one fetch went to the API: {len(fake_api.requests)} requests"
+
+
+@pytest.mark.usefixtures("online")
 def test_generator_success_right_after_deadline_leaves_no_suppression(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
@@ -1821,9 +1863,10 @@ def test_generator_success_clears_retry_suppression_of_same_cache(
     _generator.HeaderGenerator(**arguments).user_agent("mac")
     first_fetch_waiting = fake_api.wait_for_requests(1)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
-    # Clear the backoff set by that overdue fetch. The case under test is a call below that starts a new fetch without
-    # being held by a backoff.
+    # Clear the backoff and the overdue mark set by that fetch. The case under test is a call below that starts a new fetch
+    # while the first one still runs, as a fetch started before the first one became overdue does.
     monkeypatch.setattr(_adapters, "_RETRY_AT", {})
+    monkeypatch.setattr(_adapters, "_OVERDUE_RUNNING", {})
     while_failed = _generator.HeaderGenerator(**arguments).user_agent("mac")
     fake_api.gate.set()
     unfinished = join_fetch_threads()

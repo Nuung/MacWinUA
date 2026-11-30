@@ -471,6 +471,9 @@ def test_after_fork_hook_keeps_failure_suppression_set_later_by_another_source(
     fetch_waiting = fake_api.wait_for_requests(1)
     clock[0] = NOW + datetime.timedelta(minutes=11)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
+    # While the overdue fetch runs, no new fetch starts on the same cache file. A fetch of the second source that started
+    # before the first one became overdue can still fail now, so clear the overdue mark to build that state.
+    monkeypatch.setattr(_adapters, "_OVERDUE_RUNNING", {})
     _adapters.LiveMajorSource(tmp_path, ONE_DAY).current_major()
     failure_retry_at = _adapters._RETRY_AT.get(cache_file)
 

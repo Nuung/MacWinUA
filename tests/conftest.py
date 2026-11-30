@@ -73,8 +73,10 @@ def fake_api(monkeypatch: pytest.MonkeyPatch, isolated_home: pathlib.Path) -> It
     """
     api = FakeVersionHistoryApi()
     monkeypatch.setattr(_adapters, "API_BASE_URL", api.base_url)
-    # The module holds the fetch backoff, so clear it per test so that one test's failure does not block the next test's fetch.
+    # The module holds the fetch backoff and the overdue fetches still running. Clear both per test so that one test's failure or
+    # stuck fetch does not block the next test's fetch.
     monkeypatch.setattr(_adapters, "_RETRY_AT", {})
+    monkeypatch.setattr(_adapters, "_OVERDUE_RUNNING", {})
     try:
         yield api
     finally:
