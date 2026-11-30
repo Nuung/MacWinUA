@@ -288,8 +288,8 @@ class LiveMajorSource:
         self._cache_ttl = cache_ttl
         # 아래 상태는 호출하는 스레드와 조회 스레드가 함께 쓰므로 락을 쥐고 고친다. 다시 들어온 호출만 기억값을 락 없이 읽는다.
         # 락을 쥔 채로는 조회 스레드가 시작하기만 기다리고, 조회가 끝나기는 기다리지 않는다.
-        # `current_major`는 끝날 때 그 스레드에 남은 락을 푼다. 쥐지 않은 스레드가 풀려 하면 남의 락을 풀지 않고 `RuntimeError`를
-        # 내야 하므로 `Lock`이 아니라 `RLock`을 쓴다.
+        # `current_major`는 예외로 끝날 때 그 스레드에 남은 락을 푼다. 쥐지 않은 스레드가 풀려 하면 남의 락을 풀지 않고
+        # `RuntimeError`를 내야 하므로 `Lock`이 아니라 `RLock`을 쓴다.
         self._lock = threading.RLock()
         # 스레드마다 `current_major` 안에 있는지 적는 표시다. 그 스레드만 읽고 쓰므로 락으로 지키지 않는다.
         self._entered = threading.local()
@@ -343,21 +343,24 @@ class LiveMajorSource:
                 _LOGGER.debug("Version History API가 마감 %s초 안에 답하지 않아 일정 추정에 맡긴다", _FETCH_DEADLINE_SECONDS)
                 return None
             return None if fetch.fetched is None else fetch.fetched.major
-        finally:
-            self._entered.inside = False
+        except BaseException:
             # Python 3.14는 `with`가 락을 얻은 바로 뒤에 시그널 처리기가 예외를 내면 `__exit__`을 부르지 않아, 락이 이 스레드에
-            # 남는다(CPython gh-148874). 남은 락을 여기서 푼다. 다시 들어온 호출과 조회 스레드는 이 `try`에 오지 않으므로, 여기서
-            # 이 스레드가 락을 제대로 쥐고 있는 때는 없다. 쥐지 않은 스레드가 풀면 `RLock`은 남의 락을 풀지 않고 `RuntimeError`를
-            # 낸다. `contextlib.suppress`를 쓰지 않는 것은, 그 호출 뒤 푸는 줄에 닿기 전에 시그널 처리기가 또 돌 수 있어서다.
+            # 남는다(CPython gh-148874). 그 예외는 늘 여기까지 나오므로, 예외로 끝날 때만 남은 락을 풀고 예외를 그대로 낸다.
+            # 정상으로 끝나는 호출은 풀지 않아, 같은 스레드의 바깥 호출이 쥔 락(fork 뒤 그 호출로 돌아온 자식)을 건드리지 않는다.
+            # 쥐지 않은 스레드가 풀면 `RLock`은 남의 락을 풀지 않고 `RuntimeError`를 낸다. `contextlib.suppress`를 쓰지 않는 것은,
+            # 그 호출 뒤 푸는 줄에 닿기 전에 시그널 처리기가 또 돌 수 있어서다.
             try:
                 self._lock.release()
             except RuntimeError:
                 pass
+            raise
+        finally:
+            self._entered.inside = False
 
     def _mark_overdue(self, fetch: _Fetch) -> None:
         """`current_major`가 마감까지 기다려도 그 조회가 끝나지 않았을 때 부른다. 그 조회를 마감 넘김으로 적고 억제를 건다.
 
-        `current_major`의 `try` 안에서만 부른다. 여기서 락이 남으면 그 `finally`가 푼다.
+        `current_major`의 `try` 안에서만 부른다. 여기서 예외로 락이 남으면 그 예외 처리가 푼다.
         끝나지 않는 조회 앞에서 같은 캐시를 쓰는 새 인스턴스마다 기다리고 스레드를 더 띄우지 않게 한다.
         시간 초과로 깬 뒤 락을 잡기 전에 그 조회가 끝났으면 걸지 않는다. 성공이 푼 억제를 다시 걸지 않게 한다.
         앞선 실패가 건 억제가 아직 살아 있으면 덮지 않는다. 이미 지난 항목만 남았으면 이 조회가 새로 건다.
