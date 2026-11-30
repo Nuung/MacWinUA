@@ -547,7 +547,7 @@ def test_call_again_inside_lock_after_fork_reset_does_not_break_outer_call(
 def test_overdue_fetch_keeps_live_failure_suppression_of_another_source(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """마감을 넘긴 조회는, 그 조회를 기다리는 사이에 같은 캐시 파일을 쓰는 다른 출처의 실패가 건 억제를 덮지 않는다.
+    """R-095: 마감을 넘긴 조회는, 그 조회를 기다리는 사이에 같은 캐시 파일을 쓰는 다른 출처의 실패가 건 억제를 덮지 않는다.
 
     덮으면 그 실패 억제가 마감을 넘긴 조회의 것으로 적혀, fork 뒤 재설정이 자식에서 그 억제를 지운다.
     완료 표시의 기다림을 바꿔 끼워, 기다림이 시간 초과로 끝난 바로 뒤에 다른 출처의 실패가 억제를 건 상태를 만든다.
@@ -585,7 +585,7 @@ def test_overdue_fetch_keeps_live_failure_suppression_of_another_source(
 def test_call_again_while_waiting_for_fetch_returns_at_once(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """R-088: 락을 놓고 조회를 기다리는 사이에 같은 스레드에서 다시 들어온 호출은 기다리지 않고 바로 돌려준다.
+    """R-088, R-095: 락을 놓고 조회를 기다리는 사이에 같은 스레드에서 다시 들어온 호출은 기다리지 않고 바로 돌려준다.
 
     바깥 호출이 조회가 끝나기를 기다리는 동안 온 시그널의 처리기가 같은 출처를 부르는 경우다.
     완료 표시의 기다림을 바꿔 끼워, 바깥 호출이 기다리기 시작하는 순간과 조회가 끝난 뒤에 같은 스레드에서 다시 부른다.
