@@ -1,4 +1,4 @@
-"""결함 대장의 형식과 닫힌 행의 회귀 증거를 확인한다."""
+"""Check the format of the defect ledger and the regression evidence of its closed rows."""
 
 import ast
 import re
@@ -8,73 +8,74 @@ import pytest
 from tests._support import ROOT, load_pyproject, pyproject_value
 
 LEDGER = ROOT / "docs" / "review-1.0.0.md"
-COLUMNS = ["번호", "심각도", "위치", "설명", "근거", "처리", "발견 회차", "상태"]
-SEVERITIES = {"치명", "높음", "중간", "낮음"}
-STATUSES = {"열림", "닫힘"}
+COLUMNS = ["ID", "Severity", "Location", "Description", "Basis", "Resolution", "Found in", "Status"]
+SEVERITIES = {"critical", "high", "medium", "low"}
+STATUSES = {"open", "closed"}
 COMMIT_HASH = re.compile(r"`[0-9a-f]{7,40}`")
 
 
 def split_cells(line: str) -> list[str]:
-    """표의 한 줄을 칸으로 나눈다."""
+    """Split one table line into its cells."""
     return [cell.strip() for cell in line.strip()[1:-1].split("|")]
 
 
 def ledger_table() -> tuple[list[str], list[list[str]]]:
-    """대장 결함 표의 열 이름과 행을 돌려준다."""
-    assert LEDGER.is_file(), f"결함 대장이 없음: {LEDGER.relative_to(ROOT)}"
+    """Return the column names and rows of the ledger's defect table."""
+    assert LEDGER.is_file(), f"defect ledger is missing: {LEDGER.relative_to(ROOT)}"
     lines = LEDGER.read_text(encoding="utf-8").splitlines()
-    starts = [index for index, line in enumerate(lines) if line.startswith("| 번호 | 심각도 |")]
-    assert len(starts) == 1, f"「번호」와 「심각도」 열로 시작하는 결함 표가 하나가 아님: {len(starts)}개"
+    starts = [index for index, line in enumerate(lines) if line.startswith("| ID | Severity |")]
+    assert len(starts) == 1, f"expected one defect table starting with the ID and Severity columns, found {len(starts)}"
     table: list[str] = []
     for line in lines[starts[0] :]:
         if not line.startswith("|"):
             break
         table.append(line)
-    # 둘째 줄은 Markdown 표 구분줄이라 뺀다.
+    # The second line is the Markdown table divider, so it is dropped.
     return split_cells(table[0]), [split_cells(line) for line in table[2:]]
 
 
 def test_ledger_rows_are_well_formed() -> None:
-    """결함 표는 정해진 열을 쓰고, 행마다 번호와 심각도와 상태가 정해진 값이다."""
+    """The defect table uses the fixed columns, and each row has a valid ID, severity, and status."""
     columns, rows = ledger_table()
 
-    assert columns == COLUMNS, f"결함 표의 열 이름이 다름: {columns}"
-    assert rows, "결함 표에 행이 없음"
+    assert columns == COLUMNS, f"defect table has different column names: {columns}"
+    assert rows, "defect table has no rows"
     violations: list[str] = []
     seen: set[str] = set()
     for line_number, row in enumerate(rows, start=1):
         if len(row) != len(COLUMNS):
-            violations.append(f"{line_number}번째 행: 칸이 {len(COLUMNS)}개가 아니라 {len(row)}개임")
+            violations.append(f"row {line_number}: has {len(row)} cells instead of {len(COLUMNS)}")
             continue
         cells = dict(zip(COLUMNS, row, strict=True))
-        number = cells["번호"]
+        number = cells["ID"]
         if re.fullmatch(r"R-\d{3}", number) is None:
-            violations.append(f"{line_number}번째 행: 번호가 R-과 숫자 세 자리 꼴이 아님: {number}")
+            violations.append(f"row {line_number}: ID is not R- followed by three digits: {number}")
         if number in seen:
-            violations.append(f"{line_number}번째 행: 번호가 겹침: {number}")
+            violations.append(f"row {line_number}: duplicate ID: {number}")
         seen.add(number)
-        if cells["심각도"] not in SEVERITIES:
-            violations.append(f"{number}: 심각도가 네 단계 가운데 하나가 아님: {cells['심각도']}")
-        if cells["상태"] not in STATUSES:
-            violations.append(f"{number}: 상태가 「열림」이나 「닫힘」이 아님: {cells['상태']}")
-        violations.extend(f"{number}: 「{name}」 칸이 비어 있음" for name in ("위치", "설명") if not cells[name])
-        if cells["상태"] == "닫힘" and cells["처리"].startswith("고침:"):
-            # 「고침:」과 「증거:」 사이에는 백틱으로 감싼 커밋 해시를 쉼표로 이어 적는다.
-            fixed_by = cells["처리"].removeprefix("고침:").partition("증거:")[0].strip().removesuffix(".")
+        if cells["Severity"] not in SEVERITIES:
+            violations.append(f"{number}: severity is not one of the four levels: {cells['Severity']}")
+        if cells["Status"] not in STATUSES:
+            violations.append(f"{number}: status is not open or closed: {cells['Status']}")
+        violations.extend(f"{number}: the {name} cell is empty" for name in ("Location", "Description") if not cells[name])
+        if cells["Status"] == "closed" and cells["Resolution"].startswith("Fixed:"):
+            # Between "Fixed:" and "Evidence:" come commit hashes in backticks, separated by commas.
+            fixed_by = cells["Resolution"].removeprefix("Fixed:").partition("Evidence:")[0].strip().removesuffix(".")
             commits = [commit.strip() for commit in fixed_by.split(",")]
             violations.extend(
-                f"{number}: 「고침:」 값이 커밋 해시 꼴이 아님: {commit}"
+                f"{number}: value after Fixed: is not a commit hash: {commit}"
                 for commit in commits
                 if COMMIT_HASH.fullmatch(commit) is None
             )
 
-    assert not violations, "결함 대장 형식 위반:\n" + "\n".join(violations)
+    assert not violations, "defect ledger format violations:\n" + "\n".join(violations)
 
 
 def collected_test_labels() -> dict[str, str]:
-    """`tests/test_*.py`의 시험 함수마다 이름, docstring, 바로 위 주석과 데코레이터를 이은 글을 돌려준다.
+    """Return, for each test function in `tests/test_*.py`, its name, docstring, and the comments and decorators above it.
 
-    수집되지 않는 탐침 파일의 함수는 시험이 아니므로 넣지 않는다. 데코레이터 안의 주석도 바로 위 주석으로 친다.
+    Functions in probe files that pytest does not collect are not tests, so they are left out. Comments inside a
+    decorator count as comments directly above the function.
     """
     labels: dict[str, str] = {}
     for path in sorted((ROOT / "tests").glob("test_*.py")):
@@ -83,7 +84,7 @@ def collected_test_labels() -> dict[str, str]:
         for node in ast.parse(source).body:
             if not isinstance(node, ast.FunctionDef) or not node.name.startswith("test_"):
                 continue
-            # start는 첫 데코레이터(없으면 def) 줄의 목록 위치다. AST의 줄 번호는 1부터 센다.
+            # start is the list index of the first decorator line (or the def line). AST line numbers start at 1.
             start = min([node.lineno, *(decorator.lineno for decorator in node.decorator_list)]) - 1
             while start > 0 and lines[start - 1].lstrip().startswith("#"):
                 start -= 1
@@ -93,7 +94,7 @@ def collected_test_labels() -> dict[str, str]:
 
 
 def ruff_rule_is_enabled(code: str) -> bool:
-    """ruff 규칙 코드가 select에 걸리고 ignore에 걸리지 않으면 참이다."""
+    """Return true if a ruff rule code matches `select` and does not match `ignore`."""
     lint = pyproject_value(load_pyproject(), "tool", "ruff", "lint")
     selected = any(code.startswith(prefix) for prefix in lint.get("select", []))
     ignored = any(code.startswith(prefix) for prefix in lint.get("ignore", []))
@@ -101,94 +102,97 @@ def ruff_rule_is_enabled(code: str) -> bool:
 
 
 def evidence_violation(evidence: str, number: str, labels: dict[str, str]) -> str | None:
-    """행 `number`의 회귀 증거 하나가 실제로 있는지 본다. 어기면 사유를 돌려준다.
+    """Check that one piece of regression evidence for row `number` exists, and return the reason if it does not.
 
-    증거가 시험이면 그 시험의 이름(`r036` 꼴)이나 docstring, 바로 위 주석(`R-036` 꼴)에 행 번호가 있어야 한다.
+    If the evidence is a test, the row ID must appear in the test's name (as in `r036`), in its docstring, or in the
+    comment directly above it (as in `R-036`).
     """
     if evidence.startswith("test_"):
-        # 매개변수화 시험은 대괄호 앞의 함수 이름으로 찾는다.
+        # A parametrized test is looked up by the function name before the bracket.
         name = evidence.partition("[")[0]
         if name not in labels:
-            return f"tests/test_*.py에 없는 시험 이름: {evidence}"
+            return f"no test with this name in tests/test_*.py: {evidence}"
         digits = number.removeprefix("R-")
         if re.search(rf"(?:R-|_r){digits}(?!\d)", labels[name]) is None:
-            return f"증거 시험의 이름, docstring, 바로 위 주석에 행 번호가 없음: {evidence}"
+            return f"row ID missing from the evidence test's name, docstring, and comment directly above: {evidence}"
         return None
     rule = re.fullmatch(r"ruff ([A-Z]+\d+)", evidence)
     if rule is not None:
-        return None if ruff_rule_is_enabled(rule.group(1)) else f"pyproject.toml에서 켜지 않은 규칙: {evidence}"
-    # 그 밖은 문서 위치로 본다. 줄 번호가 붙어 있으면 뗀다.
+        return None if ruff_rule_is_enabled(rule.group(1)) else f"rule not enabled in pyproject.toml: {evidence}"
+    # Anything else is a document location. A trailing line number is removed.
     path = re.sub(r":[\d,\s-]+$", "", evidence)
-    return None if (ROOT / path).is_file() else f"저장소에 없는 문서 위치: {evidence}"
+    return None if (ROOT / path).is_file() else f"document location not in the repository: {evidence}"
 
 
 @pytest.mark.parametrize(
     ("evidence", "violation"),
     [
         pytest.param("ruff PLC0415", None, id="enabled-rule"),
-        pytest.param("ruff ZZZ999", "pyproject.toml에서 켜지 않은 규칙: ruff ZZZ999", id="missing-rule"),
+        pytest.param("ruff ZZZ999", "rule not enabled in pyproject.toml: ruff ZZZ999", id="missing-rule"),
     ],
 )
 def test_ruff_evidence_must_name_enabled_rule(evidence: str, violation: str | None) -> None:
-    """도구 규칙 코드 증거는 pyproject.toml에서 켠 규칙이면 통과하고, 켜지 않은 규칙이면 위반이다."""
-    assert evidence_violation(evidence, "R-020", {}) == violation, f"증거 「{evidence}」의 판정이 기대와 다름"
+    """Tool rule code evidence passes for a rule enabled in pyproject.toml and is a violation for a rule that is not."""
+    assert evidence_violation(evidence, "R-020", {}) == violation, f"unexpected result for evidence {evidence!r}"
 
 
-# R-058: 증거 시험이 행 번호를 다는지 보지 않았고, 수집되지 않는 탐침 파일의 함수도 시험 이름으로 받았다.
+# R-058: The test did not check that evidence tests carry the row ID, and it accepted functions in probe files that
+# pytest does not collect as test names.
 def test_closed_rows_cite_existing_regression_evidence() -> None:
-    """닫힌 행은 실제로 있는 회귀 증거를 대거나 고치지 않는 이유를 적는다. 증거 시험은 그 행 번호를 단다."""
+    """Closed rows cite regression evidence that exists or give a reason for not fixing. Evidence tests carry the row ID."""
     _, rows = ledger_table()
     labels = collected_test_labels()
 
     violations: list[str] = []
     for row in rows:
         cells = dict(zip(COLUMNS, row, strict=True))
-        if cells["상태"] != "닫힘":
+        if cells["Status"] != "closed":
             continue
-        number, handling = cells["번호"], cells["처리"]
-        if handling.startswith("안 고침:"):
-            if not handling.removeprefix("안 고침:").strip():
-                violations.append(f"{number}: 고치지 않는 이유가 비어 있음")
+        number, handling = cells["ID"], cells["Resolution"]
+        if handling.startswith("Not fixed:"):
+            if not handling.removeprefix("Not fixed:").strip():
+                violations.append(f"{number}: the reason for not fixing is empty")
             continue
-        if not handling.startswith("고침:"):
-            violations.append(f"{number}: 닫힌 행의 처리가 「고침:」이나 「안 고침:」으로 시작하지 않음")
+        if not handling.startswith("Fixed:"):
+            violations.append(f"{number}: the resolution of a closed row starts with neither Fixed: nor Not fixed:")
             continue
-        evidences = re.findall(r"`([^`]+)`", handling.partition("증거:")[2])
+        evidences = re.findall(r"`([^`]+)`", handling.partition("Evidence:")[2])
         if not evidences:
-            violations.append(f"{number}: 「증거:」 뒤에 백틱으로 감싼 회귀 증거가 없음")
+            violations.append(f"{number}: no regression evidence in backticks after Evidence:")
         reasons = [evidence_violation(evidence, number, labels) for evidence in evidences]
         violations.extend(f"{number}: {reason}" for reason in reasons if reason is not None)
 
-    assert not violations, "닫힌 행의 회귀 증거 위반:\n" + "\n".join(violations)
+    assert not violations, "regression evidence violations in closed rows:\n" + "\n".join(violations)
 
 
 def test_ledger_has_no_open_items() -> None:
-    """결함 표에 상태가 「열림」인 행이 하나도 없다."""
+    """The defect table has no row whose status is open."""
     _, rows = ledger_table()
 
-    open_numbers = [cells["번호"] for cells in (dict(zip(COLUMNS, row, strict=True)) for row in rows) if cells["상태"] == "열림"]
+    open_numbers = [cells["ID"] for cells in (dict(zip(COLUMNS, row, strict=True)) for row in rows) if cells["Status"] == "open"]
 
-    assert not open_numbers, "열려 있는 행이 있음: " + ", ".join(open_numbers)
+    assert not open_numbers, "open rows remain: " + ", ".join(open_numbers)
 
 
 def test_last_change_check_found_no_new_defects() -> None:
-    """「변경분 확인」 절의 마지막 기록은 「새 결함 수」 칸이 0이다. 절에 기록이 없으면 통과한다.
+    """The last record in the "Change checks" section has 0 in its "New defects" cell. A section without records passes.
 
-    기록은 그 절 표의 행이다. 판정은 마지막 행의 「새 결함 수」 칸이 「0」인지만 본다.
+    A record is a row of the table in that section. The check looks only at whether the "New defects" cell of the last
+    row is "0".
     """
     lines = LEDGER.read_text(encoding="utf-8").splitlines()
-    heading = lines.index("## 변경분 확인")
+    heading = lines.index("## Change checks")
     section: list[str] = []
     for line in lines[heading + 1 :]:
         if line.startswith("## "):
             break
         section.append(line)
     table = [split_cells(line) for line in section if line.startswith("|")]
-    # 첫 줄은 열 이름, 둘째 줄은 Markdown 표 구분줄이라 뺀다.
+    # The first line holds the column names and the second is the Markdown table divider, so both are dropped.
     records = table[2:]
     if not records:
         return
 
     columns = table[0]
     last = dict(zip(columns, records[-1], strict=True))
-    assert last["새 결함 수"] == "0", f"마지막 변경분 확인에서 새 결함이 나옴: {last['새 결함 수']}건"
+    assert last["New defects"] == "0", f"the last change check found new defects: {last['New defects']}"

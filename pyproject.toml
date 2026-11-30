@@ -1,7 +1,7 @@
 [project]
 name = "macwinua"
 version = "1.0.0rc1"
-description = "macOS와 Windows의 Chrome이 실제로 보내는 User-Agent와 요청 헤더를 만드는 라이브러리"
+description = "Library that builds the User-Agent and request headers Chrome on macOS and Windows actually sends"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -49,16 +49,16 @@ select = ["E", "F", "W", "B", "I", "UP", "TID", "PLC0415", "S102"]
 ignore = []
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"typing.List".msg = "내장 list를 쓴다"
-"typing.Dict".msg = "내장 dict를 쓴다"
-"typing.Tuple".msg = "내장 tuple을 쓴다"
-"typing.Optional".msg = "X | None으로 쓴다"
-"typing.Union".msg = "X | Y로 쓴다"
-"importlib.import_module".msg = "동적 적재 대신 파일 맨 위 import를 쓴다"
-"importlib.util.module_from_spec".msg = "동적 적재 대신 파일 맨 위 import를 쓴다"
-"importlib.util.spec_from_file_location".msg = "동적 적재 대신 파일 맨 위 import를 쓴다"
-"importlib.machinery".msg = "로더로 모듈을 직접 싣지 않는다"
-"runpy".msg = "동적 실행 대신 파일 맨 위 import를 쓴다"
+"typing.List".msg = "use the built-in list"
+"typing.Dict".msg = "use the built-in dict"
+"typing.Tuple".msg = "use the built-in tuple"
+"typing.Optional".msg = "write X | None"
+"typing.Union".msg = "write X | Y"
+"importlib.import_module".msg = "use an import at the top of the file instead of dynamic loading"
+"importlib.util.module_from_spec".msg = "use an import at the top of the file instead of dynamic loading"
+"importlib.util.spec_from_file_location".msg = "use an import at the top of the file instead of dynamic loading"
+"importlib.machinery".msg = "do not load modules directly with a loader"
+"runpy".msg = "use an import at the top of the file instead of dynamic execution"
 
 [tool.ruff.format]
 quote-style = "double"
@@ -67,8 +67,8 @@ line-ending = "auto"
 
 [tool.mypy]
 files = ["macwinua", "tests", "tools", "examples"]
-# `examples`에는 `__init__.py`가 없다. 시험이 `examples.basic_usage`로 import하는 예시 파일을 같은 모듈 이름으로 보게,
-# 모듈 이름을 현재 디렉터리를 기준으로 센다.
+# `examples` has no `__init__.py`. Module names are counted from the current directory so that the example file
+# the tests import as `examples.basic_usage` is seen under the same module name.
 explicit_package_bases = true
 python_version = "3.11"
 strict = true
@@ -76,9 +76,9 @@ strict = true
 [tool.pytest]
 strict = true
 testpaths = ["tests"]
-# 시험 모듈을 읽는 동안 거는 보호막을 conftest보다 먼저 싣는다.
+# Load the network guard that is active while test modules are imported before conftest.
 addopts = ["-ra", "-m", "not live", "-p", "tests._collection_guard"]
-markers = ["live: 실제 Version History API를 부르는 테스트(기본 제외)"]
+markers = ["live: tests that call the real Version History API (excluded by default)"]
 filterwarnings = ["error"]
 pythonpath = ["."]
 

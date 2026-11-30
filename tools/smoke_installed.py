@@ -1,8 +1,10 @@
-"""설치한 배포물을 새 환경에서 써 보는 스모크 검사. 저장소의 소스가 아니라 설치본을 적재했는지부터 본다.
+"""Smoke-check a built distribution installed in a fresh environment.
 
-쓰는 법(배포물마다, 저장소 루트에서):
-    uv run --isolated --no-project --with dist/<배포물> python -I tools/smoke_installed.py
-`-I`를 빼면 저장소의 패키지가 적재될 수 있다. 그때는 검사하지 않고 3으로 끝난다.
+First confirm the installed copy was loaded, not the repository source.
+
+Usage (once per distribution, from the repository root):
+    uv run --isolated --no-project --with dist/<distribution> python -I tools/smoke_installed.py
+Without `-I`, the repository package can be loaded. Then the tool checks nothing and exits with 3.
 """
 
 import os
@@ -14,10 +16,11 @@ from typing import Literal
 import macwinua
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-# 저장소 안의 패키지를 적재했을 때의 종료 코드다. 도구 파일이 없을 때 Python이 내는 2와 다르게 둔다.
+# Exit code when the package was loaded from inside the repository.
+# It differs from the 2 that Python returns when the tool file is missing.
 LOADED_FROM_REPOSITORY = 3
 PUBLIC_NAMES = ["HeaderGenerator", "UAError", "ua"]
-# 플랫폼마다 Chrome이 보내는 User-Agent의 꼴이다. 메이저 자리만 숫자로 두고 나머지는 글자 그대로다.
+# The User-Agent shape Chrome sends on each platform. Only the major position is a number pattern; the rest is literal.
 USER_AGENT_PATTERNS: dict[Literal["mac", "win"], re.Pattern[str]] = {
     "mac": re.compile(
         r"Mozilla/5\.0 \(Macintosh; Intel Mac OS X 10_15_7\) AppleWebKit/537\.36 \(KHTML, like Gecko\) "
@@ -31,14 +34,17 @@ USER_AGENT_PATTERNS: dict[Literal["mac", "win"], re.Pattern[str]] = {
 
 
 def main() -> int:
-    """설치본의 적재 위치, 공개 이름, 버전, 두 플랫폼의 User-Agent를 확인해 찍는다. 어긋나면 까닭을 알리고 1로 끝난다."""
+    """Check and print the installed package's load location, public names, version, and the User-Agent for both platforms.
+
+    On a mismatch, report the reasons and exit with 1.
+    """
     location = pathlib.Path(macwinua.__file__).resolve()
     if location.is_relative_to(ROOT):
         print(
             f"Loaded from inside the repository: {location}. Run with python -I to test the installed package.", file=sys.stderr
         )
         return LOADED_FROM_REPOSITORY
-    # 네트워크와 파일 캐시를 쓰지 않게 한다. 패키지는 메이저를 정할 때마다 이 변수를 읽는다.
+    # Turn off the network and the cache file. The package reads this variable each time it picks a major.
     os.environ["MACWINUA_OFFLINE"] = "1"
     problems: list[str] = []
     names = sorted(name for name in dir(macwinua) if not name.startswith("_"))
@@ -46,7 +52,8 @@ def main() -> int:
         problems.append(f"public names are not {PUBLIC_NAMES}: {names}, __all__ {sorted(macwinua.__all__)}")
     print(f"Loaded from: {location}")
     print(f"Version: {macwinua.__version__}")
-    # 설치본에는 늘 배포 정보가 있다. `0+unknown`은 패키지가 배포 정보를 찾지 못했을 때 내는 대체 버전이다.
+    # An installed package always has distribution metadata.
+    # `0+unknown` is the fallback version the package reports when it finds none.
     if macwinua.__version__ == "0+unknown":
         problems.append(f"fallback version, the distribution metadata was not found: {macwinua.__version__}")
     for platform, pattern in USER_AGENT_PATTERNS.items():

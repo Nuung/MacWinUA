@@ -1,4 +1,4 @@
-"""모든 시험에 걸리는 보호막 고정물과 온라인 경로 시험이 청해 쓰는 고정물."""
+"""Fixtures that apply the network guard to every test, plus fixtures requested by online-path tests."""
 
 import gc
 import pathlib
@@ -12,11 +12,12 @@ from tests._support import GATE_TIMEOUT_SECONDS, FakeVersionHistoryApi, guard_ne
 
 @pytest.fixture(autouse=True)
 def offline_guard(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
-    """모든 시험을 오프라인 환경 변수를 켠 채로 프록시 없이 돌리고, 루프백 밖으로 나가는 연결과 이름 조회를 막는다.
+    """Run every test with the offline variable set and no proxy, and block non-loopback connects and name lookups.
 
-    막은 시도는 적어 두었다가, 시험이 끝났을 때 남아 있으면 그 시험을 실패시킨다. 막을 때 낸 오류를 누가 삼켜도 드러난다.
-    보호막을 일부러 건드리는 시험은 적힌 목록을 받아 확인하고 비운다.
-    `live` 표식이 붙은 시험은 실제 네트워크를 써야 하므로 아무것도 걸지 않는다.
+    Blocked attempts are recorded. If any remain when the test ends, the test fails, so an error swallowed by the code under test
+    still shows up.
+    A test that triggers the network guard on purpose receives the list, checks it, and clears it.
+    Tests marked `live` need the real network, so nothing is installed for them.
     """
     blocked: list[str] = []
     if request.node.get_closest_marker("live") is not None:
@@ -24,14 +25,17 @@ def offline_guard(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
         return
     guard_network(monkeypatch, blocked)
     yield blocked
-    assert not blocked, f"시험이 도는 동안 보호막이 막은 시도가 있음(오류를 삼켰어도 실패로 봄): {blocked}"
+    assert not blocked, (
+        f"the network guard blocked attempts while the test ran (counted as a failure even if the error was swallowed): {blocked}"
+    )
 
 
 @pytest.fixture
 def unhurried(monkeypatch: pytest.MonkeyPatch) -> None:
-    """라이브러리가 기다리다 그만두는 두 시간 제한을 가짜 API의 게이트 상한보다 길게 늘린다.
+    """Raise the library's two wait limits above the fake API's gate limit.
 
-    조회 결과를 쓰는 시험이 컴퓨터가 잠깐 느려졌다고 추정값으로 빠지지 않게 한다. 기다림의 끝은 게이트가 정한다.
+    A test that uses the fetch result then does not fall back to the schedule estimate just because the machine is briefly slow.
+    The gate decides when the wait ends.
     """
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
     monkeypatch.setattr(_adapters, "_SOCKET_TIMEOUT_SECONDS", 60.0)
@@ -39,9 +43,10 @@ def unhurried(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
-    """사용자 홈과 캐시 위치를 가리키는 환경 변수를 시험마다 새로 만든 임시 디렉터리로 돌리고 그 디렉터리를 돌려준다.
+    """Point the home and cache environment variables at a fresh temporary directory per test and return that directory.
 
-    캐시 디렉터리를 주지 않은 생성기는 운영체제의 기본 캐시 디렉터리를 쓴다. 시험이 사용자의 실제 캐시에 닿지 않게 한다.
+    A generator created without a cache directory uses the operating system's default cache directory. This keeps tests away from
+    the user's real cache.
     """
     home = tmp_path_factory.mktemp("home")
     monkeypatch.setenv("HOME", str(home))
@@ -53,21 +58,22 @@ def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.Temp
 
 @pytest.fixture
 def online(monkeypatch: pytest.MonkeyPatch, unhurried: None, isolated_home: pathlib.Path) -> None:
-    """보호막이 켜 둔 오프라인 환경 변수를 지운다. 온라인 경로를 타야 하는 시험이 청한다."""
+    """Remove the offline variable that the network guard set. Tests that must take the online path request this."""
     monkeypatch.delenv("MACWINUA_OFFLINE")
 
 
 @pytest.fixture
 def fake_api(monkeypatch: pytest.MonkeyPatch, isolated_home: pathlib.Path) -> Iterator[FakeVersionHistoryApi]:
-    """루프백에 가짜 Version History API를 띄우고 라이브러리가 그쪽으로 묻게 한다.
+    """Start a fake Version History API on loopback and make the library query it.
 
-    조회가 성공하면 캐시 파일이 쓰이므로, 기본 캐시 디렉터리가 임시 디렉터리 아래에 잡히게 홈도 함께 돌린다.
-    끝나면 막혀 있는 처리기를 풀고 서버를 닫은 뒤, 라이브러리가 뒤에서 돌리던 조회 스레드가 끝나기를 기다린다.
-    그다음 닫지 않은 소켓이 있으면 경고가 나게 쓰레기 수집을 돌린다. 다음 시험으로 넘어가는 조회 스레드는 없다.
+    A successful fetch writes the cache file, so the home directory is redirected too and the default cache directory lands under
+    the temporary directory.
+    At the end it releases blocked handlers, closes the server, and waits for the fetch threads the library ran in the background.
+    It then runs garbage collection so any unclosed socket raises a warning. No fetch thread carries over into the next test.
     """
     api = FakeVersionHistoryApi()
     monkeypatch.setattr(_adapters, "API_BASE_URL", api.base_url)
-    # 조회 실패 억제는 모듈이 들고 있어, 앞 시험의 실패가 다음 시험의 조회를 막지 않게 시험마다 비운다.
+    # The module holds the fetch backoff, so clear it per test so that one test's failure does not block the next test's fetch.
     monkeypatch.setattr(_adapters, "_RETRY_AT", {})
     try:
         yield api
@@ -75,5 +81,7 @@ def fake_api(monkeypatch: pytest.MonkeyPatch, isolated_home: pathlib.Path) -> It
         api.stop()
         unfinished = join_fetch_threads()
         gc.collect()
-    assert not api.gate_timed_out, f"가짜 API의 게이트가 {GATE_TIMEOUT_SECONDS}초 안에 열리지 않아 상한으로 풀림"
-    assert not unfinished, f"서버를 닫은 뒤에도 끝나지 않은 조회 스레드가 있음: {unfinished}"
+    assert not api.gate_timed_out, (
+        f"the fake API gate was not opened within {GATE_TIMEOUT_SECONDS} seconds and was released by the limit"
+    )
+    assert not unfinished, f"fetch threads still unfinished after the server was closed: {unfinished}"

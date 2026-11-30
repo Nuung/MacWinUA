@@ -1,15 +1,15 @@
-"""실제 Chrome이 최상위 탐색 요청에 보내는 헤더를 루프백 서버로 받아 적는다.
+"""Record the headers real Chrome sends on a top-level navigation request, using a loopback server.
 
-임시 프로필로 Chrome을 띄워 `http://127.0.0.1:<포트>/`를 한 번 열게 하고,
-서버가 받은 요청 줄과 헤더(순서와 대소문자 그대로)를 JSON 파일로 남긴다.
-Chrome은 127.0.0.1을 신뢰하는 출처로 보므로 Client Hints와 `Sec-Fetch-*`가
-HTTPS와 같게 나온다.
+Launch Chrome with a temporary profile, open `http://127.0.0.1:<port>/` once,
+and save the request line and headers the server received (order and case kept) to a JSON file.
+Chrome treats 127.0.0.1 as a trustworthy origin, so Client Hints and `Sec-Fetch-*`
+come out the same as over HTTPS.
 
-임시 프로필을 줘도 macOS의 Chrome은 사용자 쪽의
-`~/Library/Application Support/Google/Chrome/Crashpad/settings.dat`를 고친다.
-사용자의 프로필 폴더는 건드리지 않는다.
+Even with a temporary profile, Chrome on macOS rewrites the user-level
+`~/Library/Application Support/Google/Chrome/Crashpad/settings.dat`.
+It does not touch the user's profile folder.
 
-쓰는 법:
+Usage:
     uv run python tools/capture_chrome_headers.py --out tests/data/ --mode headed
 """
 
@@ -33,29 +33,29 @@ Mode = Literal["headless", "headed"]
 
 CHROME_APP = pathlib.Path("/Applications/Google Chrome.app")
 CHROME_BINARY = CHROME_APP / "Contents" / "MacOS" / "Google Chrome"
-# 기록에는 실제 임시 경로 대신 이 표시를 남긴다.
+# The record keeps this marker instead of the real temporary path.
 PROFILE_PLACEHOLDER = "<temp profile>"
 PAGE = b"<!doctype html><title>capture</title>"
-# Chrome이 첫 요청을 보낼 때까지 기다리는 시간(초).
+# Seconds to wait for Chrome to send its first request.
 CAPTURE_TIMEOUT_SECONDS = 30.0
-# 임시 프로필은 0.2초 간격으로 50번, 약 10초까지 다시 지운다.
+# Retry removing the temporary profile 50 times at 0.2 second intervals, about 10 seconds in all.
 PROFILE_REMOVAL_ATTEMPTS = 50
 PROFILE_REMOVAL_INTERVAL_SECONDS = 0.2
 
 
 @dataclasses.dataclass(frozen=True)
 class CapturedRequest:
-    """서버가 받은 요청 하나. 헤더는 받은 순서와 대소문자 그대로다."""
+    """One request the server received. The headers keep the received order and case."""
 
     request_line: str
     headers: list[tuple[str, str]]
 
 
 class _RecordingHandler(http.server.BaseHTTPRequestHandler):
-    """받은 요청을 서버에 넘기고 빈 쪽을 돌려준다."""
+    """Hand the received request to the server and answer with an empty page."""
 
     def do_GET(self) -> None:
-        """`GET /`이면 요청을 적고, 어느 경로든 같은 쪽을 돌려준다."""
+        """Record the request if it is `GET /`, and answer every path with the same page."""
         assert isinstance(self.server, RecordingServer), "handler attached to a server that is not a RecordingServer"
         if self.path == "/":
             self.server.record(CapturedRequest(self.requestline, list(self.headers.items())))
@@ -66,34 +66,34 @@ class _RecordingHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(PAGE)
 
     def log_message(self, format: str, *args: Any) -> None:
-        """요청마다 stderr에 찍는 기본 로그를 끈다."""
+        """Turn off the default per-request log on stderr."""
 
 
 class RecordingServer(http.server.ThreadingHTTPServer):
-    """루프백의 빈 포트에서 첫 `GET /` 요청을 받아 적는 서버."""
+    """A server that records the first `GET /` request on a free loopback port."""
 
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), _RecordingHandler)
         self._first: CapturedRequest | None = None
         self._lock = threading.Lock()
         self._received = threading.Event()
-        # 기본 poll_interval 0.5초는 shutdown이 그만큼 기다리게 한다.
+        # The default poll_interval of 0.5 seconds makes shutdown wait that long.
         self._thread = threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
 
     @property
     def port(self) -> int:
-        """운영체제가 골라 준 포트 번호."""
+        """Return the port number the operating system picked."""
         return int(self.server_address[1])
 
     def record(self, request: CapturedRequest) -> None:
-        """첫 요청만 남긴다. 뒤에 온 요청은 버린다."""
+        """Keep only the first request and drop later ones."""
         with self._lock:
             if self._first is None:
                 self._first = request
                 self._received.set()
 
     def wait(self, timeout: float) -> CapturedRequest | None:
-        """첫 `GET /`을 기다린다. 시간 안에 오지 않으면 None을 돌려준다."""
+        """Wait for the first `GET /`. Return None if it does not arrive in time."""
         self._received.wait(timeout)
         with self._lock:
             return self._first
@@ -121,7 +121,7 @@ def build_record(
     arguments: list[str],
     captured_at: str,
 ) -> dict[str, Any]:
-    """파일에 남길 기록을 만든다. 메타데이터가 앞이고 요청 줄과 헤더가 뒤다."""
+    """Build the record to save. The metadata comes first, then the request line and headers."""
     return {
         "chrome_version": chrome_version,
         "mode": mode,
@@ -133,20 +133,20 @@ def build_record(
 
 
 def installed_chrome_version() -> str:
-    """설치된 Chrome의 전체 버전을 앱 묶음의 Info.plist에서 읽는다."""
+    """Read the full version of the installed Chrome from the app bundle's Info.plist."""
     with (CHROME_APP / "Contents" / "Info.plist").open("rb") as file:
         return str(plistlib.load(file)["CFBundleShortVersionString"])
 
 
 def chrome_arguments(mode: Mode, profile_dir: str, url: str) -> list[str]:
-    """Chrome 실행 인자를 만든다. 프로필은 늘 따로 준 디렉터리를 쓴다."""
+    """Build the Chrome launch arguments. The profile is always the separately given directory."""
     arguments = [
         str(CHROME_BINARY),
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-extensions",
         f"--user-data-dir={profile_dir}",
-        # --lang은 Accept-Language를 바꾸지 않는다. 이 스위치가 바꾼다.
+        # --lang does not change Accept-Language. This switch does.
         "--accept-lang=en-US,en",
     ]
     if mode == "headless":
@@ -157,7 +157,7 @@ def chrome_arguments(mode: Mode, profile_dir: str, url: str) -> list[str]:
 
 
 def stop(process: subprocess.Popen[bytes]) -> None:
-    """이 도구가 띄운 Chrome만 끝낸다. 10초 안에 끝나지 않으면 강제로 끝낸다."""
+    """Stop only the Chrome this tool launched. Kill it if it does not exit within 10 seconds."""
     process.terminate()
     try:
         process.wait(timeout=10)
@@ -167,10 +167,10 @@ def stop(process: subprocess.Popen[bytes]) -> None:
 
 
 def remove_profile(profile_dir: pathlib.Path) -> None:
-    """임시 프로필을 지운다. 지워지지 않으면 간격을 두고 다시 지운다.
+    """Remove the temporary profile. If removal fails, retry at intervals.
 
-    Chrome 본 프로세스가 끝난 뒤에도 하위 프로세스가 프로필에 파일을 써서
-    한 번에 지워지지 않을 때가 있다. 끝내 지우지 못하면 남은 경로를 stderr에 알린다.
+    Child processes can still write files into the profile after the main Chrome process exits,
+    so one removal sometimes does not finish. If it never succeeds, report the remaining path on stderr.
     """
     for attempt in range(PROFILE_REMOVAL_ATTEMPTS):
         if attempt:
@@ -182,7 +182,7 @@ def remove_profile(profile_dir: pathlib.Path) -> None:
 
 
 def capture(mode: Mode) -> dict[str, Any]:
-    """임시 프로필의 Chrome으로 루프백 서버를 한 번 열어 요청을 받아 적는다."""
+    """Open the loopback server once with Chrome on a temporary profile and record the request."""
     with RecordingServer() as server:
         url = f"http://127.0.0.1:{server.port}/"
         profile_dir = pathlib.Path(tempfile.mkdtemp(prefix="macwinua-chrome-"))
@@ -210,7 +210,7 @@ def capture(mode: Mode) -> dict[str, Any]:
 
 
 def main() -> int:
-    """명령줄 인자를 읽어 캡처하고 결과 파일 경로를 알린다."""
+    """Read the command-line arguments, capture, and report the result file path."""
     parser = argparse.ArgumentParser(description="Record the request headers that real Chrome sends to a loopback server.")
     parser.add_argument("--out", type=pathlib.Path, required=True, help="directory for the result JSON")
     parser.add_argument("--mode", choices=["headless", "headed"], required=True, help="how to launch Chrome")

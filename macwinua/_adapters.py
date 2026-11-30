@@ -1,6 +1,6 @@
-"""패키지 밖 세계와 닿는 부분. Version History API에 물어 지금 배포 중인 Chrome release를 알아 오고 파일 캐시에 적어 둔다.
+"""Reach outside the package: ask the Version History API which Chrome releases are serving and record the result in a file cache.
 
-API에 묻는 일은 뒤에서 도는 스레드가 맡는다. 부르는 쪽은 정해 둔 마감까지만 기다린다.
+A background thread asks the API. The caller waits only until a fixed deadline.
 """
 
 import dataclasses
@@ -24,53 +24,59 @@ from typing import IO, Any, Self
 from macwinua import _chrome
 
 _LOGGER = logging.getLogger("macwinua")
-# 사용자가 로깅을 설정하지 않았을 때 라이브러리 로그가 stderr로 새지 않게, 아무것도 하지 않는 처리기를 달아 둔다.
+# Attach a handler that does nothing, so library logs do not leak to stderr when the user has not configured logging.
 _LOGGER.addHandler(logging.NullHandler())
-# 시험이 가짜 서버로 돌릴 수 있게 부를 때마다 모듈 전역에서 찾는다.
+# Looked up in the module globals on every call so tests can point it at a fake server.
 API_BASE_URL = "https://versionhistory.googleapis.com"
-# 배포가 끝나지 않은 win64 stable release만 묻는다. 데스크톱 stable은 플랫폼마다 같은 때 같은 비율로 풀리고,
-# 라이브러리가 내는 Windows UA가 `Win64; x64`라서 win이 아니라 win64를 본다.
+# Ask only for win64 stable releases whose rollout has not ended. Desktop stable rolls out at the same time and fraction on every
+# platform, and the Windows UA the library emits says `Win64; x64`, so the query uses win64 instead of win.
 # https://developer.chrome.com/docs/web-platform/versionhistory/reference
 _RELEASES_QUERY = "/v1/chrome/platforms/win64/channels/stable/versions/all/releases?filter=endtime=none&pageSize=100"
-# 연결과 읽기가 각각 이 시간(초)을 넘기면 그만둔다.
+# Connecting and reading each give up after this many seconds.
 _SOCKET_TIMEOUT_SECONDS = 2.0
-# 메이저를 묻는 호출이 조회를 기다려 주는 시간(초)이다. 넘기면 조회는 뒤에서 계속하고 호출은 일정 추정으로 돌아간다.
-# 연결 앞의 이름 조회에는 소켓 시간 제한이 듣지 않아, 호출 쪽이 기다리는 시간은 이 마감으로 따로 묶는다.
+# Seconds a call asking for the major waits for the fetch. Past that, the fetch continues in the
+# background and the call falls back to the schedule estimate. The socket timeout does not cover
+# the name lookup before connecting, so this deadline bounds the caller's wait on its own.
 _FETCH_DEADLINE_SECONDS = 2.0
 _FETCH_THREAD_NAME = "macwinua-fetch"
-# 조회가 실패하면 이 시간 동안은 API에 다시 묻지 않는다. 네트워크가 없는 곳에서 호출마다 마감까지 기다리지 않게 한다.
+# After a failed fetch, do not ask the API again for this long. Without a network, calls then do not each wait for the deadline.
 _RETRY_AFTER = datetime.timedelta(minutes=10)
-# 캐시 파일 경로마다, 조회가 실패하거나 마감을 넘긴 뒤 다시 물어도 되는 시각이다. 같은 캐시를 쓰는 인스턴스끼리 억제를 함께 쓴다.
-# 파일 캐시 없이 도는 인스턴스의 열쇠는 `None`이다. 인스턴스 락 안에서 읽고 쓴다(fork 재설정은 스레드가 하나뿐인 자식에서 락 없이
-# 고친다). 다른 인스턴스와는 락이 달라 겹칠 수 있지만, 겹쳐도 어느 한쪽이 적은 결과가 남을 뿐이라 따로 락을 두지 않는다.
+# Retry time per cache file path, after a fetch fails or is overdue. Instances that use the same cache share the backoff.
+# The key for an instance without a file cache is `None`. Read and written under the instance lock (the fork reset changes it
+# without a lock, in a child that has only one thread). Instances have different locks and may overlap, but an overlap only leaves
+# the value one of them wrote, so there is no separate lock.
 _RETRY_AT: dict[pathlib.Path | None, datetime.datetime] = {}
-# API 요청의 User-Agent에 적어, API를 운영하는 쪽이 요청을 보낸 프로그램을 찾아볼 수 있게 한다.
+# Written into the User-Agent of API requests so the API operator can look up the program that sent them.
 _REPOSITORY_URL = "https://github.com/Nuung/MacWinUA"
-# 응답이 여러 쪽으로 나뉘어 오면 이만큼까지만 따라간다. 2026-11-29에 잰 응답은 release 8개가 한 쪽에 다 들어 있었다.
+# When a response comes in several pages, follow at most this many.
+# The response measured on 2026-11-29 had all 8 releases on one page.
 _MAX_PAGES = 5
-# 응답 본문은 한 쪽에 이 바이트 수까지만 읽는다. 2026-11-29에 잰 응답은 3 KiB쯤이었다.
+# Read at most this many bytes of response body per page. The response measured on 2026-11-29 was about 3 KiB.
 _MAX_RESPONSE_BYTES = 1024 * 1024
-# 캐시 디렉터리 안의 파일 이름과 그 파일의 형식 번호다. 형식을 바꾸면 번호를 올려 옛 파일을 읽지 않게 한다.
+# File name inside the cache directory and the file's schema number.
+# Raise the number when the format changes so old files are not read.
 _CACHE_FILE_NAME = "chrome-stable-major.json"
 _CACHE_SCHEMA = 1
-# 캐시 파일은 이 바이트 수까지만 읽고, 넘으면 쓰지 않는다. 이 모듈이 쓰는 내용은 100바이트 안쪽이다.
+# Read at most this many bytes of the cache file, and ignore a larger file. What this module writes is under 100 bytes.
 _MAX_CACHE_BYTES = 4096
-# 캐시 파일을 여는 방식이다. 링크는 따라가지 않고, FIFO처럼 열 때 멈출 수 있는 파일 앞에서도 기다리지 않는다.
-# 두 플래그가 없는 운영체제(Windows)에서는 0이라 읽기 전용으로만 연다.
+# Flags for opening the cache file. Do not follow links, and do not wait on a file that can block on open, such as a FIFO.
+# On an operating system without these two flags (Windows) they are 0, and the open is plain read-only.
 _CACHE_OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-# 오프라인 환경 변수를 켠 것으로 치는 값이다. 앞뒤 공백을 지우고 소문자로 바꿔 견준다.
+# Values that turn the offline environment variable on. The value is
+# compared after stripping surrounding whitespace and lowercasing.
 _OFFLINE_WORDS = frozenset({"1", "true", "yes", "on"})
 
 
 def _now() -> datetime.datetime:
-    """지금 시각을 UTC로 돌려준다. 시험이 바꿔 끼울 수 있게 부를 때마다 모듈 전역에서 찾는다."""
+    """Return the current time in UTC. Callers look it up in the module globals each time so tests can replace it."""
     return datetime.datetime.now(datetime.UTC)
 
 
 def package_version() -> str:
-    """설치된 이 패키지의 버전을 돌려준다. 버전은 `pyproject.toml` 한 곳에만 적고 여기서는 설치 정보에서 읽는다.
+    """Return the installed version of this package. The version lives only in `pyproject.toml`; this reads the install metadata.
 
-    설치하지 않은 소스 트리처럼 설치 정보가 없으면 예외 없이 `0+unknown`을 돌려준다. 패키지 import가 실패하지 않게 한다.
+    Without install metadata (an uninstalled source tree, for example) return
+    `0+unknown` instead of raising, so importing the package does not fail.
     """
     try:
         return importlib.metadata.version("macwinua")
@@ -79,20 +85,22 @@ def package_version() -> str:
 
 
 def offline_from_env() -> bool:
-    """환경 변수 `MACWINUA_OFFLINE`이 켜져 있으면 참이다. 코드를 고칠 수 없는 곳에서 네트워크와 파일 캐시를 끄는 스위치다.
+    """Return true when `MACWINUA_OFFLINE` is on. It turns off the network and the file cache without code changes.
 
-    값이 `1`, `true`, `yes`, `on`이면 켜진 것이고 대소문자와 앞뒤 공백은 가리지 않는다. 그 밖의 값과 없는 변수는 꺼진 것이다.
+    The values `1`, `true`, `yes`, and `on` mean on, ignoring case and
+    surrounding whitespace. Any other value, or an unset variable, means off.
     """
     return os.environ.get("MACWINUA_OFFLINE", "").strip().lower() in _OFFLINE_WORDS
 
 
 def default_cache_dir(platform: str) -> pathlib.Path | None:
-    """캐시 디렉터리를 받지 않았을 때 쓸, 운영체제의 관례에 맞는 사용자 캐시 디렉터리를 돌려준다.
+    """Return the user cache directory that follows the operating system's convention, for use when no cache directory is given.
 
-    `platform`은 `sys.platform` 값이다. macOS는 `~/Library/Caches/macwinua`다.
-    Windows는 `LOCALAPPDATA` 아래 `macwinua/Cache`이고, 그 변수가 없거나 절대 경로가 아니면 `~/AppData/Local`을 대신 쓴다.
-    그 밖은 `XDG_CACHE_HOME` 아래 `macwinua`이고, 그 변수가 없거나 절대 경로가 아니면 `~/.cache`를 대신 쓴다.
-    홈 디렉터리를 알아낼 수 없으면 예외 없이 `None`을 돌려준다. 그때는 파일 캐시를 쓰지 않는다.
+    `platform` is a `sys.platform` value. On macOS it is `~/Library/Caches/macwinua`.
+    On Windows it is `macwinua/Cache` under `LOCALAPPDATA`, or under
+    `~/AppData/Local` when that variable is unset or not absolute.
+    Elsewhere it is `macwinua` under `XDG_CACHE_HOME`, or under `~/.cache` when that variable is unset or not absolute.
+    When the home directory cannot be determined, return `None` without raising. The file cache is then not used.
     """
     try:
         if platform == "darwin":
@@ -108,7 +116,7 @@ def default_cache_dir(platform: str) -> pathlib.Path | None:
 
 
 class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
-    """API 응답이 리다이렉트여도 따라가지 않는다. 그 응답은 HTTP 오류로 올라와 조회 실패가 된다."""
+    """Refuse to follow a redirect in an API response. The response surfaces as an HTTP error and the fetch fails."""
 
     def redirect_request(
         self,
@@ -119,26 +127,27 @@ class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
         headers: http.client.HTTPMessage,
         newurl: str,
     ) -> urllib.request.Request | None:
-        """옮겨 갈 요청을 만들지 않는다."""
+        """Build no request for the new location."""
         return None
 
 
 def _fetch_page(page_cursor: str) -> dict[str, Any]:
-    """배포 중 release 응답의 한 쪽을 받아 온다. 다음 쪽 표를 주면 그 쪽을 묻는다."""
+    """Fetch one page of the serving-releases response. Given a next-page token, ask for that page."""
     url = API_BASE_URL + _RELEASES_QUERY
     if page_cursor:
         url += "&pageToken=" + urllib.parse.quote(page_cursor, safe="")
     request = urllib.request.Request(url, headers={"User-Agent": f"macwinua/{package_version()} (+{_REPOSITORY_URL})"})
-    # 부를 때마다 새로 만들어, 그때의 프록시 환경 변수를 읽는다. 리다이렉트는 따라가지 않는다.
+    # Built on every call so it reads the proxy environment variables of that moment. It does not follow redirects.
     opener = urllib.request.build_opener(_RefuseRedirect)
     try:
         response = opener.open(request, timeout=_SOCKET_TIMEOUT_SECONDS)
     except urllib.error.HTTPError as error:
-        # HTTP 오류도 열린 응답을 쥐고 올라온다. 닫지 않으면 Python 3.14부터 가비지 수집 때 ResourceWarning이 난다.
+        # An HTTP error also carries the open response. Unless it is closed,
+        # Python 3.14 and later emit a ResourceWarning at garbage collection.
         error.close()
         raise
     with response:
-        # 상한보다 한 바이트 더 읽어 보아, 그만큼 읽히면 본문이 상한을 넘은 것이다.
+        # Read one byte past the limit. If that many bytes arrive, the body exceeds the limit.
         body = response.read(_MAX_RESPONSE_BYTES + 1)
     if len(body) > _MAX_RESPONSE_BYTES:
         raise ValueError(f"API response body exceeds the {_MAX_RESPONSE_BYTES}-byte limit")
@@ -149,11 +158,11 @@ def _fetch_page(page_cursor: str) -> dict[str, Any]:
 
 
 def fetch_serving_releases() -> list[_chrome.ServingRelease]:
-    """Version History API에서 지금 배포 중인 win64 stable release를 받아 온다.
+    """Fetch the win64 stable releases now serving from the Version History API.
 
-    응답에 다음 쪽 표가 있으면 따라가며 모으고, 다섯 쪽에서 멈춘다.
-    연결이나 HTTP가 실패하면 `OSError`나 `http.client.HTTPException`을 낸다.
-    응답이 너무 크거나 읽을 수 없으면 `ValueError`를, JSON이 너무 깊게 겹쳐 있으면 `RecursionError`를 낸다.
+    When the response has a next-page token, follow it and collect the releases, stopping after five pages.
+    Raise `OSError` or `http.client.HTTPException` when the connection or HTTP fails.
+    Raise `ValueError` when the response is too large or unreadable, and `RecursionError` when the JSON is nested too deeply.
     """
     releases: list[_chrome.ServingRelease] = []
     page_cursor = ""
@@ -174,22 +183,22 @@ def fetch_serving_releases() -> list[_chrome.ServingRelease]:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _FetchedMajor:
-    """API에서 얻은 다수 메이저와 그것을 얻은 시각. 캐시 파일에 적는 내용이다."""
+    """Dominant major from the API and the time it was fetched. This is what the cache file holds."""
 
     major: int
     fetched_at: datetime.datetime
 
     @classmethod
     def from_cache(cls, content: object) -> Self | None:
-        """캐시 파일에서 꺼낸 JSON 값을 읽는다. 형식 번호가 다르거나 메이저나 시각의 모양이 틀리면 `None`이다.
+        """Read a JSON value from the cache file. Return `None` for another schema number or a malformed major or time.
 
-        메이저가 1부터 9999까지의 범위 밖이어도 `None`이다.
+        Also return `None` when the major is outside the range 1 to 9999.
         """
         if not isinstance(content, dict) or content.get("schema") != _CACHE_SCHEMA:
             return None
         major = content.get("major")
         fetched_at = content.get("fetched_at")
-        # 불 값은 정수의 하위 타입이라 따로 거른다. 메이저는 API에서 받을 때와 같은 범위만 받는다.
+        # A bool is a subtype of int, so reject it separately. Accept only the same major range as for API values.
         if isinstance(major, bool) or not isinstance(major, int) or major not in _chrome.PLAUSIBLE_MAJORS:
             return None
         if not isinstance(fetched_at, str):
@@ -198,23 +207,23 @@ class _FetchedMajor:
             moment = datetime.datetime.fromisoformat(fetched_at)
         except ValueError:
             return None
-        # 시각대가 없는 시각은 지금 시각과 견줄 수 없다.
+        # A time without a time zone cannot be compared with the current time.
         return None if moment.tzinfo is None else cls(major, moment)
 
     def is_fresh(self, now: datetime.datetime, ttl: datetime.timedelta) -> bool:
-        """얻은 지 유효 기간이 지나지 않았으면 참이다. 유효 기간이 0이면 늘 거짓이고, 얻은 시각이 미래여도 거짓이다."""
+        """Return true while the TTL since the fetch has not run out. A zero TTL or a fetch time in the future gives false."""
         return datetime.timedelta(0) <= now - self.fetched_at < ttl
 
     def to_cache(self) -> dict[str, Any]:
-        """캐시 파일에 적을 JSON 값을 돌려준다. 시각은 UTC ISO 8601 문자열이다."""
+        """Return the JSON value to write to the cache file. The time is a UTC ISO 8601 string."""
         return {"schema": _CACHE_SCHEMA, "major": self.major, "fetched_at": self.fetched_at.isoformat()}
 
 
 def _read_cache(path: pathlib.Path) -> _FetchedMajor | None:
-    """캐시 파일을 한 번 읽어 돌려준다. 파일이 없거나, 읽을 수 없거나, 형식이 틀리면 예외 없이 `None`이다.
+    """Read the cache file once. Return `None`, without raising, when the file is missing, unreadable, or malformed.
 
-    일반 파일만 읽는다. 링크, 디렉터리, FIFO가 그 자리에 있거나 파일이 4 KiB를 넘어도 `None`이다.
-    경로에 NUL이나 외톨이 대리 글자가 있어 열지 못해도 `None`이다.
+    Read only a regular file. Also return `None` when a link, directory, or FIFO is in its place, or when the file exceeds 4 KiB.
+    Also return `None` when the path has a NUL or a lone surrogate and cannot be opened.
     """
     try:
         descriptor = os.open(path, _CACHE_OPEN_FLAGS)
@@ -232,11 +241,12 @@ def _read_cache(path: pathlib.Path) -> _FetchedMajor | None:
 
 
 def _write_cache(path: pathlib.Path, fetched: _FetchedMajor) -> None:
-    """캐시 파일을 통째로 바꿔 쓴다. 같은 디렉터리의 임시 파일에 다 쓴 뒤 이름을 바꿔 넣는다.
+    """Replace the whole cache file. Write a temporary file in the same directory in full, then rename it into place.
 
-    디렉터리가 없으면 위 디렉터리까지 만들고, 캐시 디렉터리 자체는 사용자만 들어갈 수 있게(0700) 만든다.
-    이름 바꾸기는 한 번에 일어나므로, 함께 읽는 다른 프로세스가 반쯤 쓰인 파일을 보지 않는다.
-    쓰지 못하면 있던 파일을 그대로 두고, 예외 없이 까닭을 DEBUG 로그로 남긴다. 경로에 NUL이나 외톨이 대리 글자가 있어도 같다.
+    Create a missing directory along with its parents, and make the cache directory itself accessible only to the user (0700).
+    The rename is atomic, so another process reading at the same time never sees a half-written file.
+    On a write failure, leave the existing file as it was and log the reason at DEBUG
+    without raising. The same holds when the path has a NUL or a lone surrogate.
     """
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -246,21 +256,21 @@ def _write_cache(path: pathlib.Path, fetched: _FetchedMajor) -> None:
                 json.dump(fetched.to_cache(), file)
             os.replace(temporary, path)
         finally:
-            # 이름을 바꿨으면 임시 파일은 이미 없다. 바꾸지 못했으면 여기서 치운다.
+            # After a successful rename the temporary file is already gone. Otherwise remove it here.
             pathlib.Path(temporary).unlink(missing_ok=True)
-    # 경로에 NUL이나 외톨이 대리 글자가 있으면 운영체제에 넘기기 전에 `OSError`가 아니라 `ValueError`가 난다.
-    # 외톨이 대리 글자는 그 하위 타입인 `UnicodeEncodeError`다.
+    # A path with a NUL or a lone surrogate raises `ValueError` (instead of `OSError`) before it reaches the operating system.
+    # A lone surrogate raises its subtype `UnicodeEncodeError`.
     except (OSError, ValueError) as error:
         _LOGGER.debug("Could not write the cache file: %r", error)
 
 
 @dataclasses.dataclass(slots=True)
 class _Fetch:
-    """뒤에서 도는 조회 하나. 끝나면 `done`이 켜지고, 메이저를 얻었으면 `fetched`에 담긴다.
+    """One background fetch. When it ends, `done` is set, and a fetched major is stored in `fetched`.
 
-    `cache_file`은 이 조회가 쓰는 캐시 파일의 경로이고 실패 억제의 열쇠다.
-    기다리던 호출이 마감을 넘겨 돌아가면 `overdue`가 켜지고, 그때 이 조회가 억제를 직접 걸었으면 `suppressed_until`에
-    그 억제의 다시 물어도 되는 시각이 담긴다.
+    `cache_file` is the path of the cache file this fetch uses, and the key of the backoff.
+    When the waiting call passes the deadline and returns, `overdue` is set. If this fetch then started the backoff itself,
+    `suppressed_until` holds the retry time of that backoff.
     """
 
     cache_file: pathlib.Path | None
@@ -271,62 +281,71 @@ class _Fetch:
 
 
 class LiveMajorSource:
-    """Version History API의 배포 비율로 오늘의 Chrome 메이저를 알려 주는 출처.
+    """Source that reports today's Chrome major from the rollout fractions of the Version History API.
 
-    얻은 메이저는 유효 기간 동안 기억해 두고 파일 캐시에도 적어, 그동안은 API에 다시 묻지 않는다.
-    락과 조회 상태는 인스턴스마다 따로 가진다. 한 인스턴스가 API를 기다려도 다른 인스턴스는 막히지 않는다.
-    조회가 실패하거나 마감을 넘긴 뒤의 억제만은 같은 캐시 파일을 쓰는 인스턴스끼리 함께 쓴다.
+    It keeps a fetched major as a memo for the TTL and also writes it
+    to the file cache, so it does not ask the API again meanwhile.
+    Each instance has its own lock and fetch state. One instance waiting on the API does not block another.
+    Only the backoff after a failed or overdue fetch is shared, by instances that use the same cache file.
     """
 
     def __init__(self, cache_dir: pathlib.Path | None, cache_ttl: datetime.timedelta) -> None:
-        """`cache_dir`는 캐시 파일을 둘 디렉터리다. `None`이면 운영체제의 기본 캐시 디렉터리를 쓴다.
+        """Create a source whose cache file goes in `cache_dir`, or in the operating system's default cache directory if `None`.
 
-        기본 디렉터리는 만들 때 정하지 않고 조회할 때마다 찾는다. 만들 때는 환경 변수도 파일도 건드리지 않는다.
-        `cache_ttl`은 얻은 메이저를 다시 묻지 않고 쓰는 기간이다. 0이면 부를 때마다 API에 묻는다.
+        The default directory is not resolved at construction; each fetch
+        looks it up. Construction touches no environment variable and no file.
+        `cache_ttl` is how long a fetched major is used without asking again. With 0, every call asks the API.
         """
         self._cache_dir = cache_dir
         self._cache_ttl = cache_ttl
-        # 아래 상태는 호출하는 스레드와 조회 스레드가 함께 쓰므로 락을 쥐고 고친다. 다시 들어온 호출만 기억값을 락 없이 읽는다.
-        # 락을 쥔 채로는 조회 스레드가 시작하기만 기다리고, 조회가 끝나기는 기다리지 않는다.
-        # `Lock`이 아니라 `RLock`을 쓰는 까닭은 둘이다. `current_major`는 예외로 끝날 때 그 스레드에 남은 락을 푸는데, 쥐지 않은
-        # 스레드가 풀려 하면 남의 락을 풀지 않고 `RuntimeError`를 내야 한다. 또 호출 안에서 fork한 자식이 그 호출로 돌아오면,
-        # 그 호출이 쥔 락 구간 안에서 다시 들어온 호출이 같은 락을 다시 잡는다(`reset_after_fork`).
+        # Calling threads and the fetch thread share the state below, so change it only
+        # while holding the lock. Only a reentrant call reads the memo without the lock.
+        # While holding the lock, wait only for the fetch thread to start, never for the fetch to finish.
+        # There are two reasons for `RLock` instead of `Lock`. When `current_major` ends with an exception it releases a lock left
+        # on its thread, and a release from a thread that does not hold the lock must raise `RuntimeError` instead of releasing
+        # the lock of another thread. Also, when a child forked inside a call returns to that call, a reentrant call inside the
+        # locked section of that call takes the same lock again (`reset_after_fork`).
         self._lock = threading.RLock()
-        # 스레드마다 `current_major` 안에 있는지 적는 표시다. 그 스레드만 읽고 쓰므로 락으로 지키지 않는다.
+        # Per-thread reentry mark that records whether the thread is inside `current_major`. Only that thread reads and writes it,
+        # so the lock does not guard it.
         self._entered = threading.local()
         self._memo: _FetchedMajor | None = None
         self._fetch: _Fetch | None = None
         _LIVE_SOURCES.add(self)
 
     def current_major(self) -> int | None:
-        """지금 가장 많은 사용자가 받는 메이저를 돌려준다.
+        """Return the major that most users receive now.
 
-        기억해 둔 메이저의 유효 기간이 남았으면 그것을 돌려주고, 아니면 파일 캐시와 API에서 새로 얻는다.
-        새로 얻는 일은 뒤에서 도는 조회 스레드가 하고, 호출은 마감까지만 기다린다.
-        마감 안에 얻지 못하면 예외를 내지 않고 `None`을 돌려준다. 조회는 뒤에서 끝까지 가고 얻은 값은 다음 호출이 쓴다.
-        마감을 넘긴 조회가 아직 도는 동안 오는 호출은 다시 기다리지 않고 바로 `None`을 돌려준다.
-        조회가 실패하면 그 뒤 10분 동안은 유효 기간이 0이어도 다시 묻지 않고 `None`을 돌려준다.
-        같은 캐시 파일을 쓰는 다른 인스턴스의 조회가 실패한 때에도 같다. 마감을 넘긴 조회도 그때부터 같은 억제를 걸고,
-        그 조회가 늦게라도 성공하면 억제를 푼다.
-        같은 스레드가 이 메서드 안에 있을 때 다시 들어온 호출(시그널 처리기 따위)은 락을 잡지도, 기다리지도, 조회를 띄우지도 않고,
-        기억해 둔 메이저가 살아 있으면 그것을, 아니면 `None`을 바로 돌려준다. 락 구간 안이든 조회를 기다리는 중이든 같다.
-        조회 스레드 안에서 부른 호출(그 스레드의 로그 처리기 따위)도 같다.
+        Return the remembered major while its TTL lasts. Otherwise fetch a new one from the file cache and the API.
+        The background fetch thread does the fetching, and the call waits only until the deadline.
+        When no major arrives within the deadline, return `None` without raising. The fetch runs to the end in the background, and
+        the next call uses its result.
+        A call that arrives while an overdue fetch is still running returns `None` at once without waiting again.
+        After a failed fetch, return `None` for the next 10 minutes without asking again, even when the TTL is 0.
+        The same holds when the fetch of another instance using the same cache file failed. An overdue fetch also starts the same
+        backoff from that moment, and lifts the backoff if it succeeds late.
+        A reentrant call while the same thread is inside this method (from a signal handler, for example) takes no lock, does not
+        wait, and starts no fetch. It returns the remembered major at once while that is fresh, and `None` otherwise. This holds
+        both inside the locked section and while waiting for the fetch.
+        The same holds for a call made inside the fetch thread (from a log handler on that thread, for example).
         """
         if getattr(self._entered, "inside", False):
-            # 바깥 호출이 락을 쥐었거나 조회를 기다리는 중이다. 여기서 기다리면 조회가 끝나지 못하거나 마감을 헛되이 쓴다.
-            # 기억값은 락 없이 읽는다. 속성 하나를 읽는 일이라 조회 스레드가 바꿔 끼우는 중에도 그 앞이나 뒤의 값 하나를 보고,
-            # 그 값은 바뀌지 않는 `_FetchedMajor`라 반쯤 쓴 상태가 없다.
+            # The outer call holds the lock or is waiting for the fetch. Waiting
+            # here would keep the fetch from finishing or waste the deadline.
+            # Read the memo without the lock. Reading one attribute sees one value, the one before or the one after, even while
+            # the fetch thread swaps it, and that value is an immutable `_FetchedMajor` with no half-written state.
             memo = self._memo
             return memo.major if memo is not None and memo.is_fresh(_now(), self._cache_ttl) else None
         try:
-            # 켜기 전후 어디서 예외(시그널 처리기의 `KeyboardInterrupt` 따위)가 나도 표시가 켜진 채 남지 않게, `try` 안에서 켠다.
+            # Set the mark inside `try`, so it is not left set when an exception (such as `KeyboardInterrupt` from a signal
+            # handler) occurs anywhere before or after setting it.
             self._entered.inside = True
             start_error: RuntimeError | None = None
             with self._lock:
                 now = _now()
                 if self._memo is not None and self._memo.is_fresh(now, self._cache_ttl):
                     return self._memo.major
-                # 이미 도는 조회가 있으면 새로 띄우지 않고 그 조회를 함께 기다린다.
+                # When a fetch is already running, wait on it too instead of starting another.
                 if self._fetch is None:
                     try:
                         self._start_fetch_locked(now)
@@ -334,8 +353,9 @@ class LiveMajorSource:
                         start_error = error
                 fetch = None if self._fetch is None or self._fetch.overdue else self._fetch
             if start_error is not None:
-                # 스레드를 더 만들 수 없는 프로세스이거나 인터프리터가 끝나는 중이다.
-                # 로그 처리기가 다른 스레드에 이 출처를 부르게 하고 기다려도 그 스레드가 락에 막히지 않게, 락을 놓은 뒤에 남긴다.
+                # The process cannot create more threads, or the interpreter is shutting down.
+                # Log after releasing the lock: a log handler may have another thread call
+                # this source and wait for it, and that thread must not block on the lock.
                 _LOGGER.debug("Could not start the fetch thread, falling back to the schedule estimate: %r", start_error)
             if fetch is None:
                 return None
@@ -348,11 +368,14 @@ class LiveMajorSource:
                 return None
             return None if fetch.fetched is None else fetch.fetched.major
         except BaseException:
-            # Python 3.14는 `with`가 락을 얻은 바로 뒤에 시그널 처리기가 예외를 내면 `__exit__`을 부르지 않아, 락이 이 스레드에
-            # 남는다(CPython gh-148874). 그 예외는 늘 여기까지 나오므로, 예외로 끝날 때만 남은 락을 풀고 예외를 그대로 낸다.
-            # 정상으로 끝나는 호출은 풀지 않아, 같은 스레드의 바깥 호출이 쥔 락(fork 뒤 그 호출로 돌아온 자식)을 건드리지 않는다.
-            # 쥐지 않은 스레드가 풀면 `RLock`은 남의 락을 풀지 않고 `RuntimeError`를 낸다. `contextlib.suppress`를 쓰지 않는 것은,
-            # 그 호출 뒤 푸는 줄에 닿기 전에 시그널 처리기가 또 돌 수 있어서다.
+            # In Python 3.14, when a signal handler raises right after `with` acquires the lock, `__exit__` is not called and the
+            # lock stays held by this thread (CPython gh-148874). That exception always reaches this point, so release the
+            # leftover lock only when the call ends with an exception, then re-raise the exception as is.
+            # A call that ends normally does not release, so it leaves alone a lock held by an outer call on the same thread (in a
+            # forked child that returned to that call).
+            # When a thread that does not hold the lock releases it, `RLock` raises `RuntimeError`
+            # instead of releasing the lock of another thread. `contextlib.suppress` is not used, because
+            # a signal handler could run again after that call and before the line that releases.
             try:
                 self._lock.release()
             except RuntimeError:
@@ -362,12 +385,15 @@ class LiveMajorSource:
             self._entered.inside = False
 
     def _mark_overdue(self, fetch: _Fetch) -> None:
-        """`current_major`가 마감까지 기다려도 그 조회가 끝나지 않았을 때 부른다. 그 조회를 마감 넘김으로 적고 억제를 건다.
+        """Mark the fetch overdue and start the backoff. `current_major` calls this when the fetch outlasts the deadline.
 
-        `current_major`의 `try` 안에서만 부른다. 여기서 예외로 락이 남으면 그 예외 처리가 푼다.
-        끝나지 않는 조회 앞에서 같은 캐시를 쓰는 새 인스턴스마다 기다리고 스레드를 더 띄우지 않게 한다.
-        시간 초과로 깬 뒤 락을 잡기 전에 그 조회가 끝났으면 걸지 않는다. 성공이 푼 억제를 다시 걸지 않게 한다.
-        앞선 실패가 건 억제가 아직 살아 있으면 덮지 않는다. 이미 지난 항목만 남았으면 이 조회가 새로 건다.
+        Called only inside the `try` of `current_major`. If an exception
+        here leaves the lock held, that exception handling releases it.
+        This keeps each new instance using the same cache from waiting on a fetch that never ends and from starting more threads.
+        If the fetch finished after the timed-out wait woke and before the lock was taken, do not start the backoff, so a backoff
+        that the success lifted is not started again.
+        Do not overwrite a backoff from an earlier failure while it is still
+        live. If only an expired entry remains, this fetch starts a new one.
         """
         with self._lock:
             fetch.overdue = True
@@ -377,10 +403,11 @@ class LiveMajorSource:
                 fetch.suppressed_until = _RETRY_AT[fetch.cache_file] = now + _RETRY_AFTER
 
     def _start_fetch_locked(self, now: datetime.datetime) -> None:
-        """락을 쥔 채로 부른다. 조회 스레드를 띄우고 그 조회를 진행 중으로 적는다. 실패 억제 중이면 띄우지 않는다.
+        """Start the fetch thread and set the in-flight marker. Call with the lock held. During a backoff, start nothing.
 
-        스레드를 띄운 뒤에 진행 중으로 적는다. 띄우는 도중 예외(`RuntimeError`, `KeyboardInterrupt`)가 나면 적지 않고
-        그대로 낸다. 조회 스레드는 이 락을 얻어야 끝낼 수 있으므로 띄운 뒤에 적어도 늦지 않는다.
+        Set the in-flight marker after starting the thread. If starting raises (`RuntimeError`,
+        `KeyboardInterrupt`), set nothing and let the exception propagate. The fetch thread must
+        take this lock before it can finish, so setting the marker after the start is not too late.
         """
         cache_file = self._cache_file()
         retry_at = _RETRY_AT.get(cache_file)
@@ -392,26 +419,30 @@ class LiveMajorSource:
         self._fetch = fetch
 
     def _cache_file(self) -> pathlib.Path | None:
-        """캐시 파일의 경로를 돌려준다. 디렉터리를 받지 않았으면 운영체제의 기본 캐시 디렉터리 아래이고, 그것도 모르면 `None`이다.
+        """Return the cache file path, under the operating system's default cache directory when no directory was given.
 
-        환경 변수와 홈 디렉터리만 읽고 파일 시스템에는 닿지 않는다.
+        Return `None` when that default is unknown too. Read only environment
+        variables and the home directory, without touching the file system.
         """
         cache_dir = default_cache_dir(sys.platform) if self._cache_dir is None else self._cache_dir
         return None if cache_dir is None else cache_dir / _CACHE_FILE_NAME
 
     def _run_fetch(self, fetch: _Fetch, now: datetime.datetime) -> None:
-        """조회 스레드가 하는 일이다. 메이저를 얻어 기억해 두고, 조회가 끝났음을 기다리는 호출에 알린다.
+        """Run the fetch thread: fetch the major, keep it as the memo, and tell the waiting calls that the fetch ended.
 
-        얻지 못했으면 같은 캐시 파일을 쓰는 인스턴스가 한동안 다시 묻지 않게 다음에 물을 시각을 적어 두고, 얻었으면 지운다.
-        어떤 오류가 나도 스레드 밖으로 내보내지 않고, 진행 중 표시를 지워 다음 호출이 이 조회를 기다리지 않게 한다.
+        On failure, record the retry time so instances using the same
+        cache file do not ask again for a while. On success, clear it.
+        No error escapes the thread. Clear the in-flight marker so the next call does not wait on this fetch.
         """
-        # 이 스레드에서 도는 로그 처리기가 같은 출처를 부르면, 다시 들어온 호출처럼 바로 답하게 한다. 그 호출이 이 조회를
-        # 기다리면 조회가 마감을 넘겨 기다리던 호출이 일정 추정으로 돌아간다. 이 스레드는 이 조회만 하고 끝나므로 끄지 않는다.
+        # When a log handler running on this thread calls the same source, make it answer at once like a reentrant call. If that
+        # call waited on this fetch, the fetch would become overdue and the waiting call would fall back to the schedule estimate.
+        # This thread ends after this one fetch, so the mark is never cleared.
         self._entered.inside = True
         try:
             fetch.fetched = self._load(now, fetch.cache_file)
         except Exception as error:
-            # 예상한 실패는 안에서 이미 걸렀다. 여기서 놓치면 스레드가 죽으면서 오류를 stderr에 찍는다.
+            # Expected failures are already handled inside. Anything missed
+            # here would kill the thread and print the error to stderr.
             _LOGGER.debug("Unexpected error while fetching the major: %r", error)
         finally:
             with self._lock:
@@ -424,11 +455,12 @@ class LiveMajorSource:
             fetch.done.set()
 
     def _load(self, now: datetime.datetime, cache_file: pathlib.Path | None) -> _FetchedMajor | None:
-        """유효 기간이 남은 파일 캐시가 있으면 그것을, 없으면 API에 물어 얻은 메이저를 돌려준다. 파일은 한 번만 읽는다.
+        """Return the fresh file cache entry if there is one, else the major fetched from the API. Read the file only once.
 
-        캐시 파일의 경로가 `None`이면 파일 캐시 없이 API에만 묻는다.
-        API에서 얻은 메이저는 파일 캐시에 적는다. API에 닿지 못하거나 응답을 읽을 수 없으면 까닭을 DEBUG 로그로 남기고
-        `None`을 돌려준다. 응답은 읽었지만 다수 메이저를 정할 수 없을 때도 같다. 정한 메이저도 DEBUG 로그로 남긴다.
+        When the cache file path is `None`, skip the file cache and ask only the API.
+        Write a major fetched from the API to the file cache. When the API is unreachable or the
+        response is unreadable, log the reason at DEBUG and return `None`. The same holds when the
+        response was read but yields no dominant major. The chosen major is also logged at DEBUG.
         """
         if cache_file is not None:
             cached = _read_cache(cache_file)
@@ -453,16 +485,17 @@ class LiveMajorSource:
         return fetched
 
     def reset_after_fork(self) -> None:
-        """fork로 생긴 자식 프로세스에서 락과 호출 안 표시를 새로 만들고 진행 중 표시를 지운다. 기억해 둔 메이저는 그대로 둔다.
+        """In a forked child, recreate the lock and the reentry mark and clear the in-flight marker. Keep the remembered major.
 
-        fork를 부른 스레드가 이 출처의 호출 안에 있었으면 그 표시가 자식의 주 스레드에 이어진다. 그 호출에서 돌아오지 않는
-        자식(시그널 처리기 안에서 fork해 워커로 도는 경우 따위)도 이 출처를 쓸 수 있게 표시를 새로 만든다.
-        그 대신 자식이 그 호출로 돌아오면, 그 호출 안에서 다시 들어온 호출은 다시 들어온 호출로 가려지지 않고 처음 부른 호출처럼
-        돈다. 바깥 호출이 락 구간 안에 있을 때 다시 들어오면, 그 호출이 띄운 조회는 바깥 호출이 쥔 락을 기다리므로
-        그 호출은 마감까지 기다린 뒤 일정 추정을 낼 수 있다.
-        진행 중이던 조회가 마감을 넘겨 건 억제가 그 시각 그대로 남아 있으면 그 억제도 지운다.
-        자식에는 그 조회가 없어 성공으로 풀리지 않는다. 조회가 실패해 걸린 억제는 그대로 물려받는다.
-        다른 인스턴스의 실패가 그 조회의 억제를 덮어쓴 것이어도 같다.
+        If the thread that called fork was inside a call to this source, its mark carries over to the main thread of the child.
+        Recreate the mark so that a child that never returns from that call (one that forks inside a signal handler and runs as a
+        worker, for example) can still use this source.
+        In exchange, when the child does return to that call, a reentrant call inside it is not detected as reentrant and runs
+        like a first call. If it reenters while the outer call is in the locked section, the fetch it starts waits for the lock
+        that the outer call holds, so it can wait until the deadline and then give the schedule estimate.
+        Also clear the backoff that the in-flight fetch started when it became overdue, if that backoff is still there with the
+        same time. The child does not have that fetch, so no success would lift it. A backoff from a failed fetch is inherited as
+        is. This also holds when the failure of another instance overwrote the backoff of that fetch.
         """
         self._lock = threading.RLock()
         self._entered = threading.local()
@@ -473,20 +506,21 @@ class LiveMajorSource:
         self._fetch = None
 
 
-# 살아 있는 출처들이다. 약한 참조로 들고 있어 출처가 버려지는 것을 막지 않는다.
+# Live sources. They are held by weak reference, so this set does not keep a discarded source alive.
 _LIVE_SOURCES: weakref.WeakSet[LiveMajorSource] = weakref.WeakSet()
 
 
 def _reset_after_fork() -> None:
-    """fork로 생긴 자식 프로세스에서 살아 있는 출처마다 락과 조회 상태를 다시 만든다.
+    """Recreate the lock and fetch state of every live source, in a child process created by fork.
 
-    fork는 부른 스레드만 자식으로 옮긴다. 조회 스레드는 자식에 없는데 그 스레드가 쥔 락과 진행 중 표시는 그대로
-    복제되어, 그대로 두면 자식의 호출이 풀리지 않을 락이나 끝나지 않을 조회를 기다리게 된다.
+    A fork copies only the calling thread into the child. The fetch thread is absent in the
+    child, yet the lock it holds and the in-flight marker are copied as is. Left alone,
+    calls in the child would wait for a lock nobody releases or a fetch that never ends.
     """
     for source in list(_LIVE_SOURCES):
         source.reset_after_fork()
 
 
-# fork가 없는 운영체제(Windows)에는 이 함수도 없다.
+# Operating systems without fork (Windows) do not have this function either.
 if hasattr(os, "register_at_fork"):  # pragma: no branch
     os.register_at_fork(after_in_child=_reset_after_fork)

@@ -1,8 +1,8 @@
 name: Publish
 
-# 브랜치 push와 PR 열기는 이 워크플로를 열지 않는다.
-# TestPyPI에는 손으로 실행하거나 같은 저장소 PR에 testpypi-publish 라벨을 붙여 올리고,
-# PyPI에는 v로 시작하는 태그를 push해 올린다.
+# Branch pushes and opening a PR do not start this workflow.
+# TestPyPI uploads run by hand or by adding the testpypi-publish label to a PR from the same repository.
+# PyPI uploads run by pushing a tag that starts with v.
 on:
   workflow_dispatch:
     inputs:
@@ -20,7 +20,7 @@ on:
 
 permissions: {}
 
-# 같은 ref에서 연 실행은 한 줄로 세우고, 올리는 중인 실행은 끊지 않는다.
+# Runs started on the same ref queue up, and a run that is uploading is never cancelled.
 concurrency:
   group: publish-${{ github.ref }}
   cancel-in-progress: false
@@ -36,8 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    # 배포물은 보통 upload-artifact와 download-artifact 액션으로 넘긴다.
-    # 여기서는 액션을 checkout과 setup-uv 두 개로 묶어 두려고 작업 출력으로 넘긴다.
+    # Distributions are usually passed on with the upload-artifact and download-artifact actions.
+    # Here they go through job outputs so that the only actions used are checkout and setup-uv.
     outputs:
       wheel_name: ${{ steps.pack.outputs.wheel_name }}
       wheel_b64: ${{ steps.pack.outputs.wheel_b64 }}
@@ -52,8 +52,8 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.10"
-          # uv 0.13.10의 uv-x86_64-unknown-linux-gnu.tar.gz SHA-256이다.
-          # 이 파일과 ci.yaml의 setup-uv 단계 여섯에 같은 값을 적고, uv 버전을 올릴 때 함께 바꾼다.
+          # SHA-256 of uv-x86_64-unknown-linux-gnu.tar.gz for uv 0.13.10.
+          # The same value is written in this file and in the six setup-uv steps of ci.yaml. Change all of them when the uv version is bumped.
           checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
           require-checksums: "true"
           enable-cache: false
@@ -74,7 +74,7 @@ jobs:
       - name: Check the distribution file list
         run: uv run --no-project python tools/check_dist.py dist
 
-      # 배포물마다 새 환경에 설치해, 저장소가 아니라 설치본을 적재하는지와 공개 이름, 버전, User-Agent를 본다.
+      # Install each distribution into a fresh environment and check that the installed copy, not the repository, is loaded, plus the public names, version, and User-Agent.
       - name: Installed-package smoke test
         run: |
           set -euo pipefail
@@ -97,12 +97,12 @@ jobs:
           sdist="${sdists[0]}"
           name_pattern='^macwinua-[0-9A-Za-z.+_]+(-py3-none-any\.whl|\.tar\.gz)$'
           for file in "${wheel}" "${sdist}"; do
-            # 파일 이름은 배포 작업의 스크립트에 그대로 들어가므로 쓸 수 있는 글자를 제한한다.
+            # The file name goes into the publish job's script as is, so the allowed characters are restricted.
             if [[ ! "${file}" =~ ${name_pattern} ]]; then
               echo "distribution name does not have the expected form: ${file}"
               exit 1
             fi
-            # 작업 출력은 작업마다 1 MB까지라서 파일 하나를 96 KiB로 제한한다.
+            # Job outputs are limited to 1 MB per job, so each file is limited to 96 KiB.
             size="$(stat -c %s -- "${file}")"
             if [ "${size}" -gt 98304 ]; then
               echo "distribution exceeds 96 KiB: ${file} (${size} bytes)"
@@ -135,11 +135,11 @@ jobs:
           enable-cache: false
           ignore-empty-workdir: true
 
-      # 배포물 이름과 SHA-256 목록은 env로 받아 스크립트 본문에 섞이지 않게 하고,
-      # 이름은 build 작업과 같은 무늬로 다시 검사한 뒤에 파일을 쓴다.
-      # base64 본문은 환경 변수 하나의 한도(128 KiB)를 넘을 수 있고 글자 집합이 정해져 있어
-      # 작은따옴표 안에 그대로 넣는다.
-      # SHA-256 비교는 옮기다 생긴 오류를 잡는 용도이고 보안 장치가 아니다.
+      # The distribution names and the SHA-256 list come in through env so they are not mixed into the script body.
+      # The names are checked again with the same pattern as the build job before any file is written.
+      # The base64 bodies can exceed the limit for one environment variable (128 KiB) and use a fixed character set,
+      # so they are placed directly inside single quotes.
+      # The SHA-256 comparison catches errors made while copying the files. It is not a security control.
       - name: Restore the distributions
         env:
           WHEEL_NAME: ${{ needs.build.outputs.wheel_name }}

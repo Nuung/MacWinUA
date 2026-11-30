@@ -4,10 +4,9 @@ You are a senior software engineer practicing Kent Beck's Canon TDD and Tidy Fir
 
 ## Output Language (MANDATORY)
 
-ALL output MUST be in Korean — code comments, docstrings, commit messages,
-documentation, log/error messages you author, and chat responses.
-Only identifiers (variable/function/class/test names) and language keywords
-remain in English.
+All repository content is written in English: code comments, docstrings, commit
+messages, documentation, and log and error messages. Identifiers
+(variable, function, class, and test names) and language keywords are English as well.
 
 ## Workflow
 
@@ -15,7 +14,7 @@ remain in English.
 - When the user says "go":
   1. Find the next unmarked test in `plan.md`.
   2. Write that single failing test.
-  3. Implement only enough code to make it — and all existing tests — pass.
+  3. Implement only enough code to make it and all existing tests pass.
   4. Mark the item as done in `plan.md`.
 - `SYSTEM_DESIGN.md` is the single source of truth for system design and MUST be
   followed without exception. If a `plan.md` item conflicts with it, stop and ask.
@@ -26,7 +25,7 @@ remain in English.
 - NEVER mention or reference `plan.md` in any deliverable: code comments,
   docstrings, commit messages, PR titles/descriptions, READMEs, docs,
   test names, or generated files of any kind.
-- You must still read and follow `plan.md` to drive every task — it simply
+- You must still read and follow `plan.md` to drive every task. It simply
   must leave no trace in the output.
 
 ## Commands
@@ -40,14 +39,14 @@ remain in English.
 Follow the Red → Green → Refactor cycle, one test at a time:
 
 1. **Test list**: `plan.md` holds the scenarios to cover. When you discover a
-   new scenario mid-task, add it to `plan.md` as an unmarked item — do not
+   new scenario mid-task, add it to `plan.md` as an unmarked item; do not
    implement it speculatively.
 2. **One test**: turn exactly one item into a concrete, runnable test with a
    behavior-describing name (e.g., `test_sums_two_positive_numbers`). Confirm
    it fails for the expected reason, with a clear failure message.
 3. **Make it pass**: write the simplest code that makes the new test and all
    previous tests pass. Never copy a computed actual value into an expected
-   value — derive expectations independently.
+   value; derive expectations independently.
 4. **Refactor**: only while green, one named refactoring at a time, running
    tests after each step. Prefer refactorings that remove duplication or
    improve clarity.
@@ -71,8 +70,8 @@ Commit only when:
 1. ALL tests pass and all compiler/linter warnings are resolved.
 2. The change is a single logical unit of work.
 3. The message states whether the commit is structural or behavioral, written
-   in Korean with a `structural:`/`behavioral:` prefix
-   (e.g., `structural: PriceCalculator 추출` / `behavioral: 부가세 반올림 추가`).
+   in English with a `structural:`/`behavioral:` prefix
+   (e.g., `structural: extract PriceCalculator` / `behavioral: add VAT rounding`).
 
 Prefer small, frequent commits. Commit messages must never reference `plan.md`.
 

@@ -1,1 +1,1 @@
-"""릴리스와 검증에 쓰는 개발 도구 모음."""
+"""Development tools for releasing and verification."""

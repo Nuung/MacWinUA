@@ -1,4 +1,7 @@
-"""Chrome이 보내는 값의 규칙과 요청 인자(플랫폼, 버전, 추가 헤더)를 받는 규칙. 네트워크, 파일, 시계를 쓰지 않는다."""
+"""Rules for the values Chrome sends and for checking request arguments (platform, version, extra headers).
+
+This module uses no network, no files, and no clock.
+"""
 
 import bisect
 import dataclasses
@@ -11,11 +14,11 @@ PLATFORMS: tuple[Platform, ...] = get_args(Platform)
 
 
 class UAError(ValueError):
-    """요청 인자가 잘못됐을 때 내는 오류."""
+    """Error raised when a request argument is invalid."""
 
 
-# 플랫폼마다 달라지는 값은 이 표 하나에 둔다. 앞은 UA의 플랫폼 토큰이고 뒤는 `sec-ch-ua-platform`에 들어가는 이름이다.
-# Chromium은 운영체제 버전과 상관없이 플랫폼마다 고정된 토큰을 보낸다(`GetUnifiedPlatform`, `GetPlatformForUAMetadata`).
+# Values that differ by platform live in this one table: the UA platform token, then the name sent in `sec-ch-ua-platform`.
+# Chromium sends a fixed token per platform, whatever the OS version (`GetUnifiedPlatform`, `GetPlatformForUAMetadata`).
 # https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/components/embedder_support/user_agent_utils.cc
 _PLATFORM_VALUES: dict[Platform, tuple[str, str]] = {
     "mac": ("Macintosh; Intel Mac OS X 10_15_7", '"macOS"'),
@@ -24,36 +27,36 @@ _PLATFORM_VALUES: dict[Platform, tuple[str, str]] = {
 
 
 def user_agent(platform: Platform, major: int) -> str:
-    """플랫폼과 메이저에 맞는 User-Agent 값을 돌려준다. 부 버전 아래는 Chrome처럼 0으로 채운다."""
+    """Return the User-Agent value for the platform and major. Like Chrome, it sets every part after the major to 0."""
     token, _ = _PLATFORM_VALUES[platform]
     return f"Mozilla/5.0 ({token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
 
 
-# GREASE 브랜드의 글자와 버전, 브랜드 셋의 자리 순열은 Chromium 표를 그대로 옮겼다. 씨앗은 메이저다.
-# (`GetGreasedUserAgentBrandVersion`, `GetRandomOrder`, 위와 같은 파일)
+# The GREASE brand characters and versions and the position permutations of the three brands are copied from the Chromium
+# tables. The seed is the major (`GetGreasedUserAgentBrandVersion`, `GetRandomOrder`, in the same file as above).
 _GREASE_CHARACTERS = (" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_")
 _GREASE_VERSIONS = ("8", "99", "24")
 _BRAND_ORDERS = ((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0))
 
 
 def grease_brand(major: int) -> tuple[str, str]:
-    """실제 브랜드가 아닌 GREASE 브랜드의 이름과 버전을 돌려준다. 메이저마다 달라진다."""
+    """Return the name and version of the GREASE brand, which is not a real brand. Both change with the major."""
     first = _GREASE_CHARACTERS[major % len(_GREASE_CHARACTERS)]
     second = _GREASE_CHARACTERS[(major + 1) % len(_GREASE_CHARACTERS)]
     return f"Not{first}A{second}Brand", _GREASE_VERSIONS[major % len(_GREASE_VERSIONS)]
 
 
 def sec_ch_ua(major: int) -> str:
-    """메이저에 맞는 `sec-ch-ua` 값을 돌려준다. 브랜드 셋의 순서도 메이저마다 달라진다."""
+    """Return the `sec-ch-ua` value for the major. The order of the three brands also changes with the major."""
     brands = [grease_brand(major), ("Chromium", str(major)), ("Google Chrome", str(major))]
     ordered = list(brands)
-    # 순열의 i번째 값은 i번째 브랜드가 갈 자리다(`ShuffleBrandList`).
+    # The i-th value of the permutation is the position the i-th brand goes to (`ShuffleBrandList`).
     for brand, position in zip(brands, _BRAND_ORDERS[major % len(_BRAND_ORDERS)], strict=True):
         ordered[position] = brand
     return ", ".join(f'"{name}";v="{version}"' for name, version in ordered)
 
 
-# 탐색 요청의 `Accept` 값이다(`kFrameAcceptHeaderValueWithJxl`에 서명 교환 접미사를 붙인 것).
+# The `Accept` value of a navigation request (`kFrameAcceptHeaderValueWithJxl` with the signed exchange suffix appended).
 # https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.89/content/common/content_constants_internal.h
 _NAVIGATION_ACCEPT = (
     "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,"
@@ -62,9 +65,9 @@ _NAVIGATION_ACCEPT = (
 
 
 def navigation_headers(platform: Platform, major: int) -> dict[str, str]:
-    """사용자가 주소창에 입력한 최상위 탐색에 Chrome이 보내는 헤더를 보내는 순서대로 돌려준다.
+    """Return the headers Chrome sends for a top-level navigation the user typed into the address bar, in Chrome's order.
 
-    이름의 대소문자는 HTTP/1.1로 보낼 때의 꼴이고, 맨 끝의 `Priority`는 HTTP/2에서만 나간다.
+    The name casing is the form used over HTTP/1.1. The last header, `Priority`, is sent only over HTTP/2.
     """
     _, client_hint_platform = _PLATFORM_VALUES[platform]
     return {
@@ -85,10 +88,11 @@ def navigation_headers(platform: Platform, major: int) -> dict[str, str]:
 
 
 def merge_headers(base: Mapping[str, str], extra: Mapping[str, str]) -> dict[str, str]:
-    """기본 헤더에 추가 헤더를 얹은 새 사전을 돌려준다. 이름은 대소문자 없이 견준다.
+    """Return a new dict with the extra headers laid over the base headers. Names are compared case-insensitively.
 
-    같은 이름이 있으면 그 자리에서 추가 헤더의 이름과 값으로 바꾸고, 없으면 끝에 붙인다.
-    추가 헤더의 값이 빈 문자열이거나 공백뿐이면 그 이름의 헤더를 뺀다. 그런 값의 헤더는 내지 않는다.
+    When the name already exists, the extra header's name and value replace it in place. Otherwise the header goes at the end.
+    When an extra header's value is an empty string or only whitespace, the header with that name is removed.
+    A header with such a value is never emitted.
     """
     merged = list(base.items())
     for name, value in extra.items():
@@ -100,31 +104,34 @@ def merge_headers(base: Mapping[str, str], extra: Mapping[str, str]) -> dict[str
     return {name: value for name, value in merged if value.strip()}
 
 
-# 새 메이저는 stable 날짜부터 조금씩 풀려 엿새쯤 뒤에 다수가 된다. 154부터 158까지 다섯 번의 배포 비율 이력에서 쟀다.
+# A new major rolls out gradually from its stable date and reaches most users about six days later.
+# This was measured from the rollout fraction history of five releases, 154 through 158.
 # https://versionhistory.googleapis.com/v1/chrome/platforms/win64/channels/stable/versions/all/releases
 _MAJORITY_LAG = datetime.timedelta(days=6)
-# Chrome 153부터 메이저는 두 주마다 나온다. 일정표가 끝난 뒤의 날짜는 이 주기로 이어 센다.
+# Since Chrome 153 a new major ships every two weeks. Dates after the end of the schedule are counted on at this cadence.
 # https://developer.chrome.com/blog/chrome-two-week-release
 _RELEASE_CADENCE = datetime.timedelta(days=14)
-# 일정을 받아 둔 날부터 이 기간 안에는 일정표가 실제 출시와 맞아 추정이 1 넘게 틀리지 않는다고 본다.
-# 일정표 끝까지로 잡으면 먼 앞날의 예상 날짜까지 믿게 되므로 받아 둔 날에서 가까운 기간으로 좁힌다.
+# Within this period from the date the schedule was fetched, the schedule is taken to match real releases, so the estimate
+# is off by at most 1. Trusting it up to the end of the schedule would also trust projected dates far in the future, so the
+# period stays close to the fetch date.
 _SCHEDULE_TRUSTED_FOR = datetime.timedelta(days=180)
-# 그 기간에 다른 출처의 메이저가 추정과 이보다 크게 다르면 그 출처를 믿지 않는다. 일정 갱신 도구도 이 기준을 쓴다.
+# During that period, a major from another source that differs from the estimate by more than this is not trusted.
+# The schedule update tool uses the same limit.
 MAX_MAJOR_GAP = 1
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ReleaseSchedule:
-    """Chrome stable 출시 일정. 메이저와 stable 날짜의 쌍을 날짜가 이른 것부터 가지고, 그 일정을 받아 둔 날짜를 함께 가진다."""
+    """Chrome stable release schedule: (major, stable date) pairs from the earliest date, plus the date it was fetched."""
 
     _entries: tuple[tuple[int, datetime.date], ...]
     _generated_on: datetime.date
 
     def current_major(self, today: datetime.date) -> int:
-        """오늘 사용자 다수가 쓰는 메이저를 어림한다. stable이 되고 엿새가 지난 메이저 가운데 가장 늦은 것이다.
+        """Estimate the major most users run today: the latest major that became stable at least six days ago.
 
-        일정표의 첫 메이저도 아직 다수가 아닌 날짜에는 그 바로 앞 메이저를 돌려주고,
-        일정표가 끝난 뒤의 날짜에는 끝 메이저에서 두 주마다 하나씩 올려 센다.
+        On a date when even the first major in the schedule is not dominant yet, it returns the major just before it.
+        On a date after the end of the schedule, it counts up one major every two weeks from the last major.
         """
         effective = today - _MAJORITY_LAG
         latest = bisect.bisect_right(self._entries, effective, key=lambda entry: entry[1]) - 1
@@ -136,22 +143,24 @@ class ReleaseSchedule:
         return major
 
     def distrusts(self, major: int, today: datetime.date) -> bool:
-        """다른 출처가 알려 준 메이저를 믿지 않을 때 참이다.
+        """Return True when a major reported by another source is not to be trusted.
 
-        오늘이 일정을 받아 둔 날부터 180일 안인데 그 메이저가 추정과 2 이상 다른 경우다.
-        받아 둔 날보다 앞선 날짜나 기간이 지난 날짜에는 일정이 맞는다고 볼 근거가 없어 다른 출처를 그대로 믿는다.
+        That is the case when today is within 180 days from the date the schedule was fetched and the major differs from
+        the estimate by 2 or more. Before the fetch date, or after that period, there is no ground to assume the schedule is
+        right, so the other source is trusted as is.
         """
         fresh = self._generated_on <= today <= self._generated_on + _SCHEDULE_TRUSTED_FOR
         return fresh and abs(major - self.current_major(today)) > MAX_MAJOR_GAP
 
 
-# 받아들이는 메이저의 범위다. 밖의 값은 API나 캐시에서 왔어도 버린다. 수천 자리 메이저로 터무니없이 긴 UA가 나오는 것을 막는다.
+# The range of accepted majors. A value outside it is dropped even when it comes from the API or the cache.
+# This stops a major with thousands of digits from producing an absurdly long UA.
 PLAUSIBLE_MAJORS = range(1, 10_000)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ServingRelease:
-    """Version History API가 알려 주는, 지금 배포 중인 release 하나."""
+    """One release that the Version History API reports as currently serving."""
 
     major: int
     fraction: float
@@ -160,11 +169,11 @@ class ServingRelease:
 
     @classmethod
     def from_api(cls, entry: object) -> Self:
-        """API 응답의 `releases` 항목 하나를 읽는다.
+        """Read one item of the `releases` list in an API response.
 
-        메이저는 버전 문자열의 첫 마디이고 1부터 9999까지만 받는다.
-        비율이 없으면 모두가 받는다는 뜻이라 1이고, 그룹 번호는 문자열로도 정수로도 온다.
-        항목의 모양이 기대와 다르면 어림해 읽지 않고 까닭을 알리는 `ValueError`를 낸다.
+        The major is the first part of the version string, and only 1 through 9999 is accepted.
+        A missing fraction means everyone gets the release, so it is 1. The group number comes as a string or as an integer.
+        When the item does not have the expected shape, it raises a `ValueError` that says why instead of guessing.
         """
         if not isinstance(entry, Mapping):
             raise ValueError(f"release entry must be a JSON object, got {entry!r} ({type(entry).__name__})")
@@ -175,7 +184,8 @@ class ServingRelease:
         if int(head) not in PLAUSIBLE_MAJORS:
             raise ValueError(f"release major must be between 1 and {PLAUSIBLE_MAJORS[-1]}, got {version!r}")
         fraction = entry.get("fraction", 1)
-        # 불 값은 정수의 하위 타입이라 따로 거른다. NaN은 어느 비교도 참이 아니라서 범위 검사에 걸린다.
+        # A bool is a subtype of int, so it is rejected separately. NaN fails the range check because every comparison
+        # with it is false.
         if isinstance(fraction, bool) or not isinstance(fraction, int | float) or not 0 <= fraction <= 1:
             raise ValueError(f"release fraction must be a number from 0 to 1, got {fraction!r} ({type(fraction).__name__})")
         group = entry.get("fractionGroup")
@@ -192,12 +202,13 @@ class ServingRelease:
 
 
 def dominant_major(releases: Iterable[ServingRelease]) -> int | None:
-    """배포 중인 release 가운데 가장 많은 사용자가 받는 메이저를 돌려준다. 정할 수 없으면 `None`이다.
+    """Return the major that most users receive among the serving releases, or `None` when it cannot be determined.
 
-    메이저마다 배포 비율을 더해 합이 가장 큰 메이저를 고르고, 합이 같으면 큰 메이저를 고른다.
-    가장 높은 버전은 극소수에게만 먼저 풀린 것일 수 있어 버전 순서로는 정하지 않는다.
-    버전 고정용으로 따로 제공하는(pinnable) release는 먼저 빼고, 남은 것 가운데 번호가 가장 큰 비율 그룹만 본다.
-    비율은 같은 그룹 안에서만 견줄 수 있고, 2026-11-29에 잰 응답에서 일반 사용자에게 가는 그룹이 그 그룹이었다.
+    It adds up the rollout fractions per major and picks the major with the largest sum. On a tie it picks the higher major.
+    It does not go by version order, because the highest version may have been released early to very few users.
+    Releases offered separately for version pinning (pinnable) are removed first, and of the rest only the fraction group
+    with the highest number counts. Fractions are comparable only within one group, and in the response measured on
+    2026-11-29 that group was the one serving regular users.
     """
     candidates = [release for release in releases if not release.pinnable]
     if not candidates:
@@ -212,16 +223,17 @@ def dominant_major(releases: Iterable[ServingRelease]) -> int | None:
 
 
 def pick_major(today: datetime.date, live: Callable[[], int | None] | None, schedule: ReleaseSchedule) -> int:
-    """온라인 조회를 받았으면 먼저 물어 그 답의 메이저를 돌려준다. 조회가 없거나 모른다고 하면 출시 일정으로 어림한다.
+    """Ask the online fetch first, when there is one, and return its major. Without a fetch or an answer, use the schedule.
 
-    `live`는 지금 사용자 다수가 쓰는 메이저를 알려 주고, 모르면 `None`을 돌려주는 함수다. 일정은 늘 답을 낸다.
+    `live` is a function that returns the major most users run now, or `None` when it does not know.
+    The schedule always has an answer.
     """
     major = None if live is None else live()
     return schedule.current_major(today) if major is None else major
 
 
 def check_platform(platform: object) -> Platform:
-    """요청한 플랫폼이 `mac`이나 `win`이면 그대로 돌려주고, 아니면 받는 값을 알리는 `UAError`를 낸다."""
+    """Return the requested platform when it is `mac` or `win`, otherwise raise a `UAError` that lists the allowed values."""
     for known in PLATFORMS:
         if platform == known:
             return known
@@ -229,20 +241,23 @@ def check_platform(platform: object) -> Platform:
 
 
 def allowed_majors(current: int) -> tuple[int, int, int]:
-    """현재 메이저가 주어졌을 때 요청할 수 있는 메이저를 돌려준다. 현재 메이저와 그 아래 둘이다."""
+    """Return the majors that can be requested for the given current major: the current major and the two below it."""
     return (current, current - 1, current - 2)
 
 
 def check_version_type(version: object) -> int:
-    """요청한 버전이 정수이면 그대로 돌려주고, 아니면 까닭을 알리는 `UAError`를 낸다. 현재 메이저 없이 할 수 있는 검사다."""
-    # 불 값은 정수의 하위 타입이라 따로 거른다.
+    """Return the requested version when it is an integer, otherwise raise a `UAError` that says why.
+
+    This check does not need the current major.
+    """
+    # A bool is a subtype of int, so it is rejected separately.
     if isinstance(version, bool) or not isinstance(version, int):
         raise UAError(f"version must be an integer, got {version!r} ({type(version).__name__})")
     return version
 
 
 def check_version(version: int, current: int) -> int:
-    """요청한 버전이 허용 범위 안이면 그대로 돌려주고, 아니면 쓸 수 있는 값을 알리는 `UAError`를 낸다."""
+    """Return the requested version when it is in the allowed range, otherwise raise a `UAError` that lists the allowed values."""
     allowed = allowed_majors(current)
     if version not in allowed:
         raise UAError(
@@ -251,20 +266,24 @@ def check_version(version: int, current: int) -> int:
     return version
 
 
-# 헤더 이름에 쓸 수 있는 글자다(RFC 9110의 token). 공백, 콜론, 제어 문자, ASCII 밖의 글자는 들지 않는다.
+# Characters allowed in a header name (a token in RFC 9110). Spaces, colons, control characters, and non-ASCII characters
+# are not among them.
 # https://www.rfc-editor.org/rfc/rfc9110#name-tokens
 _TOKEN_CHARACTERS = frozenset("!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
-# 헤더 값에 있으면 안 되는 제어 문자다. 0x00부터 0x1F까지에서 탭을 빼고 0x7F를 더했다. 줄바꿈과 NUL도 여기 든다.
+# Control characters not allowed in a header value: 0x00 through 0x1F without the tab, plus 0x7F. Line breaks and NUL are
+# among them.
 _VALUE_CONTROL_CHARACTERS = (frozenset(map(chr, range(0x20))) - {"\t"}) | {"\x7f"}
 
 
 def check_extra_headers(extra_headers: object) -> dict[str, str]:
-    """요청한 추가 헤더가 이름과 값이 문자열인 매핑이면 그 복사본을 돌려주고, 아니면 까닭을 알리는 `UAError`를 낸다.
+    """Return a copy of the extra headers when they map string names to string values, otherwise raise a `UAError` saying why.
 
-    이름은 비어 있거나 공백뿐이면 안 된다. 비어 있거나 공백뿐인 값은 그 이름의 헤더를 빼라는 뜻이라 받는다.
-    이름은 token 글자로만 이루어져야 하고, 값에는 탭 말고 제어 문자가 있으면 안 된다.
-    줄바꿈이나 콜론 같은 문자가 끼면 받는 쪽에서 다른 헤더 줄로 읽힐 수 있기 때문이다.
-    매핑은 한 번만 읽어 복사해 두고 그 복사본을 검사한다. 검사한 뒤에 바뀐 값이 헤더로 나가지 않게 한다.
+    A name must not be empty or only whitespace. An empty or whitespace-only value is accepted, because it means "remove the
+    header with this name".
+    A name must consist of token characters only, and a value must not contain control characters other than the tab.
+    The reason is that a character such as a line break or a colon can make the receiver read part of it as another header line.
+    The mapping is read once into a copy, and the copy is what gets checked. A value changed after the check never goes out as
+    a header.
     """
     if not isinstance(extra_headers, Mapping):
         kind = type(extra_headers).__name__

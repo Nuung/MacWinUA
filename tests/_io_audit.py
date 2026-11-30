@@ -1,19 +1,21 @@
-"""네트워크와 파일 쓰기를 지켜보는 감사 훅. import되는 순간 훅을 걸어, 본 사건을 적어 두고 그 동작을 막는다.
+"""Audit hook that watches network and file writes. It installs the hook on import, records the events it sees, and blocks the
+action.
 
-감사 훅은 한 번 걸면 뗄 수 없으므로 시험 프로세스가 아니라 따로 띄운 프로세스에서만 import한다.
-패키지를 읽는 동안의 일도 보려면 `macwinua`보다 먼저 import해야 한다.
-홈 디렉터리 아래를 여는 일은 읽기여도 적는다. 기본 캐시 디렉터리가 거기 있기 때문이다.
-그래서 띄우는 쪽이 홈을 가리키는 환경 변수를 빈 임시 디렉터리로 돌려 둔다.
+An audit hook cannot be removed once installed, so import this module only in a separately launched process, never in the test
+process.
+To also see what happens while the package loads, import it before `macwinua`.
+Opening a path under the home directory is recorded even when it is a read, because the default cache directory is there.
+So the launching side points the home environment variables at an empty temporary directory.
 """
 
 import json
 import os
 import sys
 
-assert "macwinua" not in sys.modules, "감사 훅을 걸기 전에 macwinua가 이미 import되어 있음"
+assert "macwinua" not in sys.modules, "macwinua was already imported before the audit hook was installed"
 
-# 네트워크로 나가거나 파일 시스템을 바꾸는 감사 사건이다. `os.replace`는 `os.rename` 사건으로 온다.
-# 파일의 권한, 시각, 길이를 바꾸는 일과 링크 만들기, 디렉터리 지우기도 파일 쓰기로 본다.
+# Audit events that reach the network or change the file system. `os.replace` arrives as an `os.rename` event.
+# Changing a file's permissions, times, or length, creating links, and removing directories also count as file writes.
 WATCHED_EVENTS = frozenset(
     {
         "socket.connect",
@@ -35,16 +37,17 @@ WATCHED_EVENTS = frozenset(
 )
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 WRITE_MODE_LETTERS = frozenset("wax+")
-# 끝에 경로 구분자를 붙여 둔다. 이름의 앞머리만 같은 이웃 디렉터리를 홈 아래로 보지 않는다.
+# A trailing path separator is appended so a neighboring directory that only shares a name prefix is not treated as under the home
+# directory.
 HOME_PREFIX = os.path.join(os.path.expanduser("~"), "")
-# 훅이 본 사건을 일어난 순서대로 적어 둔 목록이다.
+# The events the hook saw, in the order they happened.
 events: list[str] = []
 
 
 def _is_watched_open(path: object, mode: object, flags: object) -> bool:
-    """`open` 사건이 쓰려고 여는 것이거나 홈 디렉터리 아래를 여는 것이면 참이다.
+    """Return true if the `open` event opens for writing or opens a path under the home directory.
 
-    내장 `open`은 모드 글자를, `os.open`은 플래그를 준다.
+    The built-in `open` passes mode letters and `os.open` passes flags.
     """
     if isinstance(mode, str) and WRITE_MODE_LETTERS.intersection(mode):
         return True
@@ -54,7 +57,8 @@ def _is_watched_open(path: object, mode: object, flags: object) -> bool:
 
 
 def _audit(event: str, arguments: tuple[object, ...]) -> None:
-    """지켜보는 사건이면 적고 오류를 내어 그 동작을 막는다. 탐침이 틀린 코드를 돌려도 요청이나 파일이 밖으로 나가지 않는다."""
+    """Record a watched event and raise an error to block the action. Even if the probe runs wrong code, no request or file change
+    gets out."""
     if event == "open":
         if not _is_watched_open(*arguments):
             return
@@ -62,11 +66,11 @@ def _audit(event: str, arguments: tuple[object, ...]) -> None:
         return
     description = f"{event} {arguments!r}"
     events.append(description)
-    raise RuntimeError(f"감사 훅이 막음: {description}")
+    raise RuntimeError(f"blocked by the audit hook: {description}")
 
 
 def report() -> None:
-    """지금까지 본 사건 목록을 JSON 한 줄로 표준 출력에 찍는다. 아무 일도 없었으면 빈 목록이다."""
+    """Print the events seen so far to standard output as one JSON line. The list is empty if nothing happened."""
     print(json.dumps(events))
 
 

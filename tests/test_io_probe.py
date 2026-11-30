@@ -1,6 +1,7 @@
-"""공개 입구를 새 프로세스에서 써 보아, 공개 이름이 1.0의 최소 표면과 같은지와 네트워크와 파일 쓰기가 없는지 확인한다.
+"""Use the public entry points in a new process to check that the public names match the minimal 1.0 surface and that there is no
+network or file write.
 
-그 확인에 쓰는 감사 훅이 지켜보는 파일 사건을 적고 막는지도 본다.
+It also checks that the audit hook used for that check records and blocks the file events it watches.
 """
 
 import json
@@ -13,7 +14,8 @@ import pytest
 
 from tests._support import ROOT
 
-# 감사 훅 아래에서 돌릴 프로그램이다. 첫 인자로 받은 디렉터리의 파일과 디렉터리를 바꾸려 한다. 훅이 막으며 낸 오류는 넘긴다.
+# Program to run under the audit hook. It tries to change the files and directories of the directory given as the first argument.
+# The error the hook raises when blocking is ignored.
 AUDITED_CHANGE = """\
 import contextlib
 import os
@@ -30,10 +32,11 @@ io_audit.report()
 
 
 def run_probe(mode: str, offline_env: bool) -> subprocess.CompletedProcess[str]:
-    """탐침을 새 프로세스로 돌린다. 오프라인 환경 변수는 `offline_env`가 참일 때만 주고, 아니면 지운다.
+    """Run the probe in a new process. The offline variable is passed only when `offline_env` is true, and removed otherwise.
 
-    보호막이 모든 시험에 켜 둔 오프라인 환경 변수를 그대로 물려주면, 그 변수 없이 봐야 하는 경로가 변수 덕에 통과한다.
-    `-B`로 바이트코드 파일을 쓰지 않게 한다. 감사 훅이 그것을 파일 쓰기로 적기 때문이다.
+    If the offline variable that the network guard sets for every test were inherited as is, a path that must be checked without
+    it would pass thanks to it.
+    `-B` stops the process from writing bytecode files, because the audit hook would record that as a file write.
     """
     environment = {name: value for name, value in os.environ.items() if name != "MACWINUA_OFFLINE"}
     if offline_env:
@@ -48,25 +51,25 @@ def run_probe(mode: str, offline_env: bool) -> subprocess.CompletedProcess[str]:
     )
 
 
-# R-006: 0.5는 안에서 잡혀 사용자에게 올라오지 않는 `APIFetchError`와 `CacheError`를 공개했다.
+# R-006: 0.5 exposed `APIFetchError` and `CacheError`, which are caught internally and never reach the user.
 @pytest.mark.usefixtures("isolated_home")
 def test_public_surface_matches_1_0_minimum() -> None:
-    """패키지의 공개 이름은 `HeaderGenerator`, `UAError`, `ua` 셋뿐이고 생성기의 공개 메서드는 둘뿐이다.
+    """The package exposes only `HeaderGenerator`, `UAError`, and `ua`, and the generator exposes only two public methods.
 
-    다른 시험이 하위 모듈을 import해 패키지에 이름을 더하지 않은 새 프로세스에서 본다.
+    This is checked in a new process, where no other test has imported a submodule and added a name to the package.
     """
     result = run_probe("surface", offline_env=True)
 
-    assert result.returncode == 0, f"탐침이 실패로 끝남(종료 코드 {result.returncode}):\n{result.stdout}{result.stderr}"
-    # R-006: 0.5는 사용자에게 올라오지 않는 `APIFetchError`와 `CacheError`를 공개하고 잡으라고 안내했다.
-    # 1.0이 공개하는 예외는 잘못된 인자를 알리는 `UAError` 하나이고 `ValueError`로도 잡힌다.
+    assert result.returncode == 0, f"the probe failed (exit code {result.returncode}):\n{result.stdout}{result.stderr}"
+    # R-006: 0.5 exposed `APIFetchError` and `CacheError`, which never reach the user, and told users to catch them.
+    # The only exception 1.0 exposes is `UAError`, which reports an invalid argument and can also be caught as `ValueError`.
     assert json.loads(result.stdout.splitlines()[0]) == {
         "names": ["HeaderGenerator", "UAError", "ua"],
         "all": ["HeaderGenerator", "UAError", "ua"],
         "generator_attributes": ["get_headers", "user_agent"],
         "ua_is_generator": True,
         "error_is_value_error": True,
-    }, f"공개 표면이 1.0의 최소 표면과 다름: {result.stdout}"
+    }, f"the public surface differs from the minimal 1.0 surface: {result.stdout}"
 
 
 @pytest.mark.parametrize(
@@ -78,22 +81,24 @@ def test_public_surface_matches_1_0_minimum() -> None:
     ],
 )
 def test_io_probe_makes_no_network_write_or_stderr(mode: str, offline_env: bool, isolated_home: pathlib.Path) -> None:
-    """패키지를 import하기만 할 때와 오프라인으로 헤더를 만들 때는 네트워크 호출도 파일 쓰기도 stderr 출력도 없다.
+    """Importing the package and building headers offline make no network call, no file write, and no stderr output.
 
-    오프라인은 생성자 인자로 켠 경우와 환경 변수로 켠 경우를 따로 본다. 캐시를 읽으려고 홈 아래를 여는 일도 없어야 한다.
+    Offline mode is checked separately when enabled by the constructor argument and by the environment variable. Nothing may open
+    a path under the home directory to read the cache either.
     """
     result = run_probe(mode, offline_env)
 
-    assert result.returncode == 0, f"탐침이 실패로 끝남(종료 코드 {result.returncode}):\n{result.stdout}{result.stderr}"
-    assert result.stderr == "", f"stderr에 출력이 있음:\n{result.stderr}"
+    assert result.returncode == 0, f"the probe failed (exit code {result.returncode}):\n{result.stdout}{result.stderr}"
+    assert result.stderr == "", f"stderr has output:\n{result.stderr}"
     events = json.loads(result.stdout.splitlines()[-1])
-    assert events == [], f"네트워크나 파일 사건이 있음: {events}"
+    assert events == [], f"there are network or file events: {events}"
     created = sorted(isolated_home.rglob("*"))
-    assert not created, f"홈 아래에 파일이나 디렉터리가 생김: {created}"
+    assert not created, f"files or directories were created under the home directory: {created}"
 
 
 def snapshot(directory: pathlib.Path) -> dict[str, tuple[int, int, int, int]]:
-    """디렉터리 아래 항목마다 링크를 따라가지 않고 읽은 모드, 크기, 수정 시각, 링크 수를 돌려준다."""
+    """Return the mode, size, modification time, and link count of each entry under the directory, read without following
+    links."""
     entries: dict[str, tuple[int, int, int, int]] = {}
     for path in directory.rglob("*"):
         status = path.lstat()
@@ -101,8 +106,8 @@ def snapshot(directory: pathlib.Path) -> dict[str, tuple[int, int, int, int]]:
     return entries
 
 
-# R-064: 감사 훅이 파일의 권한, 시각, 길이를 바꾸는 일과 링크 만들기, 디렉터리 지우기를 보지 않아,
-# 네트워크와 파일 쓰기가 없어야 하는 시험이 그런 회귀를 놓쳤다.
+# R-064: the audit hook did not watch changes to a file's permissions, times, or length, creating links, or removing directories,
+# so the test that requires no network or file write missed such regressions.
 @pytest.mark.usefixtures("isolated_home")
 @pytest.mark.parametrize(
     ("event", "operation"),
@@ -116,7 +121,8 @@ def snapshot(directory: pathlib.Path) -> dict[str, tuple[int, int, int, int]]:
     ],
 )
 def test_r064_io_audit_records_and_blocks_file_change(event: str, operation: str, tmp_path: pathlib.Path) -> None:
-    """감사 훅은 파일 속성과 링크를 바꾸거나 디렉터리를 지우는 사건을 하나씩 적고, 그 동작을 막아 디렉터리를 그대로 둔다."""
+    """The audit hook records each event that changes file attributes or links or removes a directory, and blocks the action so
+    the directory stays as it was."""
     (tmp_path / "file").write_text("x", encoding="utf-8")
     (tmp_path / "file").chmod(0o644)
     (tmp_path / "dir").mkdir()
@@ -132,7 +138,9 @@ def test_r064_io_audit_records_and_blocks_file_change(event: str, operation: str
         timeout=30,
     )
 
-    assert result.returncode == 0, f"프로그램이 실패로 끝남(종료 코드 {result.returncode}):\n{result.stdout}{result.stderr}"
+    assert result.returncode == 0, f"the program failed (exit code {result.returncode}):\n{result.stdout}{result.stderr}"
     events = json.loads(result.stdout.splitlines()[-1])
-    assert len(events) == 1 and events[0].startswith(f"{event} "), f"감사 훅이 {event} 사건 하나만 적지 않음: {events}"
-    assert snapshot(tmp_path) == before, f"감사 훅이 {event}를 막지 않아 디렉터리가 바뀜"
+    assert len(events) == 1 and events[0].startswith(f"{event} "), (
+        f"the audit hook did not record exactly one {event} event: {events}"
+    )
+    assert snapshot(tmp_path) == before, f"the audit hook did not block {event}, so the directory changed"

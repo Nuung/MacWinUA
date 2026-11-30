@@ -21,7 +21,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.10"
-          # publish.yaml의 setup-uv 단계와 같은 uv 0.13.10 SHA-256이다. uv 버전을 올릴 때 함께 바꾼다.
+          # Same uv 0.13.10 SHA-256 as the setup-uv steps in publish.yaml. Change both when the uv version is bumped.
           checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
           require-checksums: "true"
           python-version: "3.11"
@@ -70,7 +70,7 @@ jobs:
       - name: Report coverage and check the minimum
         run: uv run coverage report
 
-      # 분기 수가 Python 버전마다 다를 수 있어 배지 비교는 3.11에서만 한다.
+      # The branch count can differ between Python versions, so the badge comparison runs on 3.11 only.
       - name: Compare the README badge with measured coverage
         if: matrix.python-version == '3.11'
         run: |
@@ -102,7 +102,7 @@ jobs:
       - name: Check the distribution file list
         run: uv run --no-project python tools/check_dist.py dist
 
-      # 배포물마다 새 환경에 설치해, 저장소가 아니라 설치본을 적재하는지와 공개 이름, 버전, User-Agent를 본다.
+      # Install each distribution into a fresh environment and check that the installed copy, not the repository, is loaded, plus the public names, version, and User-Agent.
       - name: Installed-package smoke test
         run: |
           set -euo pipefail

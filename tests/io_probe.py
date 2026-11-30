@@ -1,7 +1,8 @@
-"""공개 입구를 새 프로세스에서 써 보고, 그동안 감사 훅이 본 네트워크와 파일 사건을 알리는 탐침.
+"""Probe that uses the public entry points in a new process and reports the network and file events the audit hook saw meanwhile.
 
-저장소 루트에서 `python -B -m tests.io_probe <모드>`로 돌린다. 파일 이름이 수집 규칙에 맞지 않아 시험으로 수집되지 않는다.
-감사 훅은 `macwinua`보다 먼저 걸어야 하므로 아래 import의 순서에 뜻이 있다.
+Run it from the repository root with `python -B -m tests.io_probe <mode>`. The file name does not match the collection rule, so it
+is not collected as a test.
+The audit hook must be installed before `macwinua`, so the order of the imports below matters.
 """
 
 import contextlib
@@ -18,9 +19,10 @@ PLATFORMS: tuple[Literal["mac", "win"], ...] = ("mac", "win")
 
 
 def exercise(generator: macwinua.HeaderGenerator) -> None:
-    """두 플랫폼과 받는 메이저 셋으로 User-Agent와 헤더를 여러 번 만든다.
+    """Build User-Agent strings and headers several times for both platforms and three majors.
 
-    버전은 첫 호출에서 구한 메이저로 센다. 그 뒤에 오늘의 메이저가 바뀌어 범위를 벗어난 버전의 `UAError`는 넘긴다.
+    Versions are counted from the major found in the first call. A `UAError` for a version that falls out of range because today's
+    major changed afterward is ignored.
     """
     current = int(generator.user_agent("mac").partition("Chrome/")[2].partition(".")[0])
     for _ in range(3):
@@ -36,7 +38,7 @@ def exercise(generator: macwinua.HeaderGenerator) -> None:
 
 
 def surface() -> dict[str, object]:
-    """패키지가 밖에 내놓은 이름을 모아 돌려준다."""
+    """Collect and return the names the package exposes."""
     return {
         "names": sorted(name for name in dir(macwinua) if not name.startswith("_")),
         "all": sorted(macwinua.__all__),
@@ -47,11 +49,11 @@ def surface() -> dict[str, object]:
 
 
 def main() -> int:
-    """인자로 받은 모드를 돌리고, 마지막 줄에 감사 훅이 본 사건 목록을 찍는다.
+    """Run the mode given as an argument and print the list of events the audit hook saw on the last line.
 
-    `import`는 패키지를 import하기만 한다. `offline-arg`는 `offline=True`로 만든 생성기를,
-    `offline-env`는 띄우는 쪽이 오프라인 환경 변수를 켜 준 채로 기본 인스턴스를 쓴다.
-    `surface`는 공개 이름을 JSON 한 줄로 먼저 찍는다. 그 밖의 모드는 `import`와 같다.
+    `import` only imports the package. `offline-arg` uses a generator created with `offline=True`,
+    and `offline-env` uses the default instance with the launcher having set the offline environment variable.
+    `surface` first prints the public names as one JSON line. Any other mode behaves like `import`.
     """
     mode = sys.argv[1]
     if mode == "offline-arg":

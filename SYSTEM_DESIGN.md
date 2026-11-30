@@ -6,22 +6,24 @@ settings) > this document > Google Python Style Guide > PEP 8.
 
 ## 1. Python Version & Typing
 
-- 대상은 **Python 3.11+**이다(`pyproject.toml`의 `requires-python`과 같다).
-  하한은 CPython 지원 종료를 따라 올린다. 3.11 지원이 끝나는 2027-10 뒤
-  첫 릴리스에서 3.12로 올린다.
-- 현대 타입 문법을 쓴다:
-  - 내장 제네릭(PEP 585): `list[int]`, `dict[str, float]`.
-    `typing.List`, `typing.Dict` 등은 쓰지 않는다.
-  - 합집합(PEP 604): `int | None`, `str | bytes`.
-    `typing.Optional`, `typing.Union`은 쓰지 않는다.
-  - PEP 695(`type X = ...`, `def first[T](...)`)는 3.12부터 동작하므로
-    하한이 3.12 이상이 될 때까지 쓰지 않는다. 그동안 타입 별칭은 모듈 수준
-    대입(`Platform = Literal["mac", "win"]`)으로 쓰고, 제네릭이 꼭 필요할 때만
-    `TypeVar`를 쓴다. 하한을 3.12로 올리는 릴리스에서 PEP 695로 바꾼다.
-- `typing`에서는 내장 대체가 없는 이름만 가져온다: `Any`, `Protocol`,
-  `Literal`, `TypedDict`, `Self`, `TypeVar`, `cast`, `TYPE_CHECKING` 등.
-  (AGENTS.md의 `TYPE_CHECKING` 규칙은 그대로 유효하다.)
-- 모든 공개 함수와 메서드의 매개변수와 반환 타입에 주석을 단다.
+- The target is **Python 3.11+** (the same as `requires-python` in `pyproject.toml`).
+  The lower bound follows CPython end of support. The first release after
+  3.11 support ends in 2027-10 raises it to 3.12.
+- Use modern type syntax:
+  - Built-in generics (PEP 585): `list[int]`, `dict[str, float]`.
+    Do not use `typing.List`, `typing.Dict`, and similar names.
+  - Unions (PEP 604): `int | None`, `str | bytes`.
+    Do not use `typing.Optional` or `typing.Union`.
+  - PEP 695 (`type X = ...`, `def first[T](...)`) works only from 3.12, so do
+    not use it until the lower bound is 3.12 or higher. Until then, write type
+    aliases as module-level assignments (`Platform = Literal["mac", "win"]`)
+    and use `TypeVar` only when a generic is really needed. The release that
+    raises the lower bound to 3.12 switches to PEP 695.
+- From `typing`, import only names that have no built-in replacement: `Any`,
+  `Protocol`, `Literal`, `TypedDict`, `Self`, `TypeVar`, `cast`,
+  `TYPE_CHECKING`, and so on.
+  (The `TYPE_CHECKING` rule in AGENTS.md still applies.)
+- Annotate the parameters and return type of every public function and method.
 
 ## 2. Code Style
 
@@ -62,23 +64,23 @@ Entities → Use Cases → Interface Adapters → Frameworks & Drivers
    ↑ all source-code dependencies point this way (inward) ↑
 ```
 
-- **Entities** — enterprise/domain business rules. Pure logic; import no
+- **Entities**: enterprise/domain business rules. Pure logic; import no
   framework, no I/O, nothing from outer circles. Testable with plain unit
   tests.
-- **Use Cases** — application-specific business rules orchestrating
+- **Use Cases**: application-specific business rules orchestrating
   entities. Define the boundary interfaces (`Protocol`/ABC) for anything
   outward they need.
-- **Interface Adapters** — controllers, presenters, gateways converting data
+- **Interface Adapters**: controllers, presenters, gateways converting data
   between use-case format and external format (DB, web, UI).
-- **Frameworks & Drivers** — DB, web framework, UI, devices. Details, kept
+- **Frameworks & Drivers**: DB, web framework, UI, devices. Details, kept
   at the outermost circle.
 
 Crossing boundaries uses the Dependency Inversion Principle: the inner
-circle owns the interface, the outer circle implements it — never the
+circle owns the interface, the outer circle implements it, never the
 reverse. Data crossing a boundary is simple structures, never rows/ORM
 objects from the outer circle.
 
-Martin is explicit that the four circles are schematic — there is no rule
+Martin is explicit that the four circles are schematic: there is no rule
 requiring exactly four; the Dependency Rule always applies no matter how
 many you have. Accordingly, the physical layout (package names, number of
 layers, one package vs. many) is decided per project; compliance is judged

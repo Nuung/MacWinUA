@@ -1,4 +1,7 @@
-"""오늘의 Chrome 메이저를 정해 헤더 값을 만드는 생성기. 온라인 출처와 내장 출시 일정을 여기서 조립한다."""
+"""Generator that decides today's Chrome major and builds the header values.
+
+The online source and the built-in release schedule are wired together here.
+"""
 
 import datetime
 import logging
@@ -11,17 +14,17 @@ from macwinua import _adapters, _chrome, _release_schedule
 
 _LOGGER = logging.getLogger("macwinua")
 _SCHEDULE = _chrome.ReleaseSchedule(_release_schedule.SCHEDULE, _release_schedule.GENERATED_ON)
-# 플랫폼을 주지 않았을 때 후보 가운데 하나를 고르는 함수다. 시험이 바꿔 끼울 수 있게 모듈 전역에 둔다.
+# Function that picks one of the candidates when no platform is given. It is a module global so tests can replace it.
 _choose_platform: Callable[[Sequence[_chrome.Platform]], _chrome.Platform] = random.choice
 
 
 def _today() -> datetime.date:
-    """오늘 날짜를 UTC로 돌려준다. 새 메이저가 다수가 되는 때가 UTC 저녁이라 UTC 날짜로 센다."""
+    """Return today's date in UTC. A new major becomes dominant in the UTC evening, so days are counted by the UTC date."""
     return datetime.datetime.now(datetime.UTC).date()
 
 
 class HeaderGenerator:
-    """실제 Chrome이 보내는 것과 같은 헤더 값을 만든다."""
+    """Build header values identical to the ones real Chrome sends."""
 
     def __init__(
         self,
@@ -30,16 +33,18 @@ class HeaderGenerator:
         cache_dir: str | os.PathLike[str] | None = None,
         cache_ttl: datetime.timedelta = datetime.timedelta(hours=24),
     ) -> None:
-        """`offline`이 참이면 네트워크와 파일을 쓰지 않고 내장 일정과 날짜만으로 메이저를 정한다.
+        """With `offline` true, the major comes from the built-in schedule and the date only, with no network and no files.
 
-        환경 변수 `MACWINUA_OFFLINE`을 켜도 같다. 그 변수는 메이저를 정할 때마다 읽어, 만든 뒤에 켜거나 꺼도 먹는다.
-        `offline`이 거짓이면 메이저가 필요할 때 Version History API에 묻고, 얻은 메이저를 `cache_ttl` 동안 다시 묻지 않고 쓴다.
-        얻은 메이저는 `cache_dir`의 캐시 파일에도 적어 다른 인스턴스와 프로세스가 함께 쓴다.
-        `cache_dir`를 주지 않으면 운영체제의 사용자 캐시 디렉터리 아래 `macwinua`(Windows는 `macwinua/Cache`)를 쓴다.
-        `cache_ttl`이 0이면 부를 때마다 API에 묻고, 음수면 `UAError`를 낸다.
-        `cache_ttl`이 `timedelta`가 아니거나 `cache_dir`가 문자열도 경로도 아니어도 `UAError`를 낸다.
-        `cache_dir`가 빈 문자열이어도 `UAError`를 낸다. 상대 경로는 현재 디렉터리를 기준으로 그대로 쓴다.
-        만들 때는 어느 쪽이든 네트워크와 파일을 쓰지 않는다.
+        Setting the environment variable `MACWINUA_OFFLINE` has the same effect. The variable is read each time a major is
+        decided, so turning it on or off after creation takes effect.
+        With `offline` false, it fetches from the Version History API when it needs a major and reuses that major for
+        `cache_ttl` without fetching again.
+        The fetched major is also written to a cache file in `cache_dir`, which other instances and processes share.
+        Without `cache_dir`, it uses `macwinua` (on Windows `macwinua/Cache`) under the operating system's user cache directory.
+        A `cache_ttl` of 0 fetches from the API on every call. A negative `cache_ttl` raises `UAError`.
+        It also raises `UAError` when `cache_ttl` is not a `timedelta` or `cache_dir` is neither a string nor a path.
+        An empty string for `cache_dir` raises `UAError` too. A relative path is used as given, relative to the current directory.
+        Creating a generator uses no network and no files in either mode.
         """
         if not isinstance(cache_ttl, datetime.timedelta):
             raise _chrome.UAError(f"cache_ttl must be a datetime.timedelta, got {cache_ttl!r} ({type(cache_ttl).__name__})")
@@ -50,23 +55,24 @@ class HeaderGenerator:
         except TypeError:
             kind = type(cache_dir).__name__
             raise _chrome.UAError(f"cache_dir must be a string or a path, got {cache_dir!r} ({kind})") from None
-        # 빈 문자열은 경로로 바꾸면 현재 디렉터리가 되어, 캐시 파일이 뜻하지 않게 작업 디렉터리에 생긴다.
+        # As a path, an empty string becomes the current directory, so the cache file would land in the working directory.
         if cache_dir == "":
             raise _chrome.UAError(
                 "cache_dir must not be an empty string; to use the default cache directory, omit it or pass None"
             )
-        # 메이저를 물어볼 온라인 조회다. 오프라인이면 없어서 내장 일정만 쓴다.
+        # The online fetch that asks for the major. Offline there is none, so only the built-in schedule is used.
         self._live: Callable[[], int | None] | None = (
             None if offline else _adapters.LiveMajorSource(directory, cache_ttl).current_major
         )
 
     def user_agent(self, platform: _chrome.Platform | None = None, version: int | None = None) -> str:
-        """Chrome 메이저에 맞는 User-Agent 값을 돌려준다.
+        """Return the User-Agent value for a Chrome major.
 
-        `platform`을 주지 않으면 mac과 win 가운데 하나를 고른다.
-        `version`을 주지 않으면 오늘의 메이저를 쓴다. 현재 메이저와 그 아래 둘만 받는다.
-        `platform`이 `"mac"`이나 `"win"`이 아니거나, `version`이 정수가 아니거나 받는 범위 밖이면 `UAError`를 낸다.
-        불 값은 정수로 보지 않는다. 플랫폼과 버전의 타입은 오늘의 메이저를 API에 묻기 전에, 범위는 구한 뒤에 본다.
+        Without `platform`, it picks one of mac and win.
+        Without `version`, it uses today's major. Only the current major and the two below it are accepted.
+        It raises `UAError` when `platform` is not `"mac"` or `"win"`, or when `version` is not an integer or is out of range.
+        A bool does not count as an integer. The platform and the version type are checked before today's major is fetched
+        from the API, and the range after.
         """
         return _chrome.user_agent(self._requested_platform(platform), self._requested_major(version))
 
@@ -76,15 +82,18 @@ class HeaderGenerator:
         version: int | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> dict[str, str]:
-        """Chrome 메이저에 맞는 최상위 탐색 헤더를 Chrome이 보내는 순서대로 돌려준다.
+        """Return the top-level navigation headers for a Chrome major, in the order Chrome sends them.
 
-        `platform`을 주지 않으면 mac과 win 가운데 하나를 고른다.
-        `version`을 주지 않으면 오늘의 메이저를 쓴다. 현재 메이저와 그 아래 둘만 받는다.
-        `extra_headers`는 이름의 대소문자를 가리지 않고 얹는다. 같은 이름은 그 자리에서 바뀌고 새 이름은 끝에 붙는다.
-        값을 빈 문자열이나 공백뿐인 문자열로 주면 그 이름의 헤더를 뺀다.
-        매핑이 아니거나, 이름이나 값이 문자열이 아니거나, 이름이 비어 있으면 `UAError`를 낸다.
-        이름에 HTTP token 글자가 아닌 것(공백, 콜론, 줄바꿈 등)이 있거나 값에 탭 말고 제어 문자가 있어도 `UAError`를 낸다.
-        플랫폼, 버전의 타입, 추가 헤더는 오늘의 메이저를 API에 묻기 전에 보고, 버전의 범위는 구한 뒤에 본다.
+        Without `platform`, it picks one of mac and win.
+        Without `version`, it uses today's major. Only the current major and the two below it are accepted.
+        `extra_headers` are laid over the headers with names compared case-insensitively. A matching name is replaced in
+        place, and a new name goes at the end.
+        A value that is an empty string or only whitespace removes the header with that name.
+        It raises `UAError` when `extra_headers` is not a mapping, when a name or value is not a string, or when a name is empty.
+        It also raises `UAError` when a name has a character outside the HTTP token characters (a space, colon, line break,
+        and so on) or a value has a control character other than the tab.
+        The platform, the version type, and the extra headers are checked before today's major is fetched from the API,
+        and the version range after.
         """
         requested_platform = self._requested_platform(platform)
         extra = {} if extra_headers is None else _chrome.check_extra_headers(extra_headers)
@@ -92,15 +101,15 @@ class HeaderGenerator:
         return _chrome.merge_headers(headers, extra)
 
     def _requested_platform(self, platform: _chrome.Platform | None) -> _chrome.Platform:
-        """요청한 플랫폼을 확인해 돌려준다. 주지 않았으면 받는 플랫폼 가운데 하나를 고른다."""
+        """Check and return the requested platform. When none is given, pick one of the accepted platforms."""
         if platform is None:
             return _choose_platform(_chrome.PLATFORMS)
         return _chrome.check_platform(platform)
 
     def _requested_major(self, version: int | None) -> int:
-        """요청한 버전을 확인해 돌려준다. 주지 않았으면 오늘의 메이저다.
+        """Check and return the requested version. When none is given, return today's major.
 
-        정수인지는 오늘의 메이저를 구하기 전에, 허용 범위 안인지는 구한 뒤에 본다.
+        Whether it is an integer is checked before today's major is found, and whether it is in the allowed range after.
         """
         if version is None:
             return self._current_major()
@@ -108,13 +117,15 @@ class HeaderGenerator:
         return _chrome.check_version(requested, self._current_major())
 
     def _current_major(self) -> int:
-        """오늘의 Chrome 메이저를 돌려준다. 온라인 조회가 답을 내면 그 값이고, 아니면 내장 일정으로 어림한 값이다.
+        """Return today's Chrome major: the online fetch's answer when there is one, otherwise the built-in schedule estimate.
 
-        내장 일정이 새것인 동안 온라인 조회의 답이 추정과 크게 다르면 그 답을 믿지 않고 추정을 쓴다.
+        While the built-in schedule is fresh, an online answer far from the estimate is not trusted and the estimate is used.
         """
-        # 일정과 날짜는 부를 때마다 모듈 전역에서 찾는다. 이미 만든 인스턴스에도 바뀐 값이 먹게 하려는 것이다.
+        # The schedule and the date are looked up in the module globals on every call, so a change also reaches
+        # instances created earlier.
         today = _today()
-        # 오프라인 환경 변수도 부를 때마다 읽는다. 켜져 있으면 온라인 조회를 하지 않아 네트워크도 캐시 파일도 쓰지 않는다.
+        # The offline environment variable is also read on every call. When it is on, there is no online fetch, so neither
+        # the network nor the cache file is used.
         live = None if _adapters.offline_from_env() else self._live
         major = _chrome.pick_major(today, live, _SCHEDULE)
         if _SCHEDULE.distrusts(major, today):
