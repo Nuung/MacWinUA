@@ -1,4 +1,4 @@
-name: 코드 품질
+name: Code quality
 
 on:
   push:
@@ -26,16 +26,16 @@ jobs:
           require-checksums: "true"
           python-version: "3.11"
 
-      - name: 잠금 파일이 선언과 맞는지 확인
+      - name: Check that the lock file matches the declared dependencies
         run: uv lock --check
 
-      - name: 의존 설치
+      - name: Install dependencies
         run: uv sync --locked
 
-      - name: ruff 린트
+      - name: ruff lint
         run: uv run ruff check .
 
-      - name: ruff 서식
+      - name: ruff format
         run: uv run ruff format --check .
 
       - name: mypy
@@ -61,22 +61,22 @@ jobs:
           require-checksums: "true"
           python-version: ${{ matrix.python-version }}
 
-      - name: 의존 설치
+      - name: Install dependencies
         run: uv sync --locked
 
-      - name: 시험과 coverage 측정
+      - name: Run tests with coverage
         run: uv run coverage run -m pytest
 
-      - name: coverage 보고와 하한 확인
+      - name: Report coverage and check the minimum
         run: uv run coverage report
 
       # 분기 수가 Python 버전마다 다를 수 있어 배지 비교는 3.11에서만 한다.
-      - name: README 배지와 실측 coverage 비교
+      - name: Compare the README badge with measured coverage
         if: matrix.python-version == '3.11'
         run: |
           total="$(uv run coverage report --format=total)"
           if ! grep -q "test%20coverage-${total}%25" README.md; then
-            echo "README coverage 배지가 실측(${total})과 다름"
+            echo "README coverage badge differs from the measured value (${total})"
             exit 1
           fi
 
@@ -96,14 +96,14 @@ jobs:
           require-checksums: "true"
           python-version: "3.11"
 
-      - name: 배포물 만들기
+      - name: Build distributions
         run: uv build --no-sources
 
-      - name: 배포물 파일 목록 확인
+      - name: Check the distribution file list
         run: uv run --no-project python tools/check_dist.py dist
 
       # 배포물마다 새 환경에 설치해, 저장소가 아니라 설치본을 적재하는지와 공개 이름, 버전, User-Agent를 본다.
-      - name: 설치본 스모크
+      - name: Installed-package smoke test
         run: |
           set -euo pipefail
           for file in dist/*.whl dist/*.tar.gz; do

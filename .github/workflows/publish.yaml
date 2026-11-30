@@ -1,4 +1,4 @@
-name: 배포
+name: Publish
 
 # 브랜치 push와 PR 열기는 이 워크플로를 열지 않는다.
 # TestPyPI에는 손으로 실행하거나 같은 저장소 PR에 testpypi-publish 라벨을 붙여 올리고,
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       index:
-        description: 올릴 색인
+        description: Index to upload to
         required: true
         default: testpypi
         type: choice
@@ -58,31 +58,31 @@ jobs:
           require-checksums: "true"
           enable-cache: false
 
-      - name: 태그가 프로젝트 버전과 같은지 확인
+      - name: Check that the tag matches the project version
         if: github.event_name == 'push'
         run: |
           set -euo pipefail
           version="$(uv version --short)"
           if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
-            echo "태그 ${GITHUB_REF_NAME}가 프로젝트 버전 ${version}과 다름"
+            echo "tag ${GITHUB_REF_NAME} differs from project version ${version}"
             exit 1
           fi
 
-      - name: 배포물 만들기
+      - name: Build distributions
         run: uv build --no-sources
 
-      - name: 배포물 파일 목록 확인
+      - name: Check the distribution file list
         run: uv run --no-project python tools/check_dist.py dist
 
       # 배포물마다 새 환경에 설치해, 저장소가 아니라 설치본을 적재하는지와 공개 이름, 버전, User-Agent를 본다.
-      - name: 설치본 스모크
+      - name: Installed-package smoke test
         run: |
           set -euo pipefail
           for file in dist/*.whl dist/*.tar.gz; do
             uv run --isolated --no-project --with "${file}" python -I tools/smoke_installed.py
           done
 
-      - name: 배포물을 작업 출력으로 넘기기
+      - name: Pass the distributions on as job outputs
         id: pack
         run: |
           set -euo pipefail
@@ -90,7 +90,7 @@ jobs:
           wheels=(*.whl)
           sdists=(*.tar.gz)
           if [ "${#wheels[@]}" -ne 1 ] || [ "${#sdists[@]}" -ne 1 ]; then
-            echo "배포물이 wheel 하나와 sdist 하나가 아님"
+            echo "expected exactly one wheel and one sdist"
             exit 1
           fi
           wheel="${wheels[0]}"
@@ -99,13 +99,13 @@ jobs:
           for file in "${wheel}" "${sdist}"; do
             # 파일 이름은 배포 작업의 스크립트에 그대로 들어가므로 쓸 수 있는 글자를 제한한다.
             if [[ ! "${file}" =~ ${name_pattern} ]]; then
-              echo "배포물 이름이 예상한 꼴이 아님: ${file}"
+              echo "distribution name does not have the expected form: ${file}"
               exit 1
             fi
             # 작업 출력은 작업마다 1 MB까지라서 파일 하나를 96 KiB로 제한한다.
             size="$(stat -c %s -- "${file}")"
             if [ "${size}" -gt 98304 ]; then
-              echo "배포물이 96 KiB를 넘음: ${file} (${size}바이트)"
+              echo "distribution exceeds 96 KiB: ${file} (${size} bytes)"
               exit 1
             fi
           done
@@ -140,7 +140,7 @@ jobs:
       # base64 본문은 환경 변수 하나의 한도(128 KiB)를 넘을 수 있고 글자 집합이 정해져 있어
       # 작은따옴표 안에 그대로 넣는다.
       # SHA-256 비교는 옮기다 생긴 오류를 잡는 용도이고 보안 장치가 아니다.
-      - name: 배포물 되살리기
+      - name: Restore the distributions
         env:
           WHEEL_NAME: ${{ needs.build.outputs.wheel_name }}
           SDIST_NAME: ${{ needs.build.outputs.sdist_name }}
@@ -150,7 +150,7 @@ jobs:
           name_pattern='^macwinua-[0-9A-Za-z.+_]+(-py3-none-any\.whl|\.tar\.gz)$'
           for file in "${WHEEL_NAME}" "${SDIST_NAME}"; do
             if [[ ! "${file}" =~ ${name_pattern} ]]; then
-              echo "배포물 이름이 예상한 꼴이 아님"
+              echo "distribution name does not have the expected form"
               exit 1
             fi
           done
@@ -161,7 +161,7 @@ jobs:
           cd dist
           sha256sum -c ../SHA256SUMS
 
-      - name: TestPyPI에 올리기
+      - name: Upload to TestPyPI
         run: uv publish --trusted-publishing always --publish-url https://test.pypi.org/legacy/ --check-url https://test.pypi.org/simple/ dist/*
 
   publish-pypi:
@@ -180,7 +180,7 @@ jobs:
           enable-cache: false
           ignore-empty-workdir: true
 
-      - name: 배포물 되살리기
+      - name: Restore the distributions
         env:
           WHEEL_NAME: ${{ needs.build.outputs.wheel_name }}
           SDIST_NAME: ${{ needs.build.outputs.sdist_name }}
@@ -190,7 +190,7 @@ jobs:
           name_pattern='^macwinua-[0-9A-Za-z.+_]+(-py3-none-any\.whl|\.tar\.gz)$'
           for file in "${WHEEL_NAME}" "${SDIST_NAME}"; do
             if [[ ! "${file}" =~ ${name_pattern} ]]; then
-              echo "배포물 이름이 예상한 꼴이 아님"
+              echo "distribution name does not have the expected form"
               exit 1
             fi
           done
@@ -201,5 +201,5 @@ jobs:
           cd dist
           sha256sum -c ../SHA256SUMS
 
-      - name: PyPI에 올리기
+      - name: Upload to PyPI
         run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/*
