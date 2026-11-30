@@ -601,6 +601,61 @@ def test_interrupt_right_after_taking_lock_does_not_leave_lock_held(
     assert answers == [158], f"예외 뒤 락이 남아 다른 스레드의 호출이 돌아오지 못하거나 API의 158을 얻지 못함: {answers}"
 
 
+@pytest.mark.usefixtures("unhurried")
+def test_releasing_left_lock_does_not_free_lock_held_by_another_thread(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """남은 락을 푸는 마무리는 그때 다른 스레드가 쥔 락을 풀지 않는다(R-090의 고침이 `RLock`에 기대는 부분).
+
+    바깥 호출이 조회를 기다린 뒤 돌아가기 바로 전에, 다른 스레드의 호출을 락 구간 안에 붙잡아 둔다. 바깥 호출의 마무리가
+    그 락을 풀어 버리면, 붙잡혔던 호출이 락 구간을 나갈 때 이미 풀린 락을 다시 풀다 `RuntimeError`를 낸다.
+    """
+    fake_api.responses = [page(158, "")]
+    source = _adapters.LiveMajorSource(None, ONE_DAY)
+    real_now = _adapters._now
+    inside, let_go = threading.Event(), threading.Event()
+
+    def now_held_inside_lock() -> datetime.datetime:
+        if threading.current_thread() is holder:
+            inside.set()
+            let_go.wait(5.0)
+        return real_now()
+
+    holder_errors: list[RuntimeError] = []
+
+    def hold() -> None:
+        try:
+            source.current_major()
+        except RuntimeError as error:
+            holder_errors.append(error)
+
+    holder = threading.Thread(target=hold, daemon=True)
+
+    class HoldAfterWait(threading.Event):
+        """조회가 끝나기를 기다린 뒤, 돌아가기 전에 다른 스레드의 호출을 락 구간 안에 붙잡아 둔다."""
+
+        def wait(self, timeout: float | None = None) -> bool:
+            finished = super().wait(timeout)
+            holder.start()
+            inside.wait(5.0)
+            return finished
+
+    monkeypatch.setattr(_adapters, "_now", now_held_inside_lock)
+    real_fetch = _adapters._Fetch
+    monkeypatch.setattr(_adapters, "_Fetch", lambda cache_file: real_fetch(cache_file, done=HoldAfterWait()))
+    try:
+        outer = source.current_major()
+        held = inside.is_set()
+    finally:
+        let_go.set()
+        holder.join(5.0)
+
+    assert held, "다른 스레드의 호출이 락 구간 안에 들어가지 않음"
+    assert outer == 158, f"바깥 호출이 조회를 기다려 API의 158을 얻지 못함: {outer}"
+    assert not holder.is_alive(), "붙잡혔던 다른 스레드의 호출이 돌아오지 못함"
+    assert not holder_errors, f"바깥 호출의 마무리가 다른 스레드가 쥔 락을 풀어 그 호출이 실패함: {holder_errors}"
+
+
 @pytest.mark.live
 def test_live_dominant_major_matches_offline_estimate_within_one() -> None:
     """실제 API의 배포 비율로 정한 메이저와 내장 일정으로 어림한 오늘의 메이저는 1 넘게 벌어지지 않는다."""
