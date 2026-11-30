@@ -167,7 +167,8 @@ request = urllib.request.Request("https://example.com/", headers=headers)
 기본은 온라인이다. 처음 메이저가 필요할 때 Version History API에 win64 stable의 배포 중 release를 묻고, 사용자 다수가 쓰는 메이저를 고른다. 얻은 값은 `cache_ttl`(기본 24시간) 동안 메모리와 캐시 파일에 두고 다시 묻지 않는다.
 
 - 호출은 조회를 최대 2초만 기다린다. 넘기면 추정한 값을 내고, 조회는 뒤에서 끝까지 이어 가 끝나면 그 값을 쓴다. 그 조회가 도는 동안 오는 호출은 다시 기다리지 않고 추정한 값을 낸다.
-- 이 기다림은 부른 스레드를 막으므로, 코루틴 안에서 부르면 그동안 이벤트 루프도 멈춘다. 코루틴 안에서는 `await asyncio.to_thread(ua.get_headers, "mac")`처럼 다른 스레드에서 부르거나, 이벤트 루프를 띄우기 전에 한 번 불러 둔다(`cache_ttl`이 지나면 다시 기다릴 수 있다).
+- 호출 도중에 같은 스레드의 시그널 처리기나 로그 처리기가 다시 부르면, 다시 부른 호출은 기다리지 않고 기억해 둔 값이나 추정한 값을 바로 낸다. 뒤에서 도는 조회 스레드 안의 로그 처리기가 부른 호출도 같다.
+- 이 기다림은 부른 스레드를 막으므로, 코루틴 안에서 부르면 그동안 이벤트 루프도 멈춘다. 코루틴 안에서는 `await asyncio.to_thread(ua.get_headers, "mac")`처럼 다른 스레드에서 부르거나, 이벤트 루프를 띄우기 전에 한 번 불러 둔다(`cache_ttl`이 지나거나, 조회가 실패하거나 마감을 넘기고 10분이 지나면 다시 기다릴 수 있다).
 - 조회가 실패하면 10분 동안 API에 다시 묻지 않고 추정을 쓴다. 이 억제는 `cache_ttl=timedelta(0)`보다 앞선다. 한 프로세스 안에서 같은 캐시 파일을 쓰는 인스턴스끼리는 이 억제를 함께 쓴다. 마감을 넘긴 조회도 그때부터 같은 억제를 걸어, 그 조회가 도는 동안 새로 만든 인스턴스도 기다리지 않고 추정을 쓴다. 그 조회가 늦게라도 성공하면 억제를 푼다.
 - API 응답은 1 MiB까지만 읽고, 리다이렉트는 따라가지 않으며, 메이저는 1부터 9999까지만 받는다. 그렇지 않은 응답은 실패로 본다.
 - 오프라인이거나 API에 닿지 못하면 패키지에 넣어 둔 Chromium Dash 출시 일정으로 추정한다. 새 메이저는 stable 날짜에서 6일 뒤 다수가 된다고 보고, 일정표가 끝난 뒤는 두 주마다 하나씩 올려 센다.
@@ -240,7 +241,7 @@ print(offline.user_agent("mac"))
 | `ua.windows` | `ua.user_agent("win")` | 플랫폼 이름은 `"win"`이다. |
 | `ua.latest` | `ua.user_agent()` | 버전을 주지 않으면 늘 오늘의 메이저다. |
 | `ua.get_headers(chrome_version="<메이저>")` | `ua.get_headers(version=<메이저>)` | 정수만 받는다. 옛 키워드를 쓰면 `TypeError`, 문자열 버전(`get_headers("mac", "<메이저>")`)은 `UAError`다. |
-| `ua.force_update()`, `macwinua.force_update()` | 대체 없음 | 24시간마다 저절로 다시 묻는다. 한 번 새로 받으려면 `HeaderGenerator(cache_ttl=timedelta(0))`으로 만든 인스턴스로 한 번 부른다. 새로 받은 값은 그 인스턴스와 캐시 파일에만 들어가서, 이미 값을 얻은 기본 `ua`는 최대 24시간 옛 값을 낼 수 있다. 조회가 실패한 뒤 10분 동안은 같은 캐시 파일을 쓰는 새 인스턴스도 다시 묻지 않고, 첫 호출은 조회를 2초까지만 기다리고 넘기면 추정한 값을 낸다. |
+| `ua.force_update()`, `macwinua.force_update()` | 대체 없음 | 24시간마다 저절로 다시 묻는다. 한 번 새로 받으려면 `HeaderGenerator(cache_ttl=timedelta(0))`으로 만든 인스턴스로 한 번 부른다. 새로 받은 값은 그 인스턴스와 캐시 파일에만 들어가서, 이미 값을 얻은 기본 `ua`는 최대 24시간 옛 값을 낼 수 있다. 조회가 실패하거나 마감을 넘긴 뒤 10분 동안은(마감을 넘긴 조회가 그사이 성공하면 그때까지) 같은 캐시 파일을 쓰는 새 인스턴스도 다시 묻지 않고, 첫 호출은 조회를 2초까지만 기다리고 넘기면 추정한 값을 낸다. |
 | `HeaderGenerator(data_manager=DataManager())` | 대체 없음 | 버전 출처를 바꿔 끼우는 길은 없다. 네트워크를 쓰지 않으려면 `offline=True`를 쓴다. 캐시 위치만 옮기려고 `DataManager(cache_path=...)`를 줬다면 그 파일이 든 디렉터리를 `cache_dir`로 준다(옛 캐시 파일이 남아 있는 경로를 그대로 주면 그 자리에 디렉터리를 만들 수 없어 파일 캐시가 꺼진다). |
 | `from macwinua.exceptions import UAError` | `from macwinua import UAError` | `UAError`는 이제 `ValueError`의 하위 클래스다. |
 | `APIFetchError`, `CacheError`, `DataValidationError` | 대체 없음 | 안에서 잡혀 사용자에게 올라오지 않던 예외다. 1.0이 밖으로 내는 예외는 `UAError` 하나다. |

@@ -11,7 +11,7 @@ MacWinUA의 릴리스마다 바뀐 점을 적는다. 1.x 동안 공개 이름은
 옛 이름을 남겨 두는 호환 계층 없이 공개 표면을 줄였다. 공개 이름은 기본 인스턴스 `ua`, 클래스 `HeaderGenerator`, 예외 `UAError` 셋이고, 메서드는 `get_headers`와 `user_agent` 둘이다.
 
 - 패키지의 `MacWinUA`(`HeaderGenerator`의 별칭), 모듈 함수 `get_chrome_headers()`와 `force_update()`를 없앴다. 기본 인스턴스의 메서드 `ua.get_headers()`와 `ua.user_agent()`를 쓴다.
-- `HeaderGenerator`의 속성 `ua.chrome`, `ua.random`, `ua.mac`, `ua.windows`, `ua.latest`와 메서드 `ua.force_update()`를 없앴다. User-Agent는 `ua.user_agent("mac")`처럼 메서드로 얻는다. 강제 갱신은 대체가 없다. 24시간마다 저절로 다시 묻고, 한 번 새로 받으려면 `HeaderGenerator(cache_ttl=timedelta(0))`으로 만든 인스턴스로 부른다. 새로 받은 값은 그 인스턴스와 캐시 파일에만 들어가서, 이미 값을 얻은 기본 `ua`는 최대 24시간 옛 값을 낼 수 있다. 조회가 실패한 뒤 10분 동안은 같은 캐시 파일을 쓰는 새 인스턴스도 다시 묻지 않고, 첫 호출은 조회를 2초까지만 기다린다.
+- `HeaderGenerator`의 속성 `ua.chrome`, `ua.random`, `ua.mac`, `ua.windows`, `ua.latest`와 메서드 `ua.force_update()`를 없앴다. User-Agent는 `ua.user_agent("mac")`처럼 메서드로 얻는다. 강제 갱신은 대체가 없다. 24시간마다 저절로 다시 묻고, 한 번 새로 받으려면 `HeaderGenerator(cache_ttl=timedelta(0))`으로 만든 인스턴스로 부른다. 새로 받은 값은 그 인스턴스와 캐시 파일에만 들어가서, 이미 값을 얻은 기본 `ua`는 최대 24시간 옛 값을 낼 수 있다. 조회가 실패하거나 마감을 넘긴 뒤 10분 동안은(마감을 넘긴 조회가 그사이 성공하면 그때까지) 같은 캐시 파일을 쓰는 새 인스턴스도 다시 묻지 않고, 첫 호출은 조회를 2초까지만 기다린다.
 - 생성자 인자 `data_manager`와 클래스 `DataManager`를 없앴다. 버전 출처를 바꿔 끼우는 길은 없고, 네트워크를 쓰지 않으려면 `offline=True`를 쓴다. 캐시 위치만 옮기려고 `DataManager(cache_path=...)`를 줬다면 그 파일이 든 디렉터리를 `cache_dir`로 준다(옛 캐시 파일이 남아 있는 경로를 그대로 주면 그 자리에 디렉터리를 만들 수 없어 파일 캐시가 꺼진다).
 - `get_headers`의 문자열 인자 `chrome_version`은 정수 인자 `version`이 됐다. 옛 키워드를 쓰면 `TypeError`다.
 - 예외 `APIFetchError`, `CacheError`, `DataValidationError`를 없앴다. 안에서 잡혀 사용자에게 올라오지 않던 예외다. 밖으로 나오는 예외는 잘못된 인자를 알리는 `UAError` 하나다.
@@ -41,7 +41,7 @@ MacWinUA의 릴리스마다 바뀐 점을 적는다. 1.x 동안 공개 이름은
 - 위치 인자로 준 문자열 버전(`get_headers("mac", "<메이저>")`)은 `UAError`다. 0.5는 받았다.
 - 오늘의 메이저는 Version History API에서 win64 stable로 배포 중인 release의 비율을 보고, 사용자 다수가 쓰는 메이저로 정한다. 닿지 못하거나 오프라인이면 패키지에 넣은 Chromium Dash 출시 일정과 오늘 날짜로 추정한다. 0.5는 API 목록의 버전을 그대로 쓰고, 실패하면 코드에 적어 둔 낡은 세 버전을 썼다.
 - 메이저는 UTC 날짜로 센다. 날짜로 정한 메이저는 한국 시각 오전 9시에 바뀐다.
-- 조회는 뒤의 스레드에서 돌고, 호출은 최대 2초만 기다린 뒤 추정한 값을 낸다. 0.5는 첫 호출이 사용자 코드 경로에서 API를 불렀고, 연결과 읽기마다 10초 제한을 두었다. 조회가 실패하면 10분 동안 다시 묻지 않는다. 인스턴스마다 따로 기다리므로 한 인스턴스의 조회가 다른 인스턴스를 막지 않는다.
+- 조회는 뒤의 스레드에서 돌고, 호출은 최대 2초만 기다린 뒤 추정한 값을 낸다. 0.5는 첫 호출이 사용자 코드 경로에서 API를 불렀고, 연결과 읽기마다 10초 제한을 두었다. 조회가 실패하거나 마감을 넘기면 10분 동안 다시 묻지 않는다(마감을 넘긴 조회가 그사이 성공하면 그때 푼다). 인스턴스마다 따로 기다리므로 한 인스턴스의 조회가 다른 인스턴스를 막지 않는다.
 - 플랫폼, 버전의 타입, 추가 헤더는 API에 묻기 전에 검사하고, 버전의 범위는 오늘의 메이저를 구한 뒤에 검사한다.
 - API 응답은 1 MiB까지만 읽고, 리다이렉트는 따라가지 않으며, 메이저는 1부터 9999까지만 받는다. 네트워크 오류나 읽을 수 없는 응답은 사용자 코드로 새지 않는다.
 - API 요청의 User-Agent는 패키지 버전과 저장소 주소를 담는다(`macwinua/<버전> (+https://github.com/Nuung/MacWinUA)`).
