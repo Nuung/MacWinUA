@@ -459,11 +459,14 @@ class LiveMajorSource:
         take this lock before it can finish, so setting the marker after the start is not too late.
         """
         cache_file = self._cache_file()
-        retry_at = _RETRY_AT.get(cache_file)
         # Copy the set with its own method. On a build without the GIL, iterating it while another instance adds or removes a
         # fetch raises `RuntimeError`, which the caller would take for a thread that cannot start.
         overdue = _OVERDUE_RUNNING.get(cache_file, set()).copy()
-        if (retry_at is not None and now < retry_at) or any(stuck.thread and stuck.thread.is_alive() for stuck in overdue):
+        # Decide on the overdue fetches before reading the backoff. A failing fetch writes its backoff before it leaves the
+        # record, and its thread is alive until after both, so a fetch that is gone or ended here has already written it.
+        stalled = any(stuck.thread and stuck.thread.is_alive() for stuck in overdue)
+        retry_at = _RETRY_AT.get(cache_file)
+        if stalled or (retry_at is not None and now < retry_at):
             return
         fetch = _Fetch(cache_file)
         fetch.thread = threading.Thread(target=self._run_fetch, args=(fetch, now), name=_FETCH_THREAD_NAME, daemon=True)

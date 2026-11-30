@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from macwinua import _adapters, _chrome, _generator
-from tests._support import RELEASES_PATH, ROOT, CannedResponse, FakeVersionHistoryApi
+from tests._support import RELEASES_PATH, ROOT, CannedResponse, FakeVersionHistoryApi, join_fetch_threads
 
 FIRST_PAGE_TARGET = f"{RELEASES_PATH}?filter=endtime=none&pageSize=100"
 # Fixed moment used as "now" when compared with the fetch time in the cache.
@@ -691,6 +691,50 @@ def test_overdue_fetch_keeps_live_failure_suppression_of_another_source(
     assert _adapters._RETRY_AT.get(cache_file) == failure_retry_at, (
         f"the after-fork reset cleared the failure backoff of another source: {_adapters._RETRY_AT.get(cache_file)}"
     )
+
+
+@pytest.mark.usefixtures("unhurried")
+def test_r125_source_does_not_fetch_in_the_moment_an_overdue_fetch_fails(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """R-125: A source does not start a fetch in the moment an overdue fetch on the same cache file fails and leaves the record.
+
+    A source that read the backoff before the failing fetch wrote it, and looked at the record after the fetch left it, saw
+    neither and fetched again right after the failure. The test lets the overdue fetch fail and end while the second source
+    reads the backoff, once the backoff of the overdue fetch has ended.
+    """
+    clock = [NOW]
+    monkeypatch.setattr(_adapters, "_now", lambda: clock[0])
+    fake_api.responses = [CannedResponse(b'{"error": {"code": 500, "status": "INTERNAL"}}', status=500)]
+    fake_api.gate.clear()
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
+    first = _adapters.LiveMajorSource(tmp_path, ONE_DAY)
+    first.current_major()
+    overdue = first._fetch
+    reached = fake_api.wait_for_requests(1)
+    clock[0] = NOW + datetime.timedelta(minutes=11)
+    ended: list[bool] = []
+
+    class FailOnRead(dict[pathlib.Path | None, datetime.datetime]):
+        """On the first read, take the value, then let the overdue fetch fail and end before handing the value back."""
+
+        def get(self, key: Any, default: Any = None) -> Any:
+            value = super().get(key, default)
+            if not ended and overdue is not None and overdue.thread is not None:
+                fake_api.gate.set()
+                overdue.thread.join(5.0)
+                ended.append(not overdue.thread.is_alive())
+            return value
+
+    monkeypatch.setattr(_adapters, "_RETRY_AT", FailOnRead(_adapters._RETRY_AT))
+    answer = _adapters.LiveMajorSource(tmp_path, ONE_DAY).current_major()
+    unfinished = join_fetch_threads()
+
+    assert reached, "the first fetch did not reach the fake API, so no overdue fetch was set up"
+    assert not unfinished, f"fetch threads did not end: {unfinished}"
+    assert ended == [True], f"the overdue fetch did not fail and end while the second source read the backoff: {ended}"
+    assert answer is None, f"the second source did not return the estimate right after the failure: {answer}"
+    assert len(fake_api.requests) == 1, f"the second source fetched right after the failure: {len(fake_api.requests)} requests"
 
 
 @pytest.mark.usefixtures("unhurried")
