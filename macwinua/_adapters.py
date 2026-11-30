@@ -339,15 +339,7 @@ class LiveMajorSource:
             if fetch is None:
                 return None
             if not fetch.done.wait(_FETCH_DEADLINE_SECONDS):
-                with self._lock:
-                    fetch.overdue = True
-                    # 끝나지 않는 조회 앞에서 같은 캐시를 쓰는 새 인스턴스마다 기다리고 스레드를 더 띄우지 않게 한다.
-                    # 시간 초과로 깬 뒤 락을 잡기 전에 그 조회가 끝났으면 걸지 않는다. 성공이 푼 억제를 다시 걸지 않게 한다.
-                    # 앞선 실패가 건 억제가 아직 살아 있으면 덮지 않는다. 이미 지난 항목만 남았으면 이 조회가 새로 건다.
-                    now = _now()
-                    retry_at = _RETRY_AT.get(fetch.cache_file)
-                    if self._fetch is fetch and (retry_at is None or retry_at <= now):
-                        fetch.suppressed_until = _RETRY_AT[fetch.cache_file] = now + _RETRY_AFTER
+                self._mark_overdue(fetch)
                 _LOGGER.debug("Version History API가 마감 %s초 안에 답하지 않아 일정 추정에 맡긴다", _FETCH_DEADLINE_SECONDS)
                 return None
             return None if fetch.fetched is None else fetch.fetched.major
@@ -361,6 +353,21 @@ class LiveMajorSource:
                 self._lock.release()
             except RuntimeError:
                 pass
+
+    def _mark_overdue(self, fetch: _Fetch) -> None:
+        """`current_major`가 그 조회를 마감까지 기다리지 못했을 때 부른다. 그 조회를 마감 넘김으로 적고 억제를 건다.
+
+        `current_major`의 `try` 안에서만 부른다. 여기서 락이 남으면 그 `finally`가 푼다.
+        끝나지 않는 조회 앞에서 같은 캐시를 쓰는 새 인스턴스마다 기다리고 스레드를 더 띄우지 않게 한다.
+        시간 초과로 깬 뒤 락을 잡기 전에 그 조회가 끝났으면 걸지 않는다. 성공이 푼 억제를 다시 걸지 않게 한다.
+        앞선 실패가 건 억제가 아직 살아 있으면 덮지 않는다. 이미 지난 항목만 남았으면 이 조회가 새로 건다.
+        """
+        with self._lock:
+            fetch.overdue = True
+            now = _now()
+            retry_at = _RETRY_AT.get(fetch.cache_file)
+            if self._fetch is fetch and (retry_at is None or retry_at <= now):
+                fetch.suppressed_until = _RETRY_AT[fetch.cache_file] = now + _RETRY_AFTER
 
     def _start_fetch_locked(self, now: datetime.datetime) -> None:
         """락을 쥔 채로 부른다. 조회 스레드를 띄우고 그 조회를 진행 중으로 적는다. 실패 억제 중이면 띄우지 않는다.
