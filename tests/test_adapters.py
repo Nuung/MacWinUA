@@ -481,6 +481,7 @@ def test_call_again_inside_lock_after_fork_reset_does_not_break_outer_call(
     source = _adapters.LiveMajorSource(None, ONE_DAY)
     armed: list[bool] = []
     held_when_called: list[bool] = []
+    reacquired_by_caller: list[bool] = []
     answers_again: list[int | None] = []
     real_now = _adapters._now
 
@@ -503,7 +504,13 @@ def test_call_again_inside_lock_after_fork_reset_does_not_break_outer_call(
         if armed and threading.current_thread() is caller:
             armed.pop()
             held_when_called.append(lock_taken_by_caller())
-            answers_again.append(source.current_major())
+            # 같은 스레드가 쥔 락을 다시 잡을 수 없는 회귀면 다시 부르면 영영 멈추고, 그 스레드가 락을 쥔 채 남아 뒤 시험까지
+            # 막는다. 상한을 두고 먼저 잡아 보고, 못 잡으면 다시 부르지 않아 바깥 호출이 락을 놓고 끝나게 한다.
+            reacquired = source._lock.acquire(timeout=1.0)
+            reacquired_by_caller.append(reacquired)
+            if reacquired:
+                source._lock.release()
+                answers_again.append(source.current_major())
         return real_now()
 
     outer_answers: list[int | None] = []
@@ -539,6 +546,7 @@ def test_call_again_inside_lock_after_fork_reset_does_not_break_outer_call(
     assert not caller.is_alive(), "바깥 호출이 5초 안에 돌아오지 못함"
     assert not outer_errors, f"바깥 호출에서 예외가 새어 나감: {outer_errors}"
     assert held_when_called == [True], f"다시 부른 때가 바깥 호출이 락을 쥔 구간 안이 아님: {held_when_called}"
+    assert reacquired_by_caller == [True], f"바깥 호출의 스레드가 자기가 쥔 락을 다시 잡지 못함: {reacquired_by_caller}"
     assert answers_again == [None], f"락 구간 안에서 다시 들어온 호출이 일정 추정 `None`을 내지 않음: {answers_again}"
     assert outer_answers == [None], f"게이트에 막힌 조회가 마감 0에 답을 냄: {outer_answers}"
 
