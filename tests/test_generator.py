@@ -93,7 +93,7 @@ SERVING_BODY = SERVING_FIXTURE.read_bytes()
 JOIN_TIMEOUT_SECONDS = 5.0
 # A readable response followed by 1 MiB of spaces: the content is fine, but the size is over the limit.
 TOO_LARGE_BODY = SERVING_BODY + b" " * (1024 * 1024)
-# A body of 100,000 opening brackets in a row. The JSON parser nests that deep and raises `RecursionError`.
+# A body of 100,000 opening brackets in a row. The fetch refuses it for nesting too deep before the JSON parser reads it.
 DEEPLY_NESTED_BODY = b"[" * 100_000
 # In a new process, point the API at a loopback socket that accepts requests and never answers, make an online call, and
 # exit. The socket timeout is long, so if the fetch thread blocks process exit, the process takes a long time to end.
@@ -115,6 +115,36 @@ _adapters._FETCH_DEADLINE_SECONDS = 0
 print(_generator.HeaderGenerator(cache_dir=sys.argv[1]).user_agent("mac"))
 connection, _ = listener.accept()
 print(connection.recv(1024).split(b" ")[0].decode())
+"""
+# In a new process with 1 MiB thread stacks, serve an API response nested 400,000 levels deep (under the 1 MiB body limit) from
+# loopback, make an online call, and print the UA. Python's official Alpine images build with this thread stack size.
+# The argument is the cache directory.
+NESTED_API_PROBE = """
+import http.server
+import sys
+import threading
+
+from macwinua import _adapters, _generator
+
+threading.stack_size(1024 * 1024)
+body = b'{"releases": ' + b"[" * 400_000 + b"]" * 400_000 + b"}"
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+_adapters.API_BASE_URL = f"http://127.0.0.1:{server.server_address[1]}"
+print(_generator.HeaderGenerator(cache_dir=sys.argv[1]).user_agent("mac"))
 """
 # In a new process, stop the fetch thread from starting, then call the default `ua`. On the first log record, a DEBUG
 # log handler calls the same `ua` once in the same thread and once more in another thread, and waits for that thread to
@@ -1358,6 +1388,20 @@ def test_generator_does_not_keep_process_alive_for_hung_api(tmp_path: pathlib.Pa
     printed = result.stdout.splitlines()
     assert len(printed) == 2 and printed[0].startswith("Mozilla/5.0 (Macintosh;"), f"the call did not return a mac UA: {printed}"
     assert printed[1] == "GET", f"the fetch sent no request to the silent API, so no hanging fetch was set up: {printed}"
+
+
+@pytest.mark.usefixtures("online")
+def test_r109_generator_survives_deeply_nested_api_response_on_small_thread_stack(tmp_path: pathlib.Path) -> None:
+    """R-109: A response nested far too deep falls back to the schedule estimate, even with 1 MiB thread stacks.
+
+    On Python 3.12 and 3.13 the JSON parser recursed once per level in C on the fetch thread, overflowed the stack, and killed
+    the whole process. A crash shows up only as the exit of a process, so the test runs in a new one.
+    """
+    result = run_probe(NESTED_API_PROBE, str(tmp_path), stuck="process that read a deeply nested API response")
+
+    assert result.returncode == 0, f"probe failed (exit code {result.returncode}):\n{result.stdout}{result.stderr}"
+    printed = result.stdout.splitlines()
+    assert len(printed) == 1 and printed[0].startswith("Mozilla/5.0 (Macintosh;"), f"the call did not return a mac UA: {printed}"
 
 
 @pytest.mark.usefixtures("online")

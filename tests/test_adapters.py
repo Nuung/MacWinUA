@@ -118,6 +118,48 @@ def test_accepts_response_body_of_exactly_one_mebibyte(fake_api: FakeVersionHist
     assert collected == [158], f"did not read the release from a body of exactly 1 MiB: {collected}"
 
 
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        pytest.param(b'{"releases": ' + b"[" * 32 + b"]" * 32 + b"}", "nested deeper than 32", id="one-level-over-limit"),
+        # Closing brackets inside strings must not lower the count, or they would hide the real nesting.
+        pytest.param(
+            b'{"releases": ' + b'["]]", ' * 40 + b"[]" + b"]" * 40 + b"}", "nested deeper than 32", id="hidden-by-strings"
+        ),
+        # An escaped quote does not end a string, so the brackets after it are still inside the string.
+        pytest.param(
+            b'{"releases": ' + b'["\\"]]", ' * 40 + b"[]" + b"]" * 40 + b"}", "nested deeper than 32", id="hidden-after-escape"
+        ),
+        # U+2200 in UTF-32 is the bytes 00 00 22 00, and 22 is a quote in UTF-8. Read as UTF-8, every bracket here sits inside
+        # a string. The JSON parser reads bytes that start with zeros as UTF-32, where the body nests 100,000 levels deep. The
+        # check and the parser must read the same text.
+        pytest.param(('["∀", ' + "[" * 100_000 + "]" * 100_000 + "]").encode("utf-32-be"), None, id="utf-32-disguise"),
+    ],
+)
+def test_r109_fetch_rejects_response_nested_too_deep(body: bytes, reason: str | None, fake_api: FakeVersionHistoryApi) -> None:
+    """R-109: A response nested deeper than 32 levels fails with `ValueError` before the JSON parser reads it.
+
+    On Python 3.12 and 3.13 the parser recurses once per level in C, so a deep body under the 1 MiB limit overflows a 1 MiB thread
+    stack and kills the process instead of raising `RecursionError`.
+    """
+    fake_api.responses = [CannedResponse(body)]
+
+    with pytest.raises(ValueError, match=reason):
+        _adapters.fetch_serving_releases()
+
+
+def test_r109_fetch_reads_response_nested_to_limit_with_brackets_in_strings(fake_api: FakeVersionHistoryApi) -> None:
+    """R-109: A response nested exactly 32 levels deep is read, and brackets inside strings do not count toward the depth."""
+    release = {"version": "158.0.1.1", "fraction": 1, "fractionGroup": "1", "pinnable": False, "note": "[{" * 100}
+    padding = "[" * 31 + "]" * 31
+    fake_api.responses = [CannedResponse(f'{{"releases": [{json.dumps(release)}], "padding": {padding}}}'.encode())]
+
+    releases = _adapters.fetch_serving_releases()
+
+    collected = [release.major for release in releases]
+    assert collected == [158], f"did not read the release from a body nested exactly 32 levels deep: {collected}"
+
+
 def test_r037_fetch_closes_http_error_response_before_raising(fake_api: FakeVersionHistoryApi) -> None:
     """R-037: When the API answers with an HTTP error, the fetch closes that error response before raising."""
     fake_api.responses = [CannedResponse(b"{}", status=500)]

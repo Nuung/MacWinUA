@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import pathlib
+import re
 import stat
 import sys
 import tempfile
@@ -53,6 +54,13 @@ _REPOSITORY_URL = "https://github.com/Nuung/MacWinUA"
 _MAX_PAGES = 5
 # Read at most this many bytes of response body per page. The response measured on 2026-11-29 was about 3 KiB.
 _MAX_RESPONSE_BYTES = 1024 * 1024
+# Refuse a response whose JSON nests deeper than this. The response measured on 2026-11-29 nests 6 levels.
+# On Python 3.12 and 3.13 the JSON parser recurses once per level in C. A body nested several thousand levels deep fits under the
+# size limit and overflows a 1 MiB thread stack (the size in Python's official Alpine images), which kills the whole process.
+_MAX_JSON_DEPTH = 32
+# A bracket or the quote that opens a string. Then the rest of a string after its opening quote, through its closing quote.
+_JSON_DEPTH_MARK = re.compile(r'[\[\]{}"]')
+_JSON_STRING_REST = re.compile(r'[^"\\]*(?:\\.[^"\\]*)*"', re.DOTALL)
 # File name inside the cache directory and the file's schema number.
 # Raise the number when the format changes so old files are not read.
 _CACHE_FILE_NAME = "chrome-stable-major.json"
@@ -150,10 +158,33 @@ def _fetch_page(page_cursor: str) -> dict[str, Any]:
         body = response.read(_MAX_RESPONSE_BYTES + 1)
     if len(body) > _MAX_RESPONSE_BYTES:
         raise ValueError(f"API response body exceeds the {_MAX_RESPONSE_BYTES}-byte limit")
-    payload = json.loads(body)
+    payload = _parse_json(body)
     if not isinstance(payload, dict):
         raise ValueError(f"API response is not a JSON object: {type(payload).__name__}")
     return payload
+
+
+def _parse_json(body: bytes) -> object:
+    """Parse a UTF-8 JSON response body. Raise `ValueError` when it is not UTF-8, not JSON, or nested deeper than the limit.
+
+    The depth is counted before parsing, on the same text the parser reads, and brackets inside strings do not count.
+    """
+    text = body.decode("utf-8")
+    depth = 0
+    position = 0
+    while (mark := _JSON_DEPTH_MARK.search(text, position)) is not None:
+        if mark[0] == '"':
+            rest = _JSON_STRING_REST.match(text, mark.end())
+            if rest is None:
+                # The string never closes, so the parser stops there with an error before it nests any deeper.
+                break
+            position = rest.end()
+            continue
+        depth += 1 if mark[0] in "[{" else -1
+        if depth > _MAX_JSON_DEPTH:
+            raise ValueError(f"API response is nested deeper than {_MAX_JSON_DEPTH} levels")
+        position = mark.end()
+    return json.loads(text)
 
 
 def fetch_serving_releases() -> list[_chrome.ServingRelease]:
@@ -161,7 +192,7 @@ def fetch_serving_releases() -> list[_chrome.ServingRelease]:
 
     When the response has a next-page token, follow it and collect the releases, stopping after five pages.
     Raise `OSError` or `http.client.HTTPException` when the connection or HTTP fails.
-    Raise `ValueError` when the response is too large or unreadable, and `RecursionError` when the JSON is nested too deeply.
+    Raise `ValueError` when the response is too large, nested too deeply, or unreadable.
     """
     releases: list[_chrome.ServingRelease] = []
     page_cursor = ""
@@ -467,7 +498,7 @@ class LiveMajorSource:
                 return cached
         try:
             releases = fetch_serving_releases()
-        except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
+        except (OSError, http.client.HTTPException, ValueError) as error:
             _LOGGER.debug("Could not fetch serving releases from the Version History API: %r", error)
             return None
         major = _chrome.dominant_major(releases)
