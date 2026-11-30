@@ -1784,6 +1784,45 @@ def test_generator_does_not_deadlock_when_log_handler_calls_again() -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows에는 SIGALRM과 setitimer가 없음")
 @pytest.mark.usefixtures("online")
+def test_generator_log_handler_in_fetch_thread_does_not_delay_first_answer(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """R-091: 조회 스레드가 남긴 DEBUG 로그를 받은 처리기가 같은 생성기를 불러도, 첫 호출은 API의 값을 얻는다.
+
+    처리기가 부른 호출은 조회 스레드 안에서 돈다. 그 호출이 그 조회 자신을 기다리면 조회가 마감을 넘기고,
+    첫 호출은 마감 뒤에 일정 추정으로 돌아간다. 처리기가 부른 호출은 기다리지 않고 바로 답해야 한다.
+    마감은 라이브러리의 2초로 둔다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 2.0)
+    generator = _generator.HeaderGenerator()
+    calls_again = [generator]
+    answers_in_fetch_thread: list[str] = []
+
+    class CallAgainFromFetchThread(logging.Handler):
+        """조회 스레드에서 받은 첫 로그에서만 같은 생성기를 다시 부른다."""
+
+        def emit(self, record: logging.LogRecord) -> None:
+            if threading.current_thread().name == FETCH_THREAD_NAME and calls_again:
+                answers_in_fetch_thread.append(calls_again.pop().user_agent("mac"))
+
+    caplog.set_level(logging.DEBUG, logger="macwinua")
+    logger = logging.getLogger("macwinua")
+    handler = CallAgainFromFetchThread()
+    logger.addHandler(handler)
+    try:
+        first = generator.user_agent("mac")
+    finally:
+        logger.removeHandler(handler)
+
+    assert answers_in_fetch_thread == [MAC_USER_AGENT_157], (
+        f"조회 스레드의 처리기가 부른 호출이 기다리지 않고 일정 추정 157을 내지 않음: {answers_in_fetch_thread}"
+    )
+    assert first == MAC_USER_AGENT_158, f"처리기가 부른 호출이 조회를 붙잡아 첫 호출이 API의 158을 얻지 못함: {first}"
+    assert len(fake_api.requests) == 1, f"조회 하나 말고도 API에 요청이 감: {len(fake_api.requests)}번"
+
+
+@pytest.mark.usefixtures("online")
 def test_generator_does_not_deadlock_when_signal_handler_calls_again(tmp_path: pathlib.Path) -> None:
     """R-078: 주 스레드의 호출이 도는 사이에 온 시그널의 처리기가 같은 생성기를 다시 불러도 멈추지 않는다.
 
