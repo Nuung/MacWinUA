@@ -303,23 +303,14 @@ class LiveMajorSource:
                 return self._memo.major
             # 이미 도는 조회가 있으면 새로 띄우지 않고 그 조회를 함께 기다린다.
             if self._fetch is None:
-                cache_file = self._cache_file()
-                retry_at = _RETRY_AT.get(cache_file)
-                if retry_at is not None and now < retry_at:
-                    return None
-                fetch = _Fetch()
-                thread = threading.Thread(
-                    target=self._run_fetch, args=(fetch, now, cache_file), name=_FETCH_THREAD_NAME, daemon=True
-                )
                 try:
-                    thread.start()
+                    self._fetch = self._start_fetch_locked(now)
                 except RuntimeError as error:
                     # 스레드를 더 만들 수 없는 프로세스이거나 인터프리터가 끝나는 중이다.
                     _LOGGER.debug("조회 스레드를 띄우지 못해 일정 추정에 맡긴다: %r", error)
                     return None
-                self._fetch = fetch
             fetch = self._fetch
-            if fetch.overdue:
+            if fetch is None or fetch.overdue:
                 return None
         if not fetch.done.wait(_FETCH_DEADLINE_SECONDS):
             with self._lock:
@@ -327,6 +318,20 @@ class LiveMajorSource:
             _LOGGER.debug("Version History API가 마감 %s초 안에 답하지 않아 일정 추정에 맡긴다", _FETCH_DEADLINE_SECONDS)
             return None
         return None if fetch.fetched is None else fetch.fetched.major
+
+    def _start_fetch_locked(self, now: datetime.datetime) -> _Fetch | None:
+        """락을 쥔 채로 부른다. 조회 스레드를 띄워 그 조회를 돌려준다. 실패 억제 중이면 띄우지 않고 `None`을 돌려준다.
+
+        스레드를 띄우지 못하면 `thread.start()`의 `RuntimeError`를 그대로 낸다.
+        """
+        cache_file = self._cache_file()
+        retry_at = _RETRY_AT.get(cache_file)
+        if retry_at is not None and now < retry_at:
+            return None
+        fetch = _Fetch()
+        thread = threading.Thread(target=self._run_fetch, args=(fetch, now, cache_file), name=_FETCH_THREAD_NAME, daemon=True)
+        thread.start()
+        return fetch
 
     def _cache_file(self) -> pathlib.Path | None:
         """캐시 파일의 경로를 돌려준다. 디렉터리를 받지 않았으면 운영체제의 기본 캐시 디렉터리 아래이고, 그것도 모르면 `None`이다.
