@@ -1,33 +1,215 @@
-name: Publish to PyPI
+name: Publish
 
+# Branch pushes and opening a PR do not start this workflow.
+# TestPyPI uploads run by hand or by adding the testpypi-publish label to a PR from the same repository.
+# PyPI uploads run by pushing a tag that starts with v.
 on:
-  release:
-    types: [created]
+  workflow_dispatch:
+    inputs:
+      index:
+        description: Index to upload to
+        required: true
+        default: testpypi
+        type: choice
+        options:
+          - testpypi
+  pull_request:
+    types: [labeled]
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+# Runs started on the same ref queue up, and a run that is uploading is never cancelled.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.index == 'testpypi')
+      || github.event_name == 'push'
+      || (github.event_name == 'pull_request'
+      && github.event.label.name == 'testpypi-publish'
+      && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # Distributions are usually passed on with the upload-artifact and download-artifact actions.
+    # Here they go through job outputs so that the only actions used are checkout and setup-uv.
+    outputs:
+      wheel_name: ${{ steps.pack.outputs.wheel_name }}
+      wheel_b64: ${{ steps.pack.outputs.wheel_b64 }}
+      sdist_name: ${{ steps.pack.outputs.sdist_name }}
+      sdist_b64: ${{ steps.pack.outputs.sdist_b64 }}
+      sha256sums: ${{ steps.pack.outputs.sha256sums }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.13"
+          persist-credentials: false
 
-      - name: Install Poetry
-        uses: snok/install-poetry@v1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: 1.6.1
-          virtualenvs-create: true
+          version: "0.13.10"
+          # SHA-256 of uv-x86_64-unknown-linux-gnu.tar.gz for uv 0.13.10.
+          # The same value is written in all six setup-uv steps of this file and ci.yaml. Change all of them when the uv version is bumped.
+          checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+          require-checksums: "true"
+          enable-cache: false
 
-      - name: Install dependencies
-        run: poetry install --no-interaction --no-dev
-
-      - name: Build and publish
-        env:
-          PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
+      - name: Check that the tag matches the project version
+        if: github.event_name == 'push'
         run: |
-          poetry config pypi-token.pypi $PYPI_TOKEN
-          poetry build
-          poetry publish
+          set -euo pipefail
+          version="$(uv version --short)"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} differs from project version ${version}"
+            exit 1
+          fi
+
+      - name: Build distributions
+        run: uv build --no-sources
+
+      - name: Check the distribution file list
+        run: uv run --no-project python tools/check_dist.py dist
+
+      # Install each distribution into a fresh environment and check that the installed copy, not the repository, is loaded, plus the public names, version, and User-Agent.
+      - name: Installed-package smoke test
+        run: |
+          set -euo pipefail
+          for file in dist/*.whl dist/*.tar.gz; do
+            uv run --isolated --no-project --with "${file}" python -I tools/smoke_installed.py
+          done
+
+      - name: Pass the distributions on as job outputs
+        id: pack
+        run: |
+          set -euo pipefail
+          cd dist
+          wheels=(*.whl)
+          sdists=(*.tar.gz)
+          if [ "${#wheels[@]}" -ne 1 ] || [ "${#sdists[@]}" -ne 1 ]; then
+            echo "expected exactly one wheel and one sdist"
+            exit 1
+          fi
+          wheel="${wheels[0]}"
+          sdist="${sdists[0]}"
+          name_pattern='^macwinua-[0-9A-Za-z.+_]+(-py3-none-any\.whl|\.tar\.gz)$'
+          for file in "${wheel}" "${sdist}"; do
+            # The file name goes into the publish job's script as is, so the allowed characters are restricted.
+            if [[ ! "${file}" =~ ${name_pattern} ]]; then
+              echo "distribution name does not have the expected form: ${file}"
+              exit 1
+            fi
+            # Job outputs are limited to 1 MB per job, so each file is limited to 96 KiB.
+            size="$(stat -c %s -- "${file}")"
+            if [ "${size}" -gt 98304 ]; then
+              echo "distribution exceeds 96 KiB: ${file} (${size} bytes)"
+              exit 1
+            fi
+          done
+          {
+            echo "wheel_name=${wheel}"
+            echo "wheel_b64=$(base64 -w0 -- "${wheel}")"
+            echo "sdist_name=${sdist}"
+            echo "sdist_b64=$(base64 -w0 -- "${sdist}")"
+            echo "sha256sums<<SHA256SUMS_END"
+            sha256sum -- "${wheel}" "${sdist}"
+            echo "SHA256SUMS_END"
+          } >> "${GITHUB_OUTPUT}"
+
+  publish-testpypi:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+          checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+          require-checksums: "true"
+          enable-cache: false
+          ignore-empty-workdir: true
+
+      # The distribution names and the SHA-256 list come in through env so they are not mixed into the script body.
+      # The names are checked again with the same pattern as the build job before any file is written.
+      # The base64 bodies can exceed the limit for one environment variable (128 KiB) and use a fixed character set,
+      # so they are placed directly inside single quotes.
+      # The SHA-256 comparison catches errors made while copying the files. It is not a security control.
+      - name: Restore the distributions
+        env:
+          WHEEL_NAME: ${{ needs.build.outputs.wheel_name }}
+          SDIST_NAME: ${{ needs.build.outputs.sdist_name }}
+          SHA256SUMS: ${{ needs.build.outputs.sha256sums }}
+        run: |
+          set -euo pipefail
+          name_pattern='^macwinua-[0-9A-Za-z.+_]+(-py3-none-any\.whl|\.tar\.gz)$'
+          for file in "${WHEEL_NAME}" "${SDIST_NAME}"; do
+            if [[ ! "${file}" =~ ${name_pattern} ]]; then
+              echo "distribution name does not have the expected form"
+              exit 1
+            fi
+          done
+          mkdir dist
+          printf '%s' '${{ needs.build.outputs.wheel_b64 }}' | base64 -d > "dist/${WHEEL_NAME}"
+          printf '%s' '${{ needs.build.outputs.sdist_b64 }}' | base64 -d > "dist/${SDIST_NAME}"
+          printf '%s\n' "${SHA256SUMS}" > SHA256SUMS
+          cd dist
+          sha256sum -c ../SHA256SUMS
+
+      - name: Upload to TestPyPI
+        run: uv publish --trusted-publishing always --publish-url https://test.pypi.org/legacy/ --check-url https://test.pypi.org/simple/ dist/*
+
+  publish-pypi:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+          checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+          require-checksums: "true"
+          enable-cache: false
+          ignore-empty-workdir: true
+
+      - name: Restore the distributions
+        env:
+          WHEEL_NAME: ${{ needs.build.outputs.wheel_name }}
+          SDIST_NAME: ${{ needs.build.outputs.sdist_name }}
+          SHA256SUMS: ${{ needs.build.outputs.sha256sums }}
+        run: |
+          set -euo pipefail
+          name_pattern='^macwinua-[0-9A-Za-z.+_]+(-py3-none-any\.whl|\.tar\.gz)$'
+          for file in "${WHEEL_NAME}" "${SDIST_NAME}"; do
+            if [[ ! "${file}" =~ ${name_pattern} ]]; then
+              echo "distribution name does not have the expected form"
+              exit 1
+            fi
+          done
+          mkdir dist
+          printf '%s' '${{ needs.build.outputs.wheel_b64 }}' | base64 -d > "dist/${WHEEL_NAME}"
+          printf '%s' '${{ needs.build.outputs.sdist_b64 }}' | base64 -d > "dist/${SDIST_NAME}"
+          printf '%s\n' "${SHA256SUMS}" > SHA256SUMS
+          cd dist
+          sha256sum -c ../SHA256SUMS
+
+      - name: Upload to PyPI
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Upload with the stored API token while the secret exists. Without it, use Trusted Publishing.
+          if [ -n "${UV_PUBLISH_TOKEN}" ]; then
+            uv publish --trusted-publishing never --check-url https://pypi.org/simple/ dist/*
+          else
+            unset UV_PUBLISH_TOKEN
+            uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/*
+          fi

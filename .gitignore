@@ -1,3 +1,10 @@
+.claude/
+.serena/
+.omx/
+.omc/
+plans/
+*plan.md
+
 # Created by https://www.toptal.com/developers/gitignore/api/windows,macos,python,venv,visualstudiocode
 # Edit at https://www.toptal.com/developers/gitignore?templates=windows,macos,python,venv,visualstudiocode
 

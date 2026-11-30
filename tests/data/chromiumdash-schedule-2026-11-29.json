@@ -1,0 +1,255 @@
+{
+  "source": "https://chromiumdash.appspot.com/fetch_milestone_schedule?offset=-10&n=50",
+  "mstones": [
+    {
+      "mstone": 149,
+      "early_stable": "2026-05-20T00:00:00",
+      "stable_date": "2026-06-02T00:00:00"
+    },
+    {
+      "mstone": 150,
+      "early_stable": "2026-06-17T00:00:00",
+      "stable_date": "2026-06-30T00:00:00"
+    },
+    {
+      "mstone": 151,
+      "early_stable": "2026-07-15T00:00:00",
+      "stable_date": "2026-07-28T00:00:00"
+    },
+    {
+      "mstone": 152,
+      "early_stable": "2026-08-12T00:00:00",
+      "stable_date": "2026-08-25T00:00:00"
+    },
+    {
+      "mstone": 153,
+      "early_stable": "2026-08-26T00:00:00",
+      "stable_date": "2026-09-08T00:00:00"
+    },
+    {
+      "mstone": 154,
+      "early_stable": "2026-09-09T00:00:00",
+      "stable_date": "2026-09-22T00:00:00"
+    },
+    {
+      "mstone": 155,
+      "early_stable": "2026-09-23T00:00:00",
+      "stable_date": "2026-10-06T00:00:00"
+    },
+    {
+      "mstone": 156,
+      "early_stable": "2026-10-07T00:00:00",
+      "stable_date": "2026-10-20T00:00:00"
+    },
+    {
+      "mstone": 157,
+      "early_stable": "2026-10-21T00:00:00",
+      "stable_date": "2026-11-03T00:00:00"
+    },
+    {
+      "mstone": 158,
+      "early_stable": "2026-11-04T00:00:00",
+      "stable_date": "2026-11-17T00:00:00"
+    },
+    {
+      "mstone": 159,
+      "early_stable": "2026-11-18T00:00:00",
+      "stable_date": "2026-12-08T00:00:00"
+    },
+    {
+      "mstone": 160,
+      "early_stable": "2026-12-09T00:00:00",
+      "stable_date": "2027-01-05T00:00:00"
+    },
+    {
+      "mstone": 161,
+      "early_stable": "2027-01-06T00:00:00",
+      "stable_date": "2027-01-19T00:00:00"
+    },
+    {
+      "mstone": 162,
+      "early_stable": "2027-01-20T00:00:00",
+      "stable_date": "2027-02-02T00:00:00"
+    },
+    {
+      "mstone": 163,
+      "early_stable": "2027-02-03T00:00:00",
+      "stable_date": "2027-02-16T00:00:00"
+    },
+    {
+      "mstone": 164,
+      "early_stable": "2027-02-17T00:00:00",
+      "stable_date": "2027-03-02T00:00:00"
+    },
+    {
+      "mstone": 165,
+      "early_stable": "2027-03-03T00:00:00",
+      "stable_date": "2027-03-16T00:00:00"
+    },
+    {
+      "mstone": 166,
+      "early_stable": "2027-03-17T00:00:00",
+      "stable_date": "2027-03-30T00:00:00"
+    },
+    {
+      "mstone": 167,
+      "early_stable": "2027-03-31T00:00:00",
+      "stable_date": "2027-04-13T00:00:00"
+    },
+    {
+      "mstone": 168,
+      "early_stable": "2027-04-14T00:00:00",
+      "stable_date": "2027-04-27T00:00:00"
+    },
+    {
+      "mstone": 169,
+      "early_stable": "2027-04-28T00:00:00",
+      "stable_date": "2027-05-11T00:00:00"
+    },
+    {
+      "mstone": 170,
+      "early_stable": "2027-05-12T00:00:00",
+      "stable_date": "2027-05-25T00:00:00"
+    },
+    {
+      "mstone": 171,
+      "early_stable": "2027-05-26T00:00:00",
+      "stable_date": "2027-06-08T00:00:00"
+    },
+    {
+      "mstone": 172,
+      "early_stable": "2027-06-09T00:00:00",
+      "stable_date": "2027-06-22T00:00:00"
+    },
+    {
+      "mstone": 173,
+      "early_stable": "2027-06-23T00:00:00",
+      "stable_date": "2027-07-06T00:00:00"
+    },
+    {
+      "mstone": 174,
+      "early_stable": "2027-07-07T00:00:00",
+      "stable_date": "2027-07-20T00:00:00"
+    },
+    {
+      "mstone": 175,
+      "early_stable": "2027-07-21T00:00:00",
+      "stable_date": "2027-08-03T00:00:00"
+    },
+    {
+      "mstone": 176,
+      "early_stable": "2027-08-04T00:00:00",
+      "stable_date": "2027-08-17T00:00:00"
+    },
+    {
+      "mstone": 177,
+      "early_stable": "2027-08-18T00:00:00",
+      "stable_date": "2027-08-31T00:00:00"
+    },
+    {
+      "mstone": 178,
+      "early_stable": "2027-09-01T00:00:00",
+      "stable_date": "2027-09-14T00:00:00"
+    },
+    {
+      "mstone": 179,
+      "early_stable": "2027-09-15T00:00:00",
+      "stable_date": "2027-09-28T00:00:00"
+    },
+    {
+      "mstone": 180,
+      "early_stable": "2027-09-29T00:00:00",
+      "stable_date": "2027-10-12T00:00:00"
+    },
+    {
+      "mstone": 181,
+      "early_stable": "2027-10-13T00:00:00",
+      "stable_date": "2027-10-26T00:00:00"
+    },
+    {
+      "mstone": 182,
+      "early_stable": "2027-10-27T00:00:00",
+      "stable_date": "2027-11-09T00:00:00"
+    },
+    {
+      "mstone": 183,
+      "early_stable": "2027-11-10T00:00:00",
+      "stable_date": "2027-11-30T00:00:00"
+    },
+    {
+      "mstone": 184,
+      "early_stable": "2027-12-01T00:00:00",
+      "stable_date": "2027-12-14T00:00:00"
+    },
+    {
+      "mstone": 185,
+      "early_stable": "2027-12-15T00:00:00",
+      "stable_date": "2028-01-11T00:00:00"
+    },
+    {
+      "mstone": 186,
+      "early_stable": "2028-01-12T00:00:00",
+      "stable_date": "2028-01-25T00:00:00"
+    },
+    {
+      "mstone": 187,
+      "early_stable": "2028-01-26T00:00:00",
+      "stable_date": "2028-02-08T00:00:00"
+    },
+    {
+      "mstone": 188,
+      "early_stable": "2028-02-09T00:00:00",
+      "stable_date": "2028-02-22T00:00:00"
+    },
+    {
+      "mstone": 189,
+      "early_stable": "2028-02-23T00:00:00",
+      "stable_date": "2028-03-07T00:00:00"
+    },
+    {
+      "mstone": 190,
+      "early_stable": "2028-03-08T00:00:00",
+      "stable_date": "2028-03-21T00:00:00"
+    },
+    {
+      "mstone": 191,
+      "early_stable": "2028-03-22T00:00:00",
+      "stable_date": "2028-04-04T00:00:00"
+    },
+    {
+      "mstone": 192,
+      "early_stable": "2028-04-05T00:00:00",
+      "stable_date": "2028-04-18T00:00:00"
+    },
+    {
+      "mstone": 193,
+      "early_stable": "2028-04-19T00:00:00",
+      "stable_date": "2028-05-02T00:00:00"
+    },
+    {
+      "mstone": 194,
+      "early_stable": "2028-05-03T00:00:00",
+      "stable_date": "2028-05-16T00:00:00"
+    },
+    {
+      "mstone": 195,
+      "early_stable": "2028-05-17T00:00:00",
+      "stable_date": "2028-05-30T00:00:00"
+    },
+    {
+      "mstone": 196,
+      "early_stable": "2028-05-31T00:00:00",
+      "stable_date": "2028-06-13T00:00:00"
+    },
+    {
+      "mstone": 197,
+      "early_stable": "2028-06-14T00:00:00",
+      "stable_date": "2028-06-27T00:00:00"
+    },
+    {
+      "mstone": 198,
+      "early_stable": "2028-06-28T00:00:00",
+      "stable_date": "2028-07-11T00:00:00"
+    }
+  ]
+}
