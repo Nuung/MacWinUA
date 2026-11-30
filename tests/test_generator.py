@@ -1731,6 +1731,39 @@ def test_generator_zero_ttl_refetches_on_success(
 
 
 @pytest.mark.usefixtures("online")
+def test_generator_recovers_after_interrupt_while_fetch_thread_starts(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-089: 조회 스레드를 띄우는 도중 `KeyboardInterrupt`가 나도 띄우지 못한 조회를 진행 중으로 남기지 않는다.
+
+    남기면 그 인스턴스의 다음 호출들은 끝나지 않을 조회를 마감까지 기다린다. 마감을 길게 둔 채 호출을 시험의 스레드에서
+    돌려, 호출이 무언가를 기다리면 상한 있는 join에서 드러나게 한다.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    real_start = threading.Thread.start
+    interrupted: list[bool] = []
+
+    def interrupt_first_fetch_start(self: threading.Thread) -> None:
+        if self.name == FETCH_THREAD_NAME and not interrupted:
+            interrupted.append(True)
+            raise KeyboardInterrupt
+        real_start(self)
+
+    monkeypatch.setattr(threading.Thread, "start", interrupt_first_fetch_start)
+    generator = _generator.HeaderGenerator()
+    with pytest.raises(KeyboardInterrupt):
+        generator.user_agent("mac")
+    user_agents: list[str] = []
+    calls = threading.Thread(target=lambda: user_agents.append(generator.user_agent("mac")), daemon=True)
+
+    calls.start()
+    calls.join(JOIN_TIMEOUT_SECONDS)
+
+    assert not calls.is_alive(), f"띄우지 못한 조회를 기다리느라 다음 호출이 {JOIN_TIMEOUT_SECONDS}초 안에 돌아오지 않음"
+    assert user_agents == [MAC_USER_AGENT_158], f"다음 호출이 새로 조회해 API 값 158을 내지 않음: {user_agents}"
+
+
+@pytest.mark.usefixtures("online")
 def test_generator_falls_back_when_thread_cannot_start(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

@@ -354,7 +354,8 @@ class LiveMajorSource:
     def _start_fetch_locked(self, now: datetime.datetime) -> None:
         """락을 쥔 채로 부른다. 조회 스레드를 띄우고 그 조회를 진행 중으로 적는다. 실패 억제 중이면 띄우지 않는다.
 
-        스레드를 띄우지 못하면 진행 중 표시를 되돌리고 `thread.start()`의 `RuntimeError`를 그대로 낸다.
+        스레드를 띄운 뒤에 진행 중으로 적는다. 띄우는 도중 예외(`RuntimeError`, `KeyboardInterrupt`)가 나면 적지 않고
+        그대로 낸다. 조회 스레드는 이 락을 얻어야 끝낼 수 있으므로 띄운 뒤에 적어도 늦지 않는다.
         """
         cache_file = self._cache_file()
         retry_at = _RETRY_AT.get(cache_file)
@@ -362,12 +363,8 @@ class LiveMajorSource:
             return
         fetch = _Fetch(cache_file)
         thread = threading.Thread(target=self._run_fetch, args=(fetch, now), name=_FETCH_THREAD_NAME, daemon=True)
+        thread.start()
         self._fetch = fetch
-        try:
-            thread.start()
-        except RuntimeError:
-            self._fetch = None
-            raise
 
     def _cache_file(self) -> pathlib.Path | None:
         """캐시 파일의 경로를 돌려준다. 디렉터리를 받지 않았으면 운영체제의 기본 캐시 디렉터리 아래이고, 그것도 모르면 `None`이다.
