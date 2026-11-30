@@ -113,8 +113,26 @@ print(_generator.HeaderGenerator(cache_dir=sys.argv[1]).user_agent("mac"))
 connection, _ = listener.accept()
 print(connection.recv(1024).split(b" ")[0].decode())
 """
-# 위 탐침이 끝나기를 기다리는 상한(초)이다. 넘기면 조회 스레드가 프로세스 종료를 막은 것으로 본다.
+# 새 프로세스에서 돌린 탐침이 끝나기를 기다리는 상한(초)이다. 넘기면 탐침이 멈춘 것으로 본다.
 PROBE_TIMEOUT_SECONDS = 10.0
+
+
+def run_probe(program: str, *arguments: str, stuck: str) -> subprocess.CompletedProcess[str]:
+    """탐침 프로그램을 새 프로세스에서 돌려 결과를 돌려준다. 환경 변수는 시험이 바꿔 둔 그대로 넘긴다.
+
+    상한 안에 끝나지 않으면 그 프로세스를 끝내고 `stuck`을 밝히며 시험을 실패시킨다. 멈춘 탐침이 시험 실행기를 멈추지 않는다.
+    """
+    try:
+        return subprocess.run(
+            [sys.executable, "-B", "-c", program, *arguments],
+            cwd=ROOT,
+            env=dict(os.environ),
+            capture_output=True,
+            text=True,
+            timeout=PROBE_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"{PROBE_TIMEOUT_SECONDS}초 안에 끝나지 않음: {stuck}")
 
 
 def serving_body(major: int) -> bytes:
@@ -1165,17 +1183,7 @@ def test_generator_does_not_keep_process_alive_for_hung_api(tmp_path: pathlib.Pa
 
     조회가 끝나지 않는 일은 프로세스 종료 때에야 드러나므로 새 프로세스에서 본다. 상한을 넘기면 실패로 본다.
     """
-    try:
-        result = subprocess.run(
-            [sys.executable, "-B", "-c", HUNG_API_PROBE, str(tmp_path)],
-            cwd=ROOT,
-            env=dict(os.environ),
-            capture_output=True,
-            text=True,
-            timeout=PROBE_TIMEOUT_SECONDS,
-        )
-    except subprocess.TimeoutExpired:
-        pytest.fail(f"답하지 않는 API에 물은 프로세스가 {PROBE_TIMEOUT_SECONDS}초 안에 끝나지 않음. 조회 스레드가 종료를 막음")
+    result = run_probe(HUNG_API_PROBE, str(tmp_path), stuck="답하지 않는 API에 물은 프로세스. 조회 스레드가 종료를 막음")
 
     assert result.returncode == 0, f"탐침이 실패로 끝남(종료 코드 {result.returncode}):\n{result.stdout}{result.stderr}"
     printed = result.stdout.splitlines()
