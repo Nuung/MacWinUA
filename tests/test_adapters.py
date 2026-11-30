@@ -177,15 +177,21 @@ def test_r116_depth_check_keeps_memory_small_on_string_of_escapes() -> None:
     The pattern that skips a string kept backtracking state for every escape, so such a body took about 80 MB.
     """
     body = b'["' + b"\\n" * (512 * 1024 - 2) + b'"]'
+    # A run started with `-X tracemalloc` already traces. Leave that tracing on, and count only what this check adds.
+    tracing_before = tracemalloc.is_tracing()
 
-    tracemalloc.start()
+    if not tracing_before:
+        tracemalloc.start()
     try:
+        tracemalloc.reset_peak()
+        before, _ = tracemalloc.get_traced_memory()
         _adapters._parse_json(body)
         _, peak = tracemalloc.get_traced_memory()
     finally:
-        tracemalloc.stop()
+        if not tracing_before:
+            tracemalloc.stop()
 
-    assert peak < 8 * 1024 * 1024, f"checking a {len(body)}-byte body peaked at {peak} bytes"
+    assert peak - before < 8 * 1024 * 1024, f"checking a {len(body)}-byte body took {peak - before} more bytes at its peak"
 
 
 def test_r037_fetch_closes_http_error_response_before_raising(fake_api: FakeVersionHistoryApi) -> None:
