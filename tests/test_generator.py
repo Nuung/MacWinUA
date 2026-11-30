@@ -1660,6 +1660,29 @@ def test_r110_generator_new_instances_do_not_fetch_again_after_backoff_while_ove
 
 
 @pytest.mark.usefixtures("online")
+def test_r115_generator_fetches_despite_overdue_record_whose_thread_ended(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """R-115: A record of an overdue fetch whose thread no longer runs does not stop new fetches on that cache file.
+
+    A child forked inside a signal handler, between the check that the fetch is still in flight and the line that records
+    it, keeps such a record. The child has no fetch thread to remove it, so no instance on that cache file would fetch there
+    again. The test plants the record directly.
+    """
+    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
+    ended = threading.Thread(target=lambda: None)
+    ended.start()
+    ended.join()
+    stale = _adapters._Fetch(tmp_path / CACHE_FILE_NAME, overdue=True, thread=ended)
+    _adapters._OVERDUE_RUNNING[stale.cache_file] = {stale}
+
+    user_agent = _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
+
+    assert user_agent == MAC_USER_AGENT_158, f"a record left by an ended thread kept the instance on the estimate: {user_agent}"
+    assert len(fake_api.requests) == 1, f"the instance did not fetch from the API: {len(fake_api.requests)} requests"
+
+
+@pytest.mark.usefixtures("online")
 def test_generator_success_right_after_deadline_leaves_no_suppression(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:

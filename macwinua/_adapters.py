@@ -319,7 +319,8 @@ class _Fetch:
 # fetch running for weeks, and otherwise every 10 minutes each new instance would leave one more thread stuck that way.
 # A fetch is added under the lock of the instance that started it and removed when it ends. Instances with different locks touch
 # the same set, but each add or remove is a single call that sees the set whole. The fork reset clears it, because the child has
-# none of these threads.
+# none of these threads. Only a fetch whose thread is alive counts: a child forked between the check and the add in
+# `_mark_overdue` adds a fetch that no thread there will ever remove.
 _OVERDUE_RUNNING: dict[pathlib.Path | None, set[_Fetch]] = {}
 
 
@@ -459,7 +460,8 @@ class LiveMajorSource:
         """
         cache_file = self._cache_file()
         retry_at = _RETRY_AT.get(cache_file)
-        if (retry_at is not None and now < retry_at) or _OVERDUE_RUNNING.get(cache_file):
+        overdue = tuple(_OVERDUE_RUNNING.get(cache_file, ()))
+        if (retry_at is not None and now < retry_at) or any(stuck.thread and stuck.thread.is_alive() for stuck in overdue):
             return
         fetch = _Fetch(cache_file)
         fetch.thread = threading.Thread(target=self._run_fetch, args=(fetch, now), name=_FETCH_THREAD_NAME, daemon=True)
