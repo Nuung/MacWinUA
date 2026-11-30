@@ -181,7 +181,8 @@ class ServingRelease:
         head = version.partition(".")[0] if isinstance(version, str) else ""
         if not (head.isascii() and head.isdigit()):
             raise ValueError(f"release version must be a string that starts with a major number, got {version!r}")
-        if int(head) not in PLAUSIBLE_MAJORS:
+        major = int(head)
+        if major not in PLAUSIBLE_MAJORS:
             raise ValueError(f"release major must be between 1 and {PLAUSIBLE_MAJORS[-1]}, got {version!r}")
         fraction = entry.get("fraction", 1)
         # A bool is a subtype of int, so it is rejected separately. NaN fails the range check because every comparison
@@ -198,7 +199,7 @@ class ServingRelease:
         pinnable = entry.get("pinnable")
         if not isinstance(pinnable, bool):
             raise ValueError(f"release pinnable must be a bool, got {pinnable!r} ({type(pinnable).__name__})")
-        return cls(major=int(head), fraction=fraction, fraction_group=group, pinnable=pinnable)
+        return cls(major=major, fraction=fraction, fraction_group=group, pinnable=pinnable)
 
 
 def dominant_major(releases: Iterable[ServingRelease]) -> int | None:
