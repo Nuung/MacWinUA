@@ -396,6 +396,41 @@ def test_after_fork_hook_resets_fetch_state(fake_api: FakeVersionHistoryApi, mon
     assert answers == [158], f"재설정 뒤의 호출이 새 조회를 띄워 API의 158을 얻지 못함: {answers}"
 
 
+@pytest.mark.usefixtures("unhurried")
+def test_after_fork_hook_keeps_failure_suppression_set_later_by_another_source(
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """R-087: 진행 중이던 조회가 마감을 넘겨 건 억제를 그 뒤 다른 출처의 실패가 새로 걸었으면, fork 뒤 재설정은 그 억제를 남긴다.
+
+    첫 출처의 조회는 게이트에 막혀 마감을 넘기고 억제를 건다. 그 억제가 지난 11분 뒤, 같은 캐시 파일을 쓰는 둘째 출처의 조회가
+    실패해 억제를 새로 건다. 그 실패 억제는 자식에서도 살아 있어야 하므로, 재설정은 첫 조회가 건 억제일 때만 지운다.
+    """
+    clock = [NOW]
+    monkeypatch.setattr(_adapters, "_now", lambda: clock[0])
+    failure = CannedResponse(b'{"error": {"code": 500, "status": "INTERNAL"}}', status=500, ignores_gate=True)
+    fake_api.responses = [page(158, ""), failure]
+    fake_api.gate.clear()
+    cache_file = tmp_path / _adapters._CACHE_FILE_NAME
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
+    overdue_source = _adapters.LiveMajorSource(tmp_path, ONE_DAY)
+    overdue_source.current_major()
+    fetch_waiting = fake_api.wait_for_requests(1)
+    clock[0] = NOW + datetime.timedelta(minutes=11)
+    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
+    _adapters.LiveMajorSource(tmp_path, ONE_DAY).current_major()
+    failure_retry_at = _adapters._RETRY_AT.get(cache_file)
+
+    _adapters._reset_after_fork()
+
+    assert fetch_waiting, "첫 출처의 조회가 가짜 API에 닿지 않아 마감을 넘긴 조회를 만들지 못함"
+    assert failure_retry_at == clock[0] + datetime.timedelta(minutes=10), (
+        f"둘째 출처의 조회가 실패했는데 그때부터 10분의 억제를 걸지 않음: {failure_retry_at}"
+    )
+    assert _adapters._RETRY_AT.get(cache_file) == failure_retry_at, (
+        f"fork 뒤 재설정이 다른 출처의 실패 억제를 지움: {_adapters._RETRY_AT.get(cache_file)}"
+    )
+
+
 @pytest.mark.live
 def test_live_dominant_major_matches_offline_estimate_within_one() -> None:
     """실제 API의 배포 비율로 정한 메이저와 내장 일정으로 어림한 오늘의 메이저는 1 넘게 벌어지지 않는다."""

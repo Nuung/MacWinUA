@@ -41,7 +41,8 @@ _FETCH_THREAD_NAME = "macwinua-fetch"
 # 조회가 실패하면 이 시간 동안은 API에 다시 묻지 않는다. 네트워크가 없는 곳에서 호출마다 마감까지 기다리지 않게 한다.
 _RETRY_AFTER = datetime.timedelta(minutes=10)
 # 캐시 파일 경로마다, 조회가 실패하거나 마감을 넘긴 뒤 다시 물어도 되는 시각이다. 같은 캐시를 쓰는 인스턴스끼리 억제를 함께 쓴다.
-# 파일 캐시 없이 도는 인스턴스의 열쇠는 `None`이다. 읽기와 쓰기가 사전 연산 하나씩이라 따로 락을 두지 않는다.
+# 파일 캐시 없이 도는 인스턴스의 열쇠는 `None`이다. 인스턴스 락 안에서 읽고 쓴다. 다른 인스턴스와는 락이 달라 겹칠 수 있지만,
+# 겹쳐도 어느 한쪽이 적은 결과가 남을 뿐이라 따로 락을 두지 않는다.
 _RETRY_AT: dict[pathlib.Path | None, datetime.datetime] = {}
 # API 요청의 User-Agent에 적어, API를 운영하는 쪽이 요청을 보낸 프로그램을 찾아볼 수 있게 한다.
 _REPOSITORY_URL = "https://github.com/Nuung/MacWinUA"
@@ -258,14 +259,15 @@ class _Fetch:
     """뒤에서 도는 조회 하나. 끝나면 `done`이 켜지고, 메이저를 얻었으면 `fetched`에 담긴다.
 
     `cache_file`은 이 조회가 쓰는 캐시 파일의 경로이고 실패 억제의 열쇠다.
-    기다리던 호출이 마감을 넘겨 돌아가면 `overdue`가 켜지고, 그때 이 조회가 억제를 직접 걸었으면 `suppressed`도 켜진다.
+    기다리던 호출이 마감을 넘겨 돌아가면 `overdue`가 켜지고, 그때 이 조회가 억제를 직접 걸었으면 `suppressed_until`에
+    그 억제의 다시 물어도 되는 시각이 담긴다.
     """
 
     cache_file: pathlib.Path | None
     done: threading.Event = dataclasses.field(default_factory=threading.Event)
     fetched: _FetchedMajor | None = None
     overdue: bool = False
-    suppressed: bool = False
+    suppressed_until: datetime.datetime | None = None
 
 
 class LiveMajorSource:
@@ -340,8 +342,7 @@ class LiveMajorSource:
                 now = _now()
                 retry_at = _RETRY_AT.get(fetch.cache_file)
                 if self._fetch is fetch and (retry_at is None or retry_at <= now):
-                    _RETRY_AT[fetch.cache_file] = now + _RETRY_AFTER
-                    fetch.suppressed = True
+                    fetch.suppressed_until = _RETRY_AT[fetch.cache_file] = now + _RETRY_AFTER
             _LOGGER.debug("Version History API가 마감 %s초 안에 답하지 않아 일정 추정에 맡긴다", _FETCH_DEADLINE_SECONDS)
             return None
         return None if fetch.fetched is None else fetch.fetched.major
@@ -422,13 +423,16 @@ class LiveMajorSource:
     def reset_after_fork(self) -> None:
         """fork로 생긴 자식 프로세스에서 락을 새로 만들고 락 구간의 깊이와 진행 중 표시를 지운다. 기억해 둔 메이저는 그대로 둔다.
 
-        진행 중이던 조회가 마감을 넘겨 억제를 직접 걸었으면 그 억제도 지운다. 자식에는 그 조회가 없어 성공으로 풀리지 않는다.
-        조회가 실패해 걸린 억제는 그대로 물려받는다.
+        진행 중이던 조회가 마감을 넘겨 건 억제가 그 시각 그대로 남아 있으면 그 억제도 지운다.
+        자식에는 그 조회가 없어 성공으로 풀리지 않는다. 조회가 실패해 걸린 억제는 그대로 물려받는다.
+        다른 인스턴스의 실패가 그 조회의 억제를 덮어쓴 것이어도 같다.
         """
         self._lock = threading.RLock()
         self._depth = 0
-        if self._fetch is not None and self._fetch.suppressed:
-            _RETRY_AT.pop(self._fetch.cache_file, None)
+        fetch = self._fetch
+        if fetch is not None and fetch.suppressed_until is not None:
+            if _RETRY_AT.get(fetch.cache_file) == fetch.suppressed_until:
+                _RETRY_AT.pop(fetch.cache_file)
         self._fetch = None
 
 
