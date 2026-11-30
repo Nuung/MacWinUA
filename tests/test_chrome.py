@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from macwinua import _chrome
-from tests._support import HANGUL, SERVING_FIXTURE
+from tests._support import SERVING_FIXTURE
 
 # 손으로 만든 작은 일정표다. 세 메이저가 두 주 간격으로 화요일에 stable이 된다. 받아 둔 날짜는 2030-01-01로 친다.
 SMALL_SCHEDULE = _chrome.ReleaseSchedule(
@@ -275,27 +275,27 @@ def test_dominant_major_edge_cases(entries: list[dict[str, Any]], expected: int 
 
 
 @pytest.mark.parametrize(
-    "malformed",
+    ("malformed", "named"),
     [
-        pytest.param("158.0.1.1", id="not-an-object"),
-        pytest.param({"fraction": 1, "fractionGroup": "1", "pinnable": False}, id="version-missing"),
-        pytest.param({"version": 158, "fractionGroup": "1", "pinnable": False}, id="version-not-a-string"),
-        pytest.param(entry("stable.0.1.1"), id="version-without-major"),
-        pytest.param(entry("10000.0.1.1"), id="major-over-9999"),
+        pytest.param("158.0.1.1", "JSON object", id="not-an-object"),
+        pytest.param({"fraction": 1, "fractionGroup": "1", "pinnable": False}, "version", id="version-missing"),
+        pytest.param({"version": 158, "fractionGroup": "1", "pinnable": False}, "version", id="version-not-a-string"),
+        pytest.param(entry("stable.0.1.1"), "version", id="version-without-major"),
+        pytest.param(entry("10000.0.1.1"), "9999", id="major-over-9999"),
         # 전각 숫자도 `isdigit()`은 숫자로 읽고 `int()`도 받는다. 메이저는 ASCII 숫자만 받는다.
-        pytest.param(entry("\uff11\uff15\uff18.0.1.2"), id="version-with-fullwidth-digits"),
-        pytest.param(entry("158.0.1.1", fraction="0.5"), id="fraction-is-a-string"),
-        pytest.param(entry("158.0.1.1", fraction=True), id="fraction-is-a-bool"),
-        pytest.param(entry("158.0.1.1", fraction=-0.5), id="fraction-below-zero"),
-        pytest.param(entry("158.0.1.1", fraction=1.5), id="fraction-above-one"),
-        pytest.param(entry("158.0.1.1", fraction=float("nan")), id="fraction-is-nan"),
-        pytest.param(entry("158.0.1.1", fractionGroup=1.5), id="group-is-a-float"),
-        pytest.param(entry("158.0.1.1", fractionGroup=True), id="group-is-a-bool"),
-        pytest.param(entry("158.0.1.1", fractionGroup="stable"), id="group-is-not-a-number"),
-        pytest.param(entry("158.0.1.1", pinnable="false"), id="pinnable-is-a-string"),
+        pytest.param(entry("\uff11\uff15\uff18.0.1.2"), "version", id="version-with-fullwidth-digits"),
+        pytest.param(entry("158.0.1.1", fraction="0.5"), "fraction", id="fraction-is-a-string"),
+        pytest.param(entry("158.0.1.1", fraction=True), "fraction", id="fraction-is-a-bool"),
+        pytest.param(entry("158.0.1.1", fraction=-0.5), "fraction", id="fraction-below-zero"),
+        pytest.param(entry("158.0.1.1", fraction=1.5), "fraction", id="fraction-above-one"),
+        pytest.param(entry("158.0.1.1", fraction=float("nan")), "fraction", id="fraction-is-nan"),
+        pytest.param(entry("158.0.1.1", fractionGroup=1.5), "fractionGroup", id="group-is-a-float"),
+        pytest.param(entry("158.0.1.1", fractionGroup=True), "fractionGroup", id="group-is-a-bool"),
+        pytest.param(entry("158.0.1.1", fractionGroup="stable"), "fractionGroup", id="group-is-not-a-number"),
+        pytest.param(entry("158.0.1.1", pinnable="false"), "pinnable", id="pinnable-is-a-string"),
     ],
 )
-def test_rejects_malformed_release_entries(malformed: Any) -> None:
+def test_rejects_malformed_release_entries(malformed: Any, named: str) -> None:
     """모양이 기대와 다른 release 항목은 어림해 읽지 않고 한국어로 까닭을 알리는 `ValueError`로 거부한다.
 
     사용자가 잘못 준 인자가 아니라서 `UAError`는 아니다. 부르는 쪽은 이 오류를 잡아 출시 일정의 추정으로 넘어간다.
@@ -304,7 +304,7 @@ def test_rejects_malformed_release_entries(malformed: Any) -> None:
         _chrome.ServingRelease.from_api(malformed)
 
     assert not isinstance(caught.value, _chrome.UAError), f"요청 인자 오류로 알림: {caught.value!r}"
-    assert HANGUL.search(str(caught.value)), f"오류 메시지에 한글이 없음: {caught.value}"
+    assert named in str(caught.value), f"error message does not name what is wrong ({named}): {caught.value}"
 
 
 @pytest.mark.parametrize("major", [1, 9999])

@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from macwinua import _adapters, _chrome, _generator
-from tests._support import HANGUL, RELEASES_PATH, ROOT, CannedResponse, FakeVersionHistoryApi
+from tests._support import RELEASES_PATH, ROOT, CannedResponse, FakeVersionHistoryApi
 
 FIRST_PAGE_TARGET = f"{RELEASES_PATH}?filter=endtime=none&pageSize=100"
 # 캐시의 받은 시각과 견줄 「지금」으로 고정하는 순간이다.
@@ -218,7 +218,7 @@ def test_cache_write_failure_does_not_raise(
 ) -> None:
     """캐시 디렉터리를 만들 수 없어 캐시를 쓰지 못해도 예외를 내지 않고 API에서 받은 메이저를 돌려준다.
 
-    쓰지 못한 까닭은 한국어 DEBUG 로그로만 남긴다.
+    쓰지 못한 까닭은 DEBUG 로그로만 남긴다.
     """
     blocker = tmp_path / "not-a-directory"
     blocker.write_bytes(b"")
@@ -229,7 +229,7 @@ def test_cache_write_failure_does_not_raise(
 
     assert major == 158, f"캐시를 쓰지 못했을 때 API의 다수 메이저 158을 돌려주지 않음: {major}"
     assert len(fake_api.requests) == 1, f"API에 한 번 묻지 않음: 요청 {len(fake_api.requests)}번"
-    explained = [message for message in caplog.messages if "캐시" in message and HANGUL.search(message)]
+    explained = [message for message in caplog.messages if "cache" in message]
     assert explained, f"캐시를 쓰지 못한 까닭을 로그로 남기지 않음: {caplog.messages}"
     loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
     assert not loud, f"WARNING 이상의 로그가 있음: {loud}"

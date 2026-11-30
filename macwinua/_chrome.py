@@ -167,25 +167,27 @@ class ServingRelease:
         항목의 모양이 기대와 다르면 어림해 읽지 않고 까닭을 알리는 `ValueError`를 낸다.
         """
         if not isinstance(entry, Mapping):
-            raise ValueError(f"release 항목이 JSON 객체가 아니다: {entry!r} ({type(entry).__name__})")
+            raise ValueError(f"release entry must be a JSON object, got {entry!r} ({type(entry).__name__})")
         version = entry.get("version")
         head = version.partition(".")[0] if isinstance(version, str) else ""
         if not (head.isascii() and head.isdigit()):
-            raise ValueError(f"release의 version이 메이저 번호로 시작하는 문자열이 아니다: {version!r}")
+            raise ValueError(f"release version must be a string that starts with a major number, got {version!r}")
         if int(head) not in PLAUSIBLE_MAJORS:
-            raise ValueError(f"release의 메이저가 1부터 {PLAUSIBLE_MAJORS[-1]}까지의 범위 밖이다: {version!r}")
+            raise ValueError(f"release major must be between 1 and {PLAUSIBLE_MAJORS[-1]}, got {version!r}")
         fraction = entry.get("fraction", 1)
         # 불 값은 정수의 하위 타입이라 따로 거른다. NaN은 어느 비교도 참이 아니라서 범위 검사에 걸린다.
         if isinstance(fraction, bool) or not isinstance(fraction, int | float) or not 0 <= fraction <= 1:
-            raise ValueError(f"release의 fraction이 0과 1 사이의 수가 아니다: {fraction!r} ({type(fraction).__name__})")
+            raise ValueError(f"release fraction must be a number from 0 to 1, got {fraction!r} ({type(fraction).__name__})")
         group = entry.get("fractionGroup")
         if isinstance(group, str) and group.isascii() and group.isdigit():
             group = int(group)
         if isinstance(group, bool) or not isinstance(group, int):
-            raise ValueError(f"release의 fractionGroup이 정수나 숫자로 된 문자열이 아니다: {group!r} ({type(group).__name__})")
+            raise ValueError(
+                f"release fractionGroup must be an integer or a string of digits, got {group!r} ({type(group).__name__})"
+            )
         pinnable = entry.get("pinnable")
         if not isinstance(pinnable, bool):
-            raise ValueError(f"release의 pinnable이 불 값이 아니다: {pinnable!r} ({type(pinnable).__name__})")
+            raise ValueError(f"release pinnable must be a bool, got {pinnable!r} ({type(pinnable).__name__})")
         return cls(major=int(head), fraction=fraction, fraction_group=group, pinnable=pinnable)
 
 
@@ -223,7 +225,7 @@ def check_platform(platform: object) -> Platform:
     for known in PLATFORMS:
         if platform == known:
             return known
-    raise UAError(f"쓸 수 없는 platform이다: {platform!r}. 쓸 수 있는 값은 {', '.join(PLATFORMS)}이다.")
+    raise UAError(f"platform must be one of {', '.join(PLATFORMS)}, got {platform!r}")
 
 
 def allowed_majors(current: int) -> tuple[int, int, int]:
@@ -235,7 +237,7 @@ def check_version_type(version: object) -> int:
     """요청한 버전이 정수이면 그대로 돌려주고, 아니면 까닭을 알리는 `UAError`를 낸다. 현재 메이저 없이 할 수 있는 검사다."""
     # 불 값은 정수의 하위 타입이라 따로 거른다.
     if isinstance(version, bool) or not isinstance(version, int):
-        raise UAError(f"version은 정수여야 한다: {version!r} ({type(version).__name__})")
+        raise UAError(f"version must be an integer, got {version!r} ({type(version).__name__})")
     return version
 
 
@@ -243,7 +245,9 @@ def check_version(version: int, current: int) -> int:
     """요청한 버전이 허용 범위 안이면 그대로 돌려주고, 아니면 쓸 수 있는 값을 알리는 `UAError`를 낸다."""
     allowed = allowed_majors(current)
     if version not in allowed:
-        raise UAError(f"쓸 수 없는 version이다: {version!r}. 지금 쓸 수 있는 값은 {', '.join(map(str, allowed))}이다.")
+        raise UAError(
+            f"version must be one of {', '.join(map(str, allowed))} (today's major and the two below it), got {version!r}"
+        )
     return version
 
 
@@ -264,20 +268,23 @@ def check_extra_headers(extra_headers: object) -> dict[str, str]:
     """
     if not isinstance(extra_headers, Mapping):
         kind = type(extra_headers).__name__
-        raise UAError(f"extra_headers는 이름과 값이 문자열인 매핑이어야 한다: {extra_headers!r} ({kind})")
+        raise UAError(f"extra_headers must be a mapping of string names to string values, got {extra_headers!r} ({kind})")
     copied = dict(extra_headers)
     for name, value in copied.items():
         if not isinstance(name, str):
-            raise UAError(f"extra_headers의 이름은 문자열이어야 한다: {name!r} ({type(name).__name__})")
+            raise UAError(f"extra_headers names must be strings, got {name!r} ({type(name).__name__})")
         if not name.strip():
-            raise UAError(f"extra_headers의 이름은 비어 있거나 공백뿐이면 안 된다: {name!r}")
+            raise UAError(f"extra_headers names must not be empty or only whitespace, got {name!r}")
         if not _TOKEN_CHARACTERS.issuperset(name):
             raise UAError(
-                "extra_headers의 이름에는 영문자, 숫자, !#$%&'*+-.^_`|~ 만 쓸 수 있다"
-                f"(공백, 콜론, 줄바꿈 같은 문자는 안 된다): {name!r}"
+                "extra_headers names may contain only ASCII letters, digits, and !#$%&'*+-.^_`|~ "
+                f"(characters such as spaces, colons, or line breaks are not allowed), got {name!r}"
             )
         if not isinstance(value, str):
-            raise UAError(f"extra_headers에서 {name!r}의 값은 문자열이어야 한다: {value!r} ({type(value).__name__})")
+            raise UAError(f"extra_headers value for {name!r} must be a string, got {value!r} ({type(value).__name__})")
         if not _VALUE_CONTROL_CHARACTERS.isdisjoint(value):
-            raise UAError(f"extra_headers에서 {name!r}의 값에는 탭 말고 줄바꿈 같은 제어 문자가 있으면 안 된다: {value!r}")
+            raise UAError(
+                f"extra_headers value for {name!r} must not contain control characters such as line breaks "
+                f"(tab is allowed), got {value!r}"
+            )
     return copied

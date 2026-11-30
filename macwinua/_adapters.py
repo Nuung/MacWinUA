@@ -141,10 +141,10 @@ def _fetch_page(page_cursor: str) -> dict[str, Any]:
         # 상한보다 한 바이트 더 읽어 보아, 그만큼 읽히면 본문이 상한을 넘은 것이다.
         body = response.read(_MAX_RESPONSE_BYTES + 1)
     if len(body) > _MAX_RESPONSE_BYTES:
-        raise ValueError(f"API 응답 본문이 상한 {_MAX_RESPONSE_BYTES}바이트를 넘는다")
+        raise ValueError(f"API response body exceeds the {_MAX_RESPONSE_BYTES}-byte limit")
     payload = json.loads(body)
     if not isinstance(payload, dict):
-        raise ValueError(f"API 응답이 JSON 객체가 아니다: {type(payload).__name__}")
+        raise ValueError(f"API response is not a JSON object: {type(payload).__name__}")
     return payload
 
 
@@ -161,13 +161,13 @@ def fetch_serving_releases() -> list[_chrome.ServingRelease]:
         payload = _fetch_page(page_cursor)
         entries = payload.get("releases")
         if not isinstance(entries, list):
-            raise ValueError(f"API 응답의 releases가 목록이 아니다: {type(entries).__name__}")
+            raise ValueError(f"API response field releases is not a list: {type(entries).__name__}")
         releases.extend(_chrome.ServingRelease.from_api(entry) for entry in entries)
         next_cursor = payload.get("nextPageToken")
         if not next_cursor:
             break
         if not isinstance(next_cursor, str):
-            raise ValueError(f"API 응답의 nextPageToken이 문자열이 아니다: {type(next_cursor).__name__}")
+            raise ValueError(f"API response field nextPageToken is not a string: {type(next_cursor).__name__}")
         page_cursor = next_cursor
     return releases
 
@@ -251,7 +251,7 @@ def _write_cache(path: pathlib.Path, fetched: _FetchedMajor) -> None:
     # 경로에 NUL이나 외톨이 대리 글자가 있으면 운영체제에 넘기기 전에 `OSError`가 아니라 `ValueError`가 난다.
     # 외톨이 대리 글자는 그 하위 타입인 `UnicodeEncodeError`다.
     except (OSError, ValueError) as error:
-        _LOGGER.debug("캐시 파일을 쓰지 못했다: %r", error)
+        _LOGGER.debug("Could not write the cache file: %r", error)
 
 
 @dataclasses.dataclass(slots=True)
@@ -336,12 +336,15 @@ class LiveMajorSource:
             if start_error is not None:
                 # 스레드를 더 만들 수 없는 프로세스이거나 인터프리터가 끝나는 중이다.
                 # 로그 처리기가 다른 스레드에 이 출처를 부르게 하고 기다려도 그 스레드가 락에 막히지 않게, 락을 놓은 뒤에 남긴다.
-                _LOGGER.debug("조회 스레드를 띄우지 못해 일정 추정에 맡긴다: %r", start_error)
+                _LOGGER.debug("Could not start the fetch thread, falling back to the schedule estimate: %r", start_error)
             if fetch is None:
                 return None
             if not fetch.done.wait(_FETCH_DEADLINE_SECONDS):
                 self._mark_overdue(fetch)
-                _LOGGER.debug("Version History API가 마감 %s초 안에 답하지 않아 일정 추정에 맡긴다", _FETCH_DEADLINE_SECONDS)
+                _LOGGER.debug(
+                    "Version History API did not answer within the %s-second deadline, falling back to the schedule estimate",
+                    _FETCH_DEADLINE_SECONDS,
+                )
                 return None
             return None if fetch.fetched is None else fetch.fetched.major
         except BaseException:
@@ -409,7 +412,7 @@ class LiveMajorSource:
             fetch.fetched = self._load(now, fetch.cache_file)
         except Exception as error:
             # 예상한 실패는 안에서 이미 걸렀다. 여기서 놓치면 스레드가 죽으면서 오류를 stderr에 찍는다.
-            _LOGGER.debug("메이저를 조회하다 예상하지 못한 오류가 났다: %r", error)
+            _LOGGER.debug("Unexpected error while fetching the major: %r", error)
         finally:
             with self._lock:
                 if fetch.fetched is None:
@@ -434,13 +437,16 @@ class LiveMajorSource:
         try:
             releases = fetch_serving_releases()
         except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
-            _LOGGER.debug("Version History API에서 배포 중인 release를 받지 못했다: %r", error)
+            _LOGGER.debug("Could not fetch serving releases from the Version History API: %r", error)
             return None
         major = _chrome.dominant_major(releases)
         if major is None:
-            _LOGGER.debug("API 응답으로 다수 메이저를 정하지 못해 일정 추정에 맡긴다: release %d개", len(releases))
+            _LOGGER.debug(
+                "No dominant major in the API response, falling back to the schedule estimate: release count %d",
+                len(releases),
+            )
             return None
-        _LOGGER.debug("Version History API의 배포 비율로 정한 메이저는 %d이다", major)
+        _LOGGER.debug("Dominant major from the Version History API rollout fractions is %d", major)
         fetched = _FetchedMajor(major, now)
         if cache_file is not None:
             _write_cache(cache_file, fetched)

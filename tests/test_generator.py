@@ -23,7 +23,6 @@ from macwinua import _adapters, _chrome, _generator
 from tests._support import (
     DASH_FIXTURE,
     FETCH_THREAD_NAME,
-    HANGUL,
     ROOT,
     SERVING_FIXTURE,
     CannedResponse,
@@ -253,7 +252,6 @@ class KoreaCalendar(datetime.date):
 def assert_korean_value_error(error: BaseException) -> None:
     """잘못된 인자를 알리는 오류는 `ValueError`로도 잡히고 메시지가 한국어여야 한다."""
     assert isinstance(error, ValueError), f"오류가 ValueError가 아님: {type(error).__mro__}"
-    assert HANGUL.search(str(error)), f"오류 메시지에 한글이 없음: {error}"
 
 
 def pin_schedule_and_date(monkeypatch: pytest.MonkeyPatch, today: datetime.date) -> None:
@@ -507,7 +505,7 @@ def test_generator_rejects_extra_header_with_line_break(extra_headers: dict[str,
 
     assert_korean_value_error(caught.value)
     assert "extra_headers" in str(caught.value), f"어느 인자가 잘못됐는지 알리지 않음: {caught.value}"
-    assert "줄바꿈" in str(caught.value), f"줄바꿈 때문이라고 알리지 않음: {caught.value}"
+    assert "line break" in str(caught.value), f"error does not say a line break is the cause: {caught.value}"
 
 
 @pytest.mark.parametrize(
@@ -696,8 +694,6 @@ def test_r023_r028_generator_never_raises_or_logs_above_debug_on_bad_api(
     assert caplog.records, "실패한 까닭을 로그로 남기지 않음"
     loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
     assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
-    not_korean = [record.getMessage() for record in caplog.records if not HANGUL.search(record.getMessage())]
-    assert not not_korean, f"한글이 없는 로그 메시지가 있음: {not_korean}"
 
 
 @pytest.mark.usefixtures("online")
@@ -751,12 +747,12 @@ def test_generator_logs_api_success_at_debug(
     user_agent = _generator.HeaderGenerator().user_agent("mac")
 
     assert user_agent == MAC_USER_AGENT_158, f"API의 다수 메이저 158을 쓰지 않음: {user_agent}"
-    succeeded = [message for message in caplog.messages if "158" in message and HANGUL.search(message)]
+    succeeded = [message for message in caplog.messages if "158" in message]
     assert succeeded, f"API에서 정한 메이저 158을 로그로 남기지 않음: {caplog.messages}"
     loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
     assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
-    estimated = [message for message in caplog.messages if "추정" in message]
-    assert not estimated, f"API 값을 썼는데 추정을 쓴다는 로그가 있음: {estimated}"
+    estimated = [message for message in caplog.messages if "estimate" in message]
+    assert not estimated, f"used the API value but logged that it uses the estimate: {estimated}"
 
 
 @pytest.mark.usefixtures("online")
@@ -789,7 +785,7 @@ def test_generator_logs_estimate_use_when_api_cannot_decide(
 
     assert fake_api.requests, "API에 묻지 않음"
     assert user_agent == MAC_USER_AGENT_157, f"다수 메이저를 정할 수 없을 때 2026-11-20의 일정 추정 157이 아님: {user_agent}"
-    estimated = [message for message in caplog.messages if "추정" in message and HANGUL.search(message)]
+    estimated = [message for message in caplog.messages if "estimate" in message]
     assert estimated, f"추정을 쓰게 된 까닭을 로그로 남기지 않음: {caplog.messages}"
     loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
     assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
@@ -858,7 +854,7 @@ def test_generator_distrusts_live_major_far_from_schedule(
     explained = [
         message
         for message in (record.getMessage() for record in caplog.records)
-        if str(live) in message and str(estimate) in message and HANGUL.search(message)
+        if str(live) in message and str(estimate) in message
     ]
     if expected == live:
         assert not explained, f"API 값을 믿었는데 믿지 않았다는 로그가 있음: {explained}"
@@ -1247,8 +1243,8 @@ def test_r012_generator_first_call_does_not_wait_for_slow_api(
 
     assert user_agent == MAC_USER_AGENT_157, f"API가 답하지 않을 때 2026-11-20의 일정 추정 157이 아님: {user_agent}"
     assert still_fetching, "호출이 돌아온 때에 뒤에서 도는 조회 스레드가 없음"
-    explained = [message for message in caplog.messages if "마감" in message and HANGUL.search(message)]
-    assert explained, f"마감을 넘겨 추정을 쓴다는 것을 로그로 남기지 않음: {caplog.messages}"
+    explained = [message for message in caplog.messages if "deadline" in message]
+    assert explained, f"did not log that the fetch missed the deadline and the estimate is used: {caplog.messages}"
     loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
     assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
 
@@ -1761,8 +1757,8 @@ def test_generator_falls_back_when_thread_cannot_start(
     assert caplog.records, "스레드를 띄우지 못한 까닭을 로그로 남기지 않음"
     loud = [f"{record.levelname}: {record.getMessage()}" for record in caplog.records if record.levelno >= logging.WARNING]
     assert not loud, f"WARNING 이상의 로그가 있음: {loud}"
-    not_korean = [record.getMessage() for record in caplog.records if not HANGUL.search(record.getMessage())]
-    assert not not_korean, f"한글이 없는 로그 메시지가 있음: {not_korean}"
+    estimated = [message for message in caplog.messages if "estimate" in message]
+    assert estimated, f"did not log that it falls back to the schedule estimate: {caplog.messages}"
 
 
 @pytest.mark.usefixtures("online")
@@ -2013,7 +2009,7 @@ def test_generator_rejects_non_int_version(version: Any, received: str, monkeypa
         with pytest.raises(_chrome.UAError) as caught:
             call("mac", version=version)
         assert_korean_value_error(caught.value)
-        assert "정수" in str(caught.value), f"정수여야 한다고 알리지 않음: {caught.value}"
+        assert "integer" in str(caught.value), f"error does not say the version must be an integer: {caught.value}"
         assert received in str(caught.value), f"받은 값과 타입 이름 {received}를 알리지 않음: {caught.value}"
 
 

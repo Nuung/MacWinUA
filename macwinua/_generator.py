@@ -42,16 +42,19 @@ class HeaderGenerator:
         만들 때는 어느 쪽이든 네트워크와 파일을 쓰지 않는다.
         """
         if not isinstance(cache_ttl, datetime.timedelta):
-            raise _chrome.UAError(f"cache_ttl은 datetime.timedelta여야 한다: {cache_ttl!r} ({type(cache_ttl).__name__})")
+            raise _chrome.UAError(f"cache_ttl must be a datetime.timedelta, got {cache_ttl!r} ({type(cache_ttl).__name__})")
         if cache_ttl < datetime.timedelta(0):
-            raise _chrome.UAError(f"cache_ttl은 0 이상이어야 한다: {cache_ttl!r}")
+            raise _chrome.UAError(f"cache_ttl must be zero or greater, got {cache_ttl!r}")
         try:
             directory = None if cache_dir is None else pathlib.Path(cache_dir)
         except TypeError:
-            raise _chrome.UAError(f"cache_dir는 문자열이나 경로여야 한다: {cache_dir!r} ({type(cache_dir).__name__})") from None
+            kind = type(cache_dir).__name__
+            raise _chrome.UAError(f"cache_dir must be a string or a path, got {cache_dir!r} ({kind})") from None
         # 빈 문자열은 경로로 바꾸면 현재 디렉터리가 되어, 캐시 파일이 뜻하지 않게 작업 디렉터리에 생긴다.
         if cache_dir == "":
-            raise _chrome.UAError("cache_dir는 빈 문자열이면 안 된다. 기본 캐시 디렉터리를 쓰려면 주지 않거나 None을 준다.")
+            raise _chrome.UAError(
+                "cache_dir must not be an empty string; to use the default cache directory, omit it or pass None"
+            )
         # 메이저를 물어볼 온라인 조회다. 오프라인이면 없어서 내장 일정만 쓴다.
         self._live: Callable[[], int | None] | None = (
             None if offline else _adapters.LiveMajorSource(directory, cache_ttl).current_major
@@ -116,6 +119,10 @@ class HeaderGenerator:
         major = _chrome.pick_major(today, live, _SCHEDULE)
         if _SCHEDULE.distrusts(major, today):
             estimate = _SCHEDULE.current_major(today)
-            _LOGGER.debug("출처가 알려 준 메이저(%d)가 내장 일정의 추정(%d)과 크게 달라 추정을 쓴다", major, estimate)
+            _LOGGER.debug(
+                "Major %d from the online source is far from the built-in schedule estimate %d, using the estimate",
+                major,
+                estimate,
+            )
             return estimate
         return major
