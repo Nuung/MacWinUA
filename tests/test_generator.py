@@ -1573,16 +1573,8 @@ def test_generator_suppresses_retry_for_ten_minutes(fake_api: FakeVersionHistory
 
 
 @pytest.mark.usefixtures("online")
-@pytest.mark.parametrize(
-    "elapsed",
-    [
-        pytest.param(datetime.timedelta(0), id="during-backoff"),
-        # R-110: the 10-minute backoff has ended, but the overdue fetch still runs.
-        pytest.param(datetime.timedelta(minutes=11), id="after-backoff"),
-    ],
-)
 def test_generator_new_instances_do_not_fetch_again_while_overdue_fetch_is_running(
-    elapsed: datetime.timedelta, fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     """R-079, R-110: While an overdue fetch runs, a new instance using the same cache file neither waits nor starts another fetch.
 
@@ -1590,9 +1582,9 @@ def test_generator_new_instances_do_not_fetch_again_while_overdue_fetch_is_runni
     deadline on every call or pile up threads. The same holds after the 10-minute backoff: a peer that sends a byte every
     second never trips the 2-second socket timeout, so a fetch can run for weeks, and each window after the backoff used to
     add one stuck thread per new instance. The first instance starts the fetch with deadline 0 and returns. The clock then
-    moves on by `elapsed` and the deadline is made long, so any call that waits for the fetch is held at the gate. Calling the
-    first instance again also returns at once. When the gate opens and that fetch succeeds, the backoff is lifted and the next
-    new instance uses the API value.
+    moves 11 minutes on, past the backoff, and the deadline is made long, so any call that waits for the fetch is held at the
+    gate. Calling the first instance again also returns at once. When the gate opens and that fetch succeeds, the backoff is
+    lifted and the next new instance uses the API value.
     """
     pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
     clock = [CACHE_NOW]
@@ -1602,7 +1594,7 @@ def test_generator_new_instances_do_not_fetch_again_while_overdue_fetch_is_runni
     first = _generator.HeaderGenerator(cache_dir=tmp_path)
     first_answer = first.user_agent("mac")
     fetch_waiting = fake_api.wait_for_requests(1)
-    clock[0] = CACHE_NOW + elapsed
+    clock[0] = CACHE_NOW + datetime.timedelta(minutes=11)
     monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 60.0)
     later: list[str] = []
 

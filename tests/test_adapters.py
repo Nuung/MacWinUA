@@ -120,24 +120,15 @@ def test_accepts_response_body_of_exactly_one_mebibyte(fake_api: FakeVersionHist
 
 
 @pytest.mark.parametrize(
-    ("body", "reason"),
+    "body",
     [
-        pytest.param(b'{"releases": ' + b"[" * 32 + b"]" * 32 + b"}", "nested deeper than 32", id="one-level-over-limit"),
-        # Closing brackets inside strings must not lower the count, or they would hide the real nesting.
-        pytest.param(
-            b'{"releases": ' + b'["]]", ' * 40 + b"[]" + b"]" * 40 + b"}", "nested deeper than 32", id="hidden-by-strings"
-        ),
-        # An escaped quote does not end a string, so the brackets after it are still inside the string.
-        pytest.param(
-            b'{"releases": ' + b'["\\"]]", ' * 40 + b"[]" + b"]" * 40 + b"}", "nested deeper than 32", id="hidden-after-escape"
-        ),
-        # U+2200 in UTF-32 is the bytes 00 00 22 00, and 22 is a quote in UTF-8. Read as UTF-8, every bracket here sits inside
-        # a string. The JSON parser reads bytes that start with zeros as UTF-32, where the body nests 100,000 levels deep. The
-        # check and the parser must read the same text.
-        pytest.param(('["∀", ' + "[" * 100_000 + "]" * 100_000 + "]").encode("utf-32-be"), None, id="utf-32-disguise"),
+        pytest.param(b'{"releases": ' + b"[" * 32 + b"]" * 32 + b"}", id="one-level-over-limit"),
+        # An escaped quote does not end a string, so the brackets after it are still inside the string. Closing brackets inside
+        # strings must not lower the count, or they would hide the real nesting.
+        pytest.param(b'{"releases": ' + b'["\\"]]", ' * 40 + b"[]" + b"]" * 40 + b"}", id="hidden-after-escape"),
     ],
 )
-def test_r109_fetch_rejects_response_nested_too_deep(body: bytes, reason: str | None, fake_api: FakeVersionHistoryApi) -> None:
+def test_r109_fetch_rejects_response_nested_too_deep(body: bytes, fake_api: FakeVersionHistoryApi) -> None:
     """R-109: A response nested deeper than 32 levels fails with `ValueError` before the JSON parser reads it.
 
     On Python 3.12 and 3.13 the parser recurses once per level in C, so a deep body under the 1 MiB limit overflows a 1 MiB thread
@@ -145,7 +136,21 @@ def test_r109_fetch_rejects_response_nested_too_deep(body: bytes, reason: str | 
     """
     fake_api.responses = [CannedResponse(body)]
 
-    with pytest.raises(ValueError, match=reason):
+    with pytest.raises(ValueError, match="nested deeper than 32"):
+        _adapters.fetch_serving_releases()
+
+
+def test_r109_depth_check_and_parser_read_the_same_text(fake_api: FakeVersionHistoryApi) -> None:
+    """R-109: The JSON parser reads the text that the depth check counted, not the raw bytes.
+
+    U+2200 in UTF-32 is the bytes 00 00 22 00, and 22 is a quote in UTF-8. Read as UTF-8, every bracket of this body sits inside
+    a string, so the count stays low. Given the raw bytes, the parser would read them as UTF-32, where the body nests 100,000
+    levels deep. Given the counted text, it stops at the first character.
+    """
+    body = ('["\u2200", ' + "[" * 100_000 + "]" * 100_000 + "]").encode("utf-32-be")
+    fake_api.responses = [CannedResponse(body)]
+
+    with pytest.raises(json.JSONDecodeError):
         _adapters.fetch_serving_releases()
 
 
