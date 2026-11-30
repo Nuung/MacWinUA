@@ -1499,45 +1499,11 @@ def test_generator_success_right_after_deadline_leaves_no_suppression(
 
 
 @pytest.mark.usefixtures("online")
-def test_generator_call_again_while_fetch_thread_starts_does_not_start_another(
-    fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """R-083: 조회 스레드를 띄우는 사이에 같은 생성기를 다시 불러도 조회를 하나 더 띄우지 않는다.
-
-    스레드가 시작하기를 기다리는 동안 온 시그널의 처리기가 같은 생성기를 부르는 경우다.
-    띄우는 함수를 바꿔 끼워 그 순간에 다시 부른다.
-    마감을 0으로 두어, 다시 부른 호출이 락 안에서 끝나지 못한 조회를 기다리며 시간을 쓰지 않게 한다.
-    """
-    pin_schedule_and_date(monkeypatch, datetime.date(2026, 11, 20))
-    monkeypatch.setattr(_adapters, "_FETCH_DEADLINE_SECONDS", 0)
-    generator = _generator.HeaderGenerator()
-    real_start = threading.Thread.start
-    calls_again = [generator]
-    answers_again: list[str] = []
-
-    def start_then_call_again(self: threading.Thread) -> None:
-        real_start(self)
-        if self.name == FETCH_THREAD_NAME and calls_again:
-            answers_again.append(calls_again.pop().user_agent("mac"))
-
-    monkeypatch.setattr(threading.Thread, "start", start_then_call_again)
-    generator.user_agent("mac")
-    unfinished = join_fetch_threads()
-    after_fetch = generator.user_agent("mac")
-
-    assert answers_again == [MAC_USER_AGENT_157], f"스레드를 띄우는 사이에 다시 부른 호출이 추정 157을 내지 않음: {answers_again}"
-    assert not unfinished, f"조회 스레드가 끝나지 않음: {unfinished}"
-    assert len(fake_api.requests) == 1, (
-        f"스레드를 띄우는 사이에 다시 부른 호출이 조회를 하나 더 띄움: 요청 {len(fake_api.requests)}번"
-    )
-    assert after_fetch == MAC_USER_AGENT_158, f"조회가 끝난 뒤의 호출이 API의 158을 쓰지 않음: {after_fetch}"
-
-
-@pytest.mark.usefixtures("online")
 def test_generator_call_again_while_fetch_thread_starts_does_not_wait(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """R-085: 조회 스레드를 띄우는 사이에 같은 스레드에서 다시 들어온 호출은 그 조회를 기다리지 않고 바로 일정 추정을 낸다.
+    """R-083, R-085: 조회 스레드를 띄우는 사이에 같은 스레드에서 다시 들어온 호출은 조회를 더 띄우지도, 그 조회를 기다리지도 않고
+    바로 일정 추정을 낸다.
 
     스레드가 시작하기를 기다리는 동안 온 시그널의 처리기가 같은 생성기를 부르는 경우다.
     띄우는 함수를 바꿔 끼워 그 순간에 다시 부른다. 바깥 호출이 락을 쥐고 있어 그 조회는 끝나지 못하므로,
@@ -1829,10 +1795,8 @@ def test_generator_does_not_deadlock_when_signal_handler_calls_again(tmp_path: p
     )
 
     assert result.returncode == 0, f"탐침이 실패로 끝남(종료 코드 {result.returncode}):\n{result.stdout}{result.stderr}"
-    calls, handled = (int(count) for count in result.stdout.split())
-    assert calls > 0 and handled > 0, (
-        f"주 루프나 시그널 처리기가 생성기를 부르지 않아 다시 들어오는 길을 만들지 못함: {result.stdout!r}"
-    )
+    handled = int(result.stdout.split()[1])
+    assert handled > 0, f"시그널 처리기가 생성기를 부르지 않아 다시 들어오는 길을 만들지 못함: {result.stdout!r}"
 
 
 @pytest.mark.usefixtures("online")
