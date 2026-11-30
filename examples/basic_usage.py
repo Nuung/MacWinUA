@@ -30,7 +30,7 @@ def main() -> None:
     try:
         generator.get_headers("win", version=current + 1)
     except UAError as error:
-        # The message can change, so check the exception type, not the message text.
+        # The message wording can change, so check the exception type.
         print("Rejected version:", type(error).__name__)
 
     headers = generator.get_headers("mac", extra_headers={"accept-language": "ko-KR,ko;q=0.9", "X-Request-Id": "42"})

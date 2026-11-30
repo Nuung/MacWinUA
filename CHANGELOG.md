@@ -69,7 +69,7 @@ To migrate from 0.5.250826, see the table in "Migrating from 0.5 to 1.0" in the 
 
 ### Documentation and error messages
 
-- Rewrote the README, examples, comments, docstrings, and error messages. Error message wording may change, so rely on the exception type, not the message text.
+- Rewrote the README and the examples. Error messages name the rejected value and say what is allowed. Their wording may change, so check the exception type (`UAError`).
 
 ### Status of 0.5.x
 

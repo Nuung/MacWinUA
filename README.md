@@ -92,7 +92,7 @@ print(list(headers))
 
 ### Errors
 
-The only exception the library raises is `UAError`, which reports an invalid argument and is a subclass of `ValueError`. The platform, the type of the version, and the extra headers are checked before the API is asked. Error messages may change, so rely on the exception type (`UAError`), not the message text.
+The only exception the library raises is `UAError`, which reports an invalid argument and is a subclass of `ValueError`. The platform, the type of the version, and the extra headers are checked before the API is asked. The wording of error messages may change, so check the exception type (`UAError`).
 
 ```python
 from macwinua import UAError, ua
@@ -169,7 +169,7 @@ The library is online by default. The first time it needs a major, it asks the V
 - A call waits at most 2 seconds for the fetch. After that deadline it returns the schedule estimate, while the fetch keeps running in the background and its value is used once it finishes. Calls that arrive while that fetch is still running do not wait again and return the schedule estimate.
 - If a signal handler or log handler in the same thread calls the same generator again during a call, the reentrant call does not wait and returns the remembered major or the schedule estimate right away. The same holds when a log handler inside the background fetch thread calls that generator.
 - This wait blocks the calling thread, so a call from inside a coroutine also stalls the event loop for that time. In a coroutine, call it from another thread, as in `await asyncio.to_thread(ua.get_headers, "mac")`, or call it once before you start the event loop (it can wait again after `cache_ttl` passes, or 10 minutes after a fetch fails or misses the deadline).
-- After a failed fetch, the library does not ask the API again for 10 minutes and uses the schedule estimate. This backoff takes precedence over `cache_ttl=timedelta(0)`. Within one process, instances that use the same cache file share the backoff. An overdue fetch starts the same backoff when it misses the deadline, so instances created while it is still running also use the estimate without waiting. If that fetch succeeds later, the backoff is lifted.
+- After a failed fetch, the library does not ask the API again for 10 minutes and uses the schedule estimate. This backoff takes precedence over `cache_ttl=timedelta(0)`. Within one process, instances that use the same cache file share the backoff. A fetch that misses the 2 second deadline starts the same backoff, so instances created while it is still running also use the estimate without waiting. If that fetch succeeds later, the backoff is lifted.
 - The library reads at most 1 MiB of an API response, does not follow redirects, and accepts only majors from 1 to 9999. Any other response counts as a failure.
 - When offline, or when the API is unreachable, the library estimates the major from the Chromium Dash release schedule bundled with the package. It assumes that a new major becomes dominant 6 days after its stable date, and after the schedule ends it counts one more major every two weeks.
 - For 180 days from the day the built-in release schedule was generated, an online value that differs from the estimate by 2 or more is not trusted, and the estimate is used instead.
@@ -207,7 +207,7 @@ If you leave out `cache_dir`, the library uses the operating system's user cache
 - Windows: `%LOCALAPPDATA%\macwinua\Cache\` (`~\AppData\Local\macwinua\Cache\` when `LOCALAPPDATA` is unset or a relative path)
 - Others: `$XDG_CACHE_HOME/macwinua/` (`~/.cache/macwinua/` when `XDG_CACHE_HOME` is unset or a relative path)
 
-Rules:
+How the library uses the cache directory:
 
 - Pass a directory as `cache_dir`, not a file. A relative path is used as is, relative to the current directory. An empty string, or a value that is neither a string nor a path, raises `UAError`.
 - When the library creates the cache directory, it gives it mode 0700 so only you can use it (on Windows this mode takes effect only on Python with the CVE-2024-4030 fix: 3.11.10 or later in the 3.11 series, and 3.12.4 or later). It reads the cache file only if it is a regular file of at most 4 KiB, and on POSIX it does not follow links (Windows has no such protection).
