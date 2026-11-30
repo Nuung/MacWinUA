@@ -1618,10 +1618,13 @@ def test_generator_new_instances_do_not_fetch_again_while_overdue_fetch_is_runni
     fake_api.gate.set()
     calls.join(JOIN_TIMEOUT_SECONDS)
     unfinished = join_fetch_threads()
+    # A fetch that ended no longer holds anything back, but a record left behind would stay in memory for good.
+    left_recorded = _adapters._OVERDUE_RUNNING.get(tmp_path / CACHE_FILE_NAME)
     after_success = _generator.HeaderGenerator(cache_dir=tmp_path).user_agent("mac")
 
     assert first_answer == MAC_USER_AGENT_157, f"the fetch held at the gate answered within deadline 0: {first_answer}"
     assert fetch_waiting, "the first instance's fetch did not reach the fake API, so no overdue fetch was set up"
+    assert not left_recorded, f"the ended fetch stayed in the record of overdue fetches: {left_recorded}"
     assert answered_while_fetching == [MAC_USER_AGENT_157] * 4, (
         "while the overdue fetch ran, the three new instances and the first instance waited instead of returning the "
         f"estimate 157 at once: {answered_while_fetching}"
