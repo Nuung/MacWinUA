@@ -22,6 +22,22 @@ def planted_proxy_env() -> Iterator[None]:
         yield
 
 
+def run_pytest(*arguments: str, keep_offline_env: bool = True) -> subprocess.CompletedProcess[str]:
+    """Run pytest on `arguments` in a new process from the repository root and return the result.
+
+    With `keep_offline_env` false, the offline variable is not passed on, so the new process shows what the guard itself does.
+    """
+    environment = {name: value for name, value in os.environ.items() if keep_offline_env or name != "MACWINUA_OFFLINE"}
+    return subprocess.run(
+        [sys.executable, "-B", "-m", "pytest", "-p", "no:cacheprovider", "-q", *arguments],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
 def test_network_guard_rejects_non_loopback_connect(offline_guard: list[str]) -> None:
     """The network guard blocks a connect to a non-loopback address, and the real connection never starts. The blocked attempt is
     recorded in the guard's list."""
@@ -66,14 +82,7 @@ def test_guard_violation_swallowed_in_thread_fails_the_test() -> None:
     The library's fetch thread lets no error out. So that a test that went online without the fake API
     does not pass quietly on the schedule estimate, the guard fails that test in its teardown step if an attempt was blocked.
     """
-    result = subprocess.run(
-        [sys.executable, "-B", "-m", "pytest", "-p", "no:cacheprovider", "-q", "tests/guard_probe.py"],
-        cwd=ROOT,
-        env=dict(os.environ),
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    result = run_pytest("tests/guard_probe.py")
 
     assert result.returncode == 1, (
         f"the probe test that swallowed the error did not end in failure (exit code {result.returncode}):\n{result.stdout}"
@@ -94,16 +103,7 @@ def test_guard_is_active_while_test_modules_are_imported() -> None:
     The probe test records the state at module load time, and that state is checked in a new pytest process.
     The offline variable is not inherited. If it were, the probe would see it even without the guard.
     """
-    environment = {name: value for name, value in os.environ.items() if name != "MACWINUA_OFFLINE"}
-
-    result = subprocess.run(
-        [sys.executable, "-B", "-m", "pytest", "-p", "no:cacheprovider", "-q", "tests/import_guard_probe.py"],
-        cwd=ROOT,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    result = run_pytest("tests/import_guard_probe.py", keep_offline_env=False)
 
     assert result.returncode == 0, (
         f"the network guard was not active while the module was loaded:\n{result.stdout}{result.stderr}"
@@ -119,14 +119,7 @@ def test_guard_violation_swallowed_while_test_modules_are_imported_fails_the_run
     A new pytest process checks that the blocked attempt is reported when collection ends and the run fails without running any
     test.
     """
-    result = subprocess.run(
-        [sys.executable, "-B", "-m", "pytest", "-p", "no:cacheprovider", "-q", "tests/swallowing_import_probe.py"],
-        cwd=ROOT,
-        env=dict(os.environ),
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    result = run_pytest("tests/swallowing_import_probe.py")
 
     output = result.stdout + result.stderr
     assert result.returncode == 1, (
@@ -161,16 +154,8 @@ def test_live_probe_runs_without_guard() -> None:
 def test_live_marked_tests_are_not_guarded() -> None:
     """Tests marked `live` are left out of the default run, so select the marker and run them separately to check that the guard
     is not applied."""
-    environment = {name: value for name, value in os.environ.items() if name != "MACWINUA_OFFLINE"}
     probe = "tests/test_test_guards.py::test_live_probe_runs_without_guard"
 
-    result = subprocess.run(
-        [sys.executable, "-B", "-m", "pytest", "-m", "live", "-p", "no:cacheprovider", "-q", probe],
-        cwd=ROOT,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    result = run_pytest("-m", "live", probe, keep_offline_env=False)
 
     assert result.returncode == 0, f"the live-marked test did not pass without the guard:\n{result.stdout}{result.stderr}"
