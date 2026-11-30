@@ -335,7 +335,7 @@ wheels = [
 
 [[package]]
 name = "macwinua"
-version = "1.0.0rc1"
+version = "1.0.0"
 source = { editable = "." }
 
 [package.dev-dependencies]

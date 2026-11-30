@@ -1,6 +1,6 @@
 [project]
 name = "macwinua"
-version = "1.0.0rc1"
+version = "1.0.0"
 description = "Library that builds the User-Agent and request headers Chrome on macOS and Windows actually sends"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -9,7 +9,7 @@ license-files = ["LICENSE.md"]
 authors = [{ name = "Nuung", email = "qlgks1@naver.com" }]
 dependencies = []
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
