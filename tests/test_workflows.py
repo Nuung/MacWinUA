@@ -14,15 +14,24 @@ PUBLISH_COMMAND_COUNTS = {"publish-testpypi": 1, "publish-pypi": 2}
 SECRET_OR_INDEX_TOKEN = r"\bsecrets\b\S*|PYPI_TOKEN|UV_PUBLISH_(?:TOKEN|USERNAME|PASSWORD)"
 # The only place a secret may appear: the env of the "Upload to PyPI" step of the publish-pypi job.
 PYPI_TOKEN_ENV = "UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}"
-# The PyPI upload uses the stored token only when the secret is set and Trusted Publishing otherwise.
-PYPI_UPLOAD_BRANCHES = re.compile(
-    r'(?m)^ +if \[ -n "\$\{UV_PUBLISH_TOKEN\}" \]; then\n'
-    r" +uv publish --trusted-publishing never .*dist/\*\n"
-    r" +else\n"
-    r" +unset UV_PUBLISH_TOKEN\n"
-    r" +uv publish --trusted-publishing always .*dist/\*\n"
-    r" +fi$"
+# The whole "Upload to PyPI" step with comments removed. It uses the stored token only when the secret is set and Trusted
+# Publishing otherwise. The step is pinned line by line, so an added line (for example one that prints the token) fails.
+PYPI_UPLOAD_STEP = (
+    "name: Upload to PyPI\n"
+    "        env:\n"
+    f"          {PYPI_TOKEN_ENV}\n"
+    "        run: |\n"
+    "          set -euo pipefail\n"
+    "\n"
+    '          if [ -n "${UV_PUBLISH_TOKEN}" ]; then\n'
+    "            uv publish --trusted-publishing never --check-url https://pypi.org/simple/ dist/*\n"
+    "          else\n"
+    "            unset UV_PUBLISH_TOKEN\n"
+    "            uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/*\n"
+    "          fi\n"
 )
+# The "Upload to PyPI" step in the raw file, comments included, up to the next step or the end of the file.
+RAW_PYPI_UPLOAD_STEP = re.compile(r"(?ms)^      - name: Upload to PyPI\n.*?(?=^      - |^  \S|\Z)")
 # The form in which the documents state the CI uv version, for example "CI uses uv 0.13.10".
 DOCUMENTED_CI_UV_VERSION = re.compile(r"CI uses uv (\d+\.\d+\.\d+)")
 
@@ -160,10 +169,13 @@ def pypi_upload_step() -> str:
 def stored_token_violations() -> list[str]:
     """Return the secrets and index tokens used anywhere but the PyPI token in the env of the PyPI upload step."""
     upload_step = pypi_upload_step()
+    # Scan the raw files, comments included, so a secret cannot hide after a # inside a quoted string.
+    raw = {path.name: path.read_text(encoding="utf-8") for path in workflow_files()}
+    raw["publish.yaml"] = RAW_PYPI_UPLOAD_STEP.sub("", raw["publish.yaml"], count=1)
     violations = [
         f"{name}: uses secrets or index tokens outside the PyPI upload step: {sorted(set(found))}"
-        for name, text in workflow_texts().items()
-        if (found := re.findall(SECRET_OR_INDEX_TOKEN, text.replace(upload_step, "") if name == "publish.yaml" else text))
+        for name, text in raw.items()
+        if (found := re.findall(SECRET_OR_INDEX_TOKEN, text))
     ]
     env = re.search(r"(?m)^        env:\n((?:          \S.*\n)+)", upload_step)
     env_entries = [line.strip() for line in env[1].splitlines()] if env else []
@@ -189,11 +201,13 @@ def publish_argument_violations(required: dict[str, str]) -> list[str]:
 def trusted_publishing_violations() -> list[str]:
     """Check that TestPyPI forces Trusted Publishing and PyPI uses the token only when it is set, Trusted Publishing otherwise."""
     violations = publish_argument_violations({"publish-testpypi": "--trusted-publishing always"})
-    if not PYPI_UPLOAD_BRANCHES.search(pypi_upload_step()):
+    if pypi_upload_step() != PYPI_UPLOAD_STEP:
         violations.append(
-            "publish-pypi: the upload step does not run uv publish with --trusted-publishing never when UV_PUBLISH_TOKEN"
-            " is set, and otherwise unset it and run uv publish with --trusted-publishing always"
+            "publish-pypi: the upload step is not exactly the pinned step that runs uv publish with --trusted-publishing"
+            f" never when UV_PUBLISH_TOKEN is set and otherwise with --trusted-publishing always:\n{pypi_upload_step()}"
         )
+    if (condition := job_condition(publish_jobs()["publish-pypi"])) != "github.event_name == 'push'":
+        violations.append(f"publish-pypi: the job does not run only on a tag push: if {condition!r}")
     return violations
 
 
