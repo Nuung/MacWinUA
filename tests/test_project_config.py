@@ -76,3 +76,20 @@ def test_project_urls_include_changelog() -> None:
     assert found[1] == "CHANGELOG.md" and (ROOT / found[1]).is_file(), (
         f"Changelog link does not point to CHANGELOG.md in the repository: {found[1]}"
     )
+
+
+# A version ends in a pre-release marker such as `rc1`, `b2`, `a1` or `.dev3` until the final release.
+PRE_RELEASE = re.compile(r"(?:a|b|rc|\.dev)\d+$")
+
+
+def test_development_status_matches_version() -> None:
+    """A pre-release version carries the Beta classifier, and a final release carries Production/Stable.
+
+    PyPI shows the classifier next to the version, so a final release must not stay marked as Beta.
+    """
+    pyproject = load_pyproject()
+    version = pyproject_value(pyproject, "project", "version")
+    statuses = [name for name in pyproject_value(pyproject, "project", "classifiers") if name.startswith("Development Status ::")]
+    expected = "Development Status :: 4 - Beta" if PRE_RELEASE.search(version) else "Development Status :: 5 - Production/Stable"
+
+    assert statuses == [expected], f"version {version} should have the classifier {expected!r}, not {statuses}"
