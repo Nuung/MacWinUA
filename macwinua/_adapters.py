@@ -168,8 +168,9 @@ def _parse_json(body: bytes) -> object:
     """Parse a UTF-8 JSON response body. Raise `ValueError` when it is not UTF-8, not JSON, or nested deeper than the limit.
 
     The depth is counted before parsing, on the same text the parser reads, and brackets inside strings do not count.
+    A leading byte order mark is dropped, as `json.loads` drops it from UTF-8 bytes.
     """
-    text = body.decode("utf-8")
+    text = body.decode("utf-8-sig")
     depth = 0
     position = 0
     while (mark := _JSON_DEPTH_MARK.search(text, position)) is not None:

@@ -160,6 +160,16 @@ def test_r109_fetch_reads_response_nested_to_limit_with_brackets_in_strings(fake
     assert collected == [158], f"did not read the release from a body nested exactly 32 levels deep: {collected}"
 
 
+def test_r113_fetch_reads_utf8_response_with_byte_order_mark(fake_api: FakeVersionHistoryApi) -> None:
+    """R-113: A UTF-8 response that starts with a byte order mark is read, as 1.0.0 read it. JSON lets parsers ignore the mark."""
+    fake_api.responses = [CannedResponse(b"\xef\xbb\xbf" + page(158, "").body)]
+
+    releases = _adapters.fetch_serving_releases()
+
+    collected = [release.major for release in releases]
+    assert collected == [158], f"did not read the release from a UTF-8 body with a byte order mark: {collected}"
+
+
 def test_r037_fetch_closes_http_error_response_before_raising(fake_api: FakeVersionHistoryApi) -> None:
     """R-037: When the API answers with an HTTP error, the fetch closes that error response before raising."""
     fake_api.responses = [CannedResponse(b"{}", status=500)]
