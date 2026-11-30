@@ -737,6 +737,32 @@ def test_r125_source_does_not_fetch_in_the_moment_an_overdue_fetch_fails(
     assert len(fake_api.requests) == 1, f"the second source fetched right after the failure: {len(fake_api.requests)} requests"
 
 
+class IterationFails(set[Any]):
+    """A set whose iteration raises, as iterating a set does on a build without the GIL while another thread changes it."""
+
+    def __iter__(self) -> Any:
+        raise RuntimeError("Set changed size during iteration")
+
+
+@pytest.mark.usefixtures("unhurried")
+def test_r118_source_copies_overdue_record_without_iterating_shared_set(
+    fake_api: FakeVersionHistoryApi, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """R-118: Deciding whether to start a fetch copies the shared record of overdue fetches with the set's own method.
+
+    Iterating the shared set raised `RuntimeError` on a build without the GIL when another instance changed it, and the caller
+    took that for a thread that cannot start. The test plants a record whose iteration always raises.
+    """
+    _adapters._OVERDUE_RUNNING[tmp_path / _adapters._CACHE_FILE_NAME] = IterationFails()
+    caplog.set_level(logging.DEBUG, logger="macwinua")
+
+    major = _adapters.LiveMajorSource(tmp_path, ONE_DAY).current_major()
+
+    assert major == 158, f"the source did not fetch the API's 158 past a record that cannot be iterated: {major}"
+    blamed = [message for message in caplog.messages if "Could not start the fetch thread" in message]
+    assert not blamed, f"the source blamed thread start for a record it iterated: {blamed}"
+
+
 @pytest.mark.usefixtures("unhurried")
 def test_call_again_while_waiting_for_fetch_returns_at_once(
     fake_api: FakeVersionHistoryApi, monkeypatch: pytest.MonkeyPatch
