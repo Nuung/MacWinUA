@@ -486,6 +486,8 @@ def test_after_fork_hook_keeps_failure_suppression_set_later_by_another_source(
     The fetch of the first source is blocked at the gate, becomes overdue, and starts a backoff. When that backoff has expired
     11 minutes later, the fetch of a second source using the same cache file fails and starts a new backoff. That failure backoff
     must stay live in the child, so the reset clears the backoff only when the first fetch started it.
+    While the overdue fetch runs, only a fetch that started before it became overdue can still fail. The test builds that state
+    by clearing the record of overdue fetches before the second source calls.
     """
     clock = [NOW]
     monkeypatch.setattr(_adapters, "_now", lambda: clock[0])
